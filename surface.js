@@ -12,13 +12,15 @@ import { buildLander, createLanderSim, poseLander, FEET } from './lander.js';
 import { buildAstronaut, poseAstronaut, seatAstronaut } from './astronaut.js';
 import { buildRover, createRoverSim, poseRover, SEAT } from './rover.js';
 import { createWater } from './water.js';
+import { ATMO, installAtmosphere } from './atmosphere.js';
+installAtmosphere();
 export { buildLander };
 
 
 export const WORLDS = {
   technova: { ...FIELDS.technova,
     name: 'Technova', g: 0.62, wind: 0.12, windDir: [0.8, -0.6], drag: 0.03, dust: 0.7, dustCol: [0.34, 0.32, 0.31],
-    sky: { dayZen: 0x090d16, dayHor: 0x60636a, setHor: 0x8c5c3e, nightZen: 0x010103, nightHor: 0x0a0b10, sunCol: [1.0, 0.96, 0.9], sunI: 3.0, stars: 0.55, clouds: 0, ring: 0, aurora: 0, sun: [-0.45, 0.42, -0.78] },
+    sky: { dayZen: 0x090d16, dayHor: 0x60636a, setHor: 0x8c5c3e, nightZen: 0x010103, nightHor: 0x0a0b10, sunCol: [1.0, 0.96, 0.9], sunI: 3.0, haze: 0.35, stars: 0.55, clouds: 0, ring: 0, aurora: 0, sun: [-0.45, 0.42, -0.78] },
     fog: 0.00016, hemi: [0x6a7080, 0x2a2622, 0.55], expo: 1.0,
     glsl: /* glsl */`
 float relief(vec2 p, vec3 m){ return fb2(p*0.7, 3)*0.35 + vn2(p*3.1)*0.06; }
@@ -55,6 +57,14 @@ vec3 albedo(vec3 p, vec3 n, vec3 m, float dist, inout float rough){
   float macro = fb2(p.xz*0.0025, 4), meso = fb2(p.xz*0.03, 4), micro = mix(0.5, fb2(p.xz*0.6, 3), hf);
   vec3 grass = mix(vec3(0.42,0.27,0.07), vec3(0.6,0.42,0.14), smoothstep(0.3,0.75,meso));
   grass = mix(grass, vec3(0.36,0.25,0.08), smoothstep(0.5,0.8,macro)*0.5);
+  // the field is not one colour: rusty patches, olive hollows, clumps that show from a distance
+  float fpatch = fb2(p.xz*0.007 + 11.0, 3);
+  grass = mix(grass, vec3(0.5,0.21,0.07), smoothstep(0.56,0.74,fpatch)*0.55);
+  grass = mix(grass, vec3(0.34,0.29,0.11), smoothstep(0.42,0.26,fpatch)*0.5);
+  float clump = fb2(p.xz*0.33, 2), mid = smoothstep(25.0, 60.0, dist) * (1.0 - smoothstep(400.0, 1400.0, dist));
+  grass *= mix(1.0, 0.7 + 0.55*clump, mid);
+  // under the near grass: soil in the blades' shade
+  grass *= 1.0 - 0.3*(1.0 - smoothstep(28.0, 46.0, dist));
   vec3 c = mix(grass, vec3(0.2,0.075,0.04)*(0.8+0.4*meso), m.x*0.9);
   c = mix(c, vec3(0.64,0.46,0.31)*(0.9+0.2*micro), m.y);
   float strata = 0.5+0.5*sin(p.y*0.8+meso*4.0);
@@ -78,6 +88,11 @@ vec3 albedo(vec3 p, vec3 n, vec3 m, float dist, inout float rough){
   float macro = fb2(p.xz*0.0025, 4), meso = fb2(p.xz*0.03, 4), micro = mix(0.5, fb2(p.xz*0.6, 3), hf);
   vec3 c = mix(vec3(0.10,0.34,0.06), vec3(0.30,0.5,0.08), smoothstep(0.3,0.75,meso));
   c = mix(c, vec3(0.5,0.55,0.1), smoothstep(0.6,0.8,macro)*0.5);
+  float fpatch = fb2(p.xz*0.007 + 11.0, 3);
+  c = mix(c, vec3(0.06,0.24,0.05), smoothstep(0.42,0.26,fpatch)*0.5);
+  float clump = fb2(p.xz*0.33, 2), mid = smoothstep(25.0, 60.0, dist) * (1.0 - smoothstep(400.0, 1400.0, dist));
+  c *= mix(1.0, 0.72 + 0.5*clump, mid);
+  c *= 1.0 - 0.3*(1.0 - smoothstep(28.0, 46.0, dist))*(1.0 - m.y)*(1.0 - m.z);
   float hue = fb2(p.xz*0.0022+40.0,3);
   vec3 fl = mix(vec3(0.95,0.40,0.04), vec3(0.86,0.07,0.2), smoothstep(0.42,0.56,hue));
   fl = mix(fl, vec3(0.98,0.76,0.08), smoothstep(0.62,0.7,hue));
@@ -96,7 +111,7 @@ vec3 albedo(vec3 p, vec3 n, vec3 m, float dist, inout float rough){
   },
   cosmos: { ...FIELDS.cosmos,
     name: 'Cosmos', g: 0.24, wind: 0.0, windDir: [1, 0], drag: 0.0, dust: 0.0, dustCol: [0.8, 0.85, 0.9],
-    sky: { dayZen: 0x010204, dayHor: 0x101a2c, setHor: 0x1a2438, nightZen: 0x000001, nightHor: 0x05080e, sunCol: [0.9, 0.95, 1.0], sunI: 2.6, stars: 1.0, clouds: 0, ring: 1, aurora: 0, sun: [-0.7, 0.16, -0.7] },
+    sky: { dayZen: 0x010204, dayHor: 0x101a2c, setHor: 0x1a2438, nightZen: 0x000001, nightHor: 0x05080e, sunCol: [0.9, 0.95, 1.0], sunI: 2.6, haze: 0.0, stars: 1.0, clouds: 0, ring: 1, aurora: 0, sun: [-0.7, 0.16, -0.7] },
     fog: 0.00008, hemi: [0x5a7aa8, 0x1a2030, 0.5], expo: 1.0,
     glsl: /* glsl */`
 float relief(vec2 p, vec3 m){ return fb2(p*0.35,3)*0.2 + vn2(p*2.2)*0.04 + m.x*fb2(p*1.2,3)*0.2; }
@@ -120,29 +135,49 @@ const clearOf = (W, x, z) => clearOfF(W, x, z);
 // ---------- sky, with day, sunset and night ----------
 const SKY_VERT = `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }`;
 const SKY_FRAG = `
-uniform vec3 uDZ, uDH, uSH, uNZ, uNH, uSun, uSunCol; uniform float uStars, uClouds, uRing, uAurora, uTime;
+uniform vec3 uDZ, uDH, uSH, uNZ, uNH, uSun, uSunCol; uniform float uStars, uClouds, uRing, uAurora, uTime, uHaze;
 varying vec3 vDir;
 ${NOISE}
 float h11(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
+// Henyey-Greenstein: how much light the air scatters toward you at an angle from the sun
+float hg(float c, float g){ float g2 = g*g; return (1.0 - g2) / (12.566 * pow(1.0 + g2 - 2.0*g*c, 1.5)); }
 void main(){
-  vec3 d = normalize(vDir); float y = d.y; vec3 s = normalize(uSun);
+  vec3 d = normalize(vDir); float y = d.y, yy = clamp(y, 0.0, 1.0); vec3 s = normalize(uSun);
   float day = smoothstep(-0.08, 0.3, s.y), set = smoothstep(-0.2, 0.0, s.y)*(1.0 - smoothstep(0.06, 0.42, s.y));
   vec3 zen = mix(uNZ, uDZ, day), hor = mix(uNH, uDH, day);
+  float cosT = dot(d, s);
   float toward = pow(max(dot(normalize(d.xz + 1e-4), normalize(s.xz + 1e-4)), 0.0), 2.0);
   hor = mix(hor, uSH, set*(0.3 + 0.7*toward));
-  vec3 c = mix(hor, zen, pow(clamp(y,0.0,1.0), 0.42));
-  c = mix(c, hor*0.5, smoothstep(0.0,-0.25,y));
-  float sd = max(dot(d, s), 0.0), vis = smoothstep(-0.08, 0.04, s.y);
-  c += uSunCol*(pow(sd,6.0)*0.25 + pow(sd,60.0)*0.6) * (0.35+0.65*day) * vis;
-  c += uSunCol*smoothstep(0.99955,0.9997,sd)*30.0*smoothstep(-0.03,0.01,y);
+  // more air toward the horizon: the sky pales and brightens there
+  vec3 c = mix(hor, zen, pow(yy, 0.45));
+  c += hor * 0.22 * exp(-yy * 12.0) * (0.3 + 0.7*day);
+  // the glow round the sun (forward scattering), wider low in the sky where the air is thick
+  float vis = smoothstep(-0.14, 0.03, s.y);
+  c += uSunCol * (hg(cosT, 0.8) * 0.5 + hg(cosT, 0.35) * 0.35) * uHaze * vis * (0.25 + 0.75*day + set) * (0.6 + 0.4*exp(-yy*3.0));
+  // at sunset the low sky on the sun's side burns orange
+  c = mix(c, uSH * 1.15, set * toward * exp(-yy * 3.5) * 0.65);
+  // the disc
+  c += uSunCol * smoothstep(0.99955, 0.9997, cosT) * 30.0 * smoothstep(-0.03, 0.01, y);
+  c = mix(c, hor*0.5, smoothstep(0.0, -0.25, y));
   float st = uStars + (1.0 - day)*0.9;
   if (st > 0.0) { vec3 g = floor(d*420.0); float h = h11(g); float tw = 0.7+0.3*sin(uTime*2.0+h*50.0); c += vec3(0.95,0.97,1.0)*step(0.9965,h)*(h-0.9965)/0.0035*1.6*min(st,1.0)*tw*smoothstep(-0.02,0.15,y); }
   if (uClouds > 0.0 && y > 0.0) {
-    vec2 uv = d.xz/(y+0.12)*1.4 + vec2(uTime*0.004,0.0);
-    float n = fbm(vec3(uv*1.2,3.0),5)*0.5+0.5; float cov = smoothstep(0.5,0.72,n)*uClouds*smoothstep(0.0,0.12,y);
-    vec3 cc = (mix(hor*1.05, vec3(1.0,0.96,0.9), 0.5) + uSunCol*pow(sd,4.0)*0.6) * (0.06 + 0.94*day);
-    cc = mix(cc, uSH*1.1, set*0.6*toward);
-    c = mix(c, cc, cov*0.9);
+    // a cloud deck: big shapes with finer billows, lit from the sun's side, with bright edges toward the sun
+    vec2 uv = d.xz/(y + 0.1)*1.2 + vec2(uTime*0.004, uTime*0.0015);
+    float n = fbm(vec3(uv*1.0, 3.0), 5)*0.5 + 0.5;
+    float n2 = fbm(vec3(uv*3.1 + 7.0, 5.0 + uTime*0.01), 3)*0.5 + 0.5;
+    float dens = smoothstep(0.47, 0.78, n*0.82 + n2*0.24);
+    vec2 toS = normalize(s.xz + 1e-4) * 0.09;
+    float nl = fbm(vec3((uv + toS)*1.0, 3.0), 5)*0.5 + 0.5;
+    float lit = clamp(0.55 + (n - nl)*5.0, 0.0, 1.0);
+    vec3 shadowC = mix(hor, zen, 0.35) * 0.78;
+    vec3 litC = mix(vec3(1.0, 0.97, 0.93), uSunCol, 0.35) * (0.95 + 0.25*day);
+    vec3 cc = mix(shadowC, litC, lit * (0.35 + 0.65*day));
+    cc = mix(cc, uSH*1.35, set * (0.4 + 0.6*toward) * lit * 0.8);
+    cc += uSunCol * pow(max(cosT, 0.0), 10.0) * (1.0 - dens) * 1.6 * vis;
+    cc *= 0.06 + 0.94*smoothstep(-0.12, 0.12, s.y);
+    cc = mix(cc, hor, (1.0 - smoothstep(0.0, 0.25, y)) * 0.65);
+    c = mix(c, cc, dens * uClouds * smoothstep(0.0, 0.1, y));
   }
   if (uRing > 0.0) {
     vec3 n = normalize(vec3(0.25,0.42,1.0)); float r = dot(d,n);
@@ -358,9 +393,10 @@ function scatterDefs(key, W, wind) {
   // models only: where each one grows is decided in fields.js (run in the worker), in the same order
   const rockMat = (c, r = 0.9) => std({ color: c, roughness: r, vertexColors: true });
   const tree = (kind, k) => treeModels(kind, 3).map((t) => {
-    const wood = windify(std({ color: 0x3a2618, roughness: 1, vertexColors: true }), k * 0.3, wind), crown = windify(std({ color: 0xffffff, roughness: 0.85, vertexColors: true }), k, wind);
-    return { lods: [[{ geo: t.wood, mat: wood, tint: false }, { geo: t.crown, mat: crown }, { geo: t.cards, mat: leafMaterial(wind, k) }],
-      [{ geo: t.farWood, mat: wood, tint: false }, { geo: t.farCrown, mat: crown }], [{ geo: t.farthestWood, mat: wood, tint: false }, { geo: t.farthestCrown, mat: crown }]] };
+    const wood = windify(std({ color: 0x4a3626, roughness: 0.95, vertexColors: true }), k * 0.3, wind), crown = windify(std({ color: 0xffffff, roughness: 0.85, vertexColors: true }), k, wind);
+    const leaves = leafMaterial(wind, k);
+    return { lods: [[{ geo: t.wood, mat: wood, tint: false }, { geo: t.crown, mat: crown }, { geo: t.cards, mat: leaves }],
+      [{ geo: t.farWood, mat: wood, tint: false }, { geo: t.farCrown, mat: crown }, { geo: t.farCards, mat: leaves }], [{ geo: t.farthestWood, mat: wood, tint: false }, { geo: t.farthestCrown, mat: crown }]] };
   });
   const rocks = (n, o, colour) => { const mat = rockMat(colour); const l0 = rockModels(n, { ...o, detail: 2 }), l1 = rockModels(n, { ...o, detail: 1 }), l2 = rockModels(n, { ...o, detail: 0 }); return l0.map((geo, i) => ({ lods: [[{ geo, mat }], [{ geo: l1[i], mat }], [{ geo: l2[i], mat }]] })); };
   if (key === 'ekatva') return [{ variants: tree('broad', 0.004), cap: 7000, shadow: true, tall: true }, { variants: rocks(3, { seed: 5, flatten: 0.55 }, 0xa47656), cap: 3000, shadow: true }];
@@ -379,7 +415,7 @@ export function createSurface(renderer, key, opts = {}) {
   scene.fog = new THREE.FogExp2(0x000000, W.fog);
   const sunDir = new THREE.Vector3(...(opts.sun ? opts.sun.toArray() : S.sun)).normalize();
   const col = (h) => new THREE.Color(h);
-  const skyU = { uDZ: { value: col(S.dayZen) }, uDH: { value: col(S.dayHor) }, uSH: { value: col(S.setHor) }, uNZ: { value: col(S.nightZen) }, uNH: { value: col(S.nightHor) }, uSun: { value: sunDir }, uSunCol: { value: new THREE.Color(...S.sunCol) }, uStars: { value: S.stars }, uClouds: { value: S.clouds }, uRing: { value: S.ring }, uAurora: { value: S.aurora }, uTime: { value: 0 } };
+  const skyU = { uDZ: { value: col(S.dayZen) }, uDH: { value: col(S.dayHor) }, uSH: { value: col(S.setHor) }, uNZ: { value: col(S.nightZen) }, uNH: { value: col(S.nightHor) }, uSun: { value: sunDir }, uSunCol: { value: new THREE.Color(...S.sunCol) }, uStars: { value: S.stars }, uClouds: { value: S.clouds }, uRing: { value: S.ring }, uAurora: { value: S.aurora }, uTime: { value: 0 }, uHaze: { value: S.haze ?? 1 } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false }));
   sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
   const pm = new THREE.PMREMGenerator(renderer); const envScene = new THREE.Scene(); envScene.add(sky.clone()); let envDir = null, envTex = null;
@@ -408,10 +444,10 @@ export function createSurface(renderer, key, opts = {}) {
     covers.forEach((c) => { scene.remove(c.mesh); c.dispose(); }); covers = [];
     const g = q.grass, k = g.sp / 0.42, wv = (s) => [windDir.x * W.wind * s, windDir.y * W.wind * s];
     if (key === 'ekatva') {
-      covers.push(createCover(scene, terrain, { channel: 'y', radius: g.r, spacing: g.sp, tuft: { blades: 3, segs: 3, height: 0.78, width: 0.07 * k, spread: 0.22 * k }, base: [0.2, 0.11, 0.03], tip: [0.86, 0.63, 0.26], wind: wv(0.6), windK: 1 }));
+      covers.push(createCover(scene, terrain, { channel: 'y', radius: g.r, spacing: g.sp, tuft: { blades: 6, segs: 4, height: 0.8, width: 0.042 * k, spread: 0.3 * k, lean: 0.28 }, base: [0.22, 0.12, 0.035], tip: [0.9, 0.66, 0.3], wind: wv(0.6), windK: 1 }));
       if (q.flowers) covers.push(createCover(scene, terrain, { channel: 'z', radius: g.r * 0.82, spacing: 1.0, tuft: { blades: 2, segs: 2, height: 0.6, width: 0.03, head: 0.05 }, base: [0.25, 0.17, 0.05], tip: [0.42, 0.3, 0.1], pal: [[0.98, 0.78, 0.22], [0.82, 0.25, 0.1], [0.95, 0.92, 0.82], [0.9, 0.55, 0.12]], wind: wv(0.6), windK: 1 }));
     } else if (key === 'arena') {
-      covers.push(createCover(scene, terrain, { channel: 'y', radius: g.r, spacing: g.sp, tuft: { blades: 3, segs: 3, height: 0.58, width: 0.065 * k, spread: 0.22 * k }, base: [0.03, 0.15, 0.02], tip: [0.36, 0.64, 0.12], wind: wv(0.55), windK: 1 }));
+      covers.push(createCover(scene, terrain, { channel: 'y', radius: g.r, spacing: g.sp, tuft: { blades: 6, segs: 4, height: 0.6, width: 0.04 * k, spread: 0.3 * k, lean: 0.26 }, base: [0.025, 0.12, 0.02], tip: [0.38, 0.66, 0.14], wind: wv(0.55), windK: 1 }));
       covers.push(createCover(scene, terrain, { channel: 'z', radius: g.r * 0.87, spacing: q.flowers ? 0.55 : 0.8, tuft: { blades: 3, segs: 2, height: 0.5, width: 0.03, head: q.flowers ? 0.065 : 0.09 }, base: [0.05, 0.2, 0.03], tip: [0.25, 0.45, 0.08], pal: [[1.0, 0.45, 0.05], [0.95, 0.1, 0.25], [1.0, 0.82, 0.1], [0.75, 0.15, 0.6]], wind: wv(0.55), windK: 1 }));
     }
   }
@@ -519,6 +555,11 @@ export function createSurface(renderer, key, opts = {}) {
     hemi.color.set(W.hemi[0]).lerp(tmpC.setRGB(0.16, 0.19, 0.27), 1 - day);
     // fog takes the colour of the horizon
     scene.fog.color.set(S.nightHor).lerp(tmpC.set(S.dayHor), day).lerp(tmpC.set(S.setHor), setK * 0.45);
+    // the air: sun glow in the haze, and how fast it thins with height
+    ATMO.sun.x = sunDir.x; ATMO.sun.y = sunDir.y; ATMO.sun.z = sunDir.z;
+    const glow = (S.haze ?? 1) * ss(-0.1, 0.05, e) * (0.35 + 0.65 * day + setK);
+    ATMO.sunCol.x = sun.color.r * glow * 0.55; ATMO.sunCol.y = sun.color.g * glow * 0.55; ATMO.sunCol.z = sun.color.b * glow * 0.55;
+    ATMO.p.x = 1 / (W.airH || 450); ATMO.p.y = W.airY ?? 0; ATMO.p.z = 6;
     scene.environmentIntensity = 0.12 + 0.55 * day;
     renderer.toneMappingExposure = W.expo * (1 + 0.55 * night);
     for (const l of lamps) if (l.light) l.light.intensity = l.night !== undefined ? (l.day ?? 0) + ((l.night) - (l.day ?? 0)) * night : l.light.intensity;
