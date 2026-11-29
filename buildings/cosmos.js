@@ -1,0 +1,572 @@
+// The buildings of Cosmos: the Observatory (enterable), the Array of radio dishes and the Great Telescope.
+// An icy, airless, ringed world: insulated white and aluminium structures, stark lights, red light indoors at night.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { OBS, SCOPE, K_SY } from '../fields.js';
+import { label, MAT, TEX } from '../parts.js';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const UP = V(0, 1, 0);
+const D2R = Math.PI / 180;
+const M4 = (x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0, s = 1) => new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), V(s, s, s));
+
+// ---------- a frame: parts placed through a matrix (for tilted and rotated assemblies) ----------
+function frame(B, m = new THREE.Matrix4()) {
+  const F = {
+    m,
+    sub(x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0) { return frame(B, m.clone().multiply(M4(x, y, z, ry, rx, rz))); },
+    geo(g, mat, l) { B.addM(g, mat, l ? m.clone().multiply(l) : m.clone()); return F; },
+    // a box centred on x, y, z
+    box(w, h, d, mat, x, y, z, ry = 0, rx = 0, rz = 0) { return F.geo(new THREE.BoxGeometry(w, h, d), mat, M4(x, y, z, ry, rx, rz)); },
+    // a cylinder centred on x, y, z (axis y, turned by rx, rz, ry)
+    cyl(rt, rb, h, mat, x, y, z, seg = 16, open = false, rx = 0, rz = 0, ry = 0) { return F.geo(new THREE.CylinderGeometry(rt, rb, h, seg, 1, open), mat, M4(x, y, z, ry, rx, rz)); },
+    // a round bar from a to b
+    tube(a, b, r, mat, seg = 6, open = true) {
+      const d = b.clone().sub(a), L = d.length(); if (L < 1e-4) return F;
+      const q = new THREE.Quaternion().setFromUnitVectors(UP, d.clone().normalize());
+      return F.geo(new THREE.CylinderGeometry(r, r, L, seg, 1, open), mat, new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), q, V(1, 1, 1)));
+    },
+    // a square bar from a to b, kept upright (w across, h up): rails, struts, decks
+    bar(a, b, w, mat, h = w) {
+      const d = b.clone().sub(a), L = d.length(); if (L < 1e-4) return F;
+      const up = Math.abs(d.y / L) > 0.98 ? V(1, 0, 0) : UP;
+      const r = new THREE.Matrix4().lookAt(b, a, up), c = a.clone().add(b).multiplyScalar(0.5);
+      r.setPosition(c);
+      return F.geo(new THREE.BoxGeometry(w, h, L), mat, r);
+    },
+    // a hanging cable from a to b, sagging by 'sag' at the middle
+    cable(a, b, sag, r, mat, n = 14, seg = 5) {
+      let p0 = a.clone();
+      for (let i = 1; i <= n; i++) { const t = i / n, p = a.clone().lerp(b, t); p.y -= sag * 4 * t * (1 - t); F.tube(p0, p, r, mat, seg); p0 = p; }
+      return F;
+    },
+    lathe(prof, mat, x, y, z, seg = 32) {
+      return F.geo(new THREE.LatheGeometry(prof.map(([r, yy]) => new THREE.Vector2(Math.max(r, 1e-4), yy)), seg), mat, M4(x, y, z));
+    },
+  };
+  return F;
+}
+
+// ---------- geometry ----------
+// a patch of a sphere of radius r, parametrised by x (across, from x0 to x1) and theta (0 at the +z horizon, over the
+// zenith to pi at -z): the right shape for a dome with a straight-sided shutter slit along x = 0
+function spherePatch(r, x0, x1, t0, t1, nx, nt, inward = false) {
+  const p0 = Math.asin(THREE.MathUtils.clamp(x0 / r, -1, 1)), p1 = Math.asin(THREE.MathUtils.clamp(x1 / r, -1, 1));
+  const pos = [], nor = [], idx = [];
+  for (let j = 0; j <= nt; j++) for (let i = 0; i <= nx; i++) {
+    const x = r * Math.sin(p0 + (p1 - p0) * i / nx), rho = Math.sqrt(Math.max(0, r * r - x * x)), t = t0 + (t1 - t0) * j / nt;
+    const v = V(x, rho * Math.sin(t), rho * Math.cos(t)); pos.push(v.x, v.y, v.z); v.normalize(); if (inward) v.negate(); nor.push(v.x, v.y, v.z);
+  }
+  for (let j = 0; j < nt; j++) for (let i = 0; i < nx; i++) {
+    const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+    if (inward) idx.push(a, c, b, b, c, d); else idx.push(a, b, c, b, d, c);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setIndex(idx);
+  return g;
+}
+// a paraboloid reflector of radius R and focal length f (axis +y), with panel UVs: u around, v along the radius
+function dishGeo(R, f, rings, seg, r0 = 0, uRep = 1, vRep = 1) {
+  const prof = []; for (let k = 0; k <= rings; k++) { const r = r0 + (R - r0) * k / rings; prof.push(new THREE.Vector2(Math.max(r, 1e-4), r * r / (4 * f))); }
+  const g = new THREE.LatheGeometry(prof, seg); const uv = g.attributes.uv;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * uRep, uv.getY(i) * vRep);
+  return g;
+}
+
+// ---------- textures and materials of this world ----------
+function canvas(w, h, draw, srgb = true) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+}
+const rnd = (() => { let s = 777; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+let MATS = null;
+function materials() {
+  if (MATS) return MATS;
+  const S = (o, worldUV, glow) => { const m = new THREE.MeshStandardMaterial(o); if (worldUV) m.userData.worldUV = worldUV; if (glow) m.userData.glow = glow; return m; };
+  // reflector panels: light aluminium plates with seams and rows of perforations
+  const panelTex = canvas(128, 128, (x, w, h) => {
+    x.fillStyle = '#d4d8dd'; x.fillRect(0, 0, w, h);
+    x.fillStyle = 'rgba(0,0,0,0.07)'; for (let j = 6; j < h; j += 6) for (let i = 6; i < w; i += 6) x.fillRect(i, j, 1.5, 1.5);
+    x.strokeStyle = '#7d838a'; x.lineWidth = 3; x.strokeRect(1.5, 1.5, w - 3, h - 3);
+  });
+  const bigTex = canvas(256, 256, (x, w, h) => { // four panels per tile, each a slightly different tone
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const k = 190 + Math.floor(rnd() * 30); x.fillStyle = `rgb(${k},${k + 4},${k + 9})`; x.fillRect(i * w / 2, j * h / 2, w / 2, h / 2);
+      x.fillStyle = 'rgba(0,0,0,0.08)'; for (let yy = 4; yy < h / 2; yy += 5) for (let xx = 4; xx < w / 2; xx += 5) x.fillRect(i * w / 2 + xx, j * h / 2 + yy, 1.4, 1.4); }
+    x.strokeStyle = '#646b73'; x.lineWidth = 4; x.strokeRect(2, 2, w - 4, h - 4); x.beginPath(); x.moveTo(w / 2, 0); x.lineTo(w / 2, h); x.moveTo(0, h / 2); x.lineTo(w, h / 2); x.lineWidth = 2; x.stroke();
+  });
+  const screenTex = canvas(512, 320, (x, w, h) => {
+    x.fillStyle = '#06070a'; x.fillRect(0, 0, w, h);
+    x.strokeStyle = 'rgba(255,120,60,0.16)'; x.lineWidth = 1; for (let i = 0; i < w; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, h); x.stroke(); } for (let j = 0; j < h; j += 32) { x.beginPath(); x.moveTo(0, j); x.lineTo(w, j); x.stroke(); }
+    x.strokeStyle = 'rgba(255,140,70,0.7)'; x.lineWidth = 3; x.strokeRect(10, 10, w - 20, h - 20);
+    x.fillStyle = '#ffb070'; x.font = '600 30px "JetBrains Mono", monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('[CONTENT — you supply]', w / 2, h / 2);
+  });
+  const ledTex = canvas(128, 256, (x, w, h) => { // a rack front: dark panels with a few status lights
+    x.fillStyle = '#16181b'; x.fillRect(0, 0, w, h); x.strokeStyle = '#2c3036'; x.lineWidth = 2; for (let j = 0; j < h; j += 32) x.strokeRect(4, j + 2, w - 8, 28);
+    for (let j = 0; j < h; j += 32) for (let i = 0; i < 5; i++) if (rnd() < 0.6) { x.fillStyle = rnd() < 0.75 ? '#ff3a22' : '#ffae3a'; x.fillRect(12 + i * 9, j + 12, 4, 4); }
+  });
+  const M = {
+    clad: S({ map: TEX.hull, bumpMap: TEX.hullBump, bumpScale: 1.0, roughness: 0.55, metalness: 0.03 }, 4), // insulated white panels
+    dome: S({ color: 0xeef0f2, roughness: 0.32, metalness: 0.35 }),
+    lining: S({ color: 0x50555c, roughness: 0.85, metalness: 0.1 }), // the matt grey inside of the telescope room
+    domeIn: S({ color: 0x5a5e64, roughness: 0.8, metalness: 0.25 }),
+    floor: S({ color: 0x2b2e32, roughness: 0.75, metalness: 0.2 }),
+    grate: S({ color: 0x3d4147, roughness: 0.5, metalness: 0.8 }),
+    pier: S({ color: 0x8c8f93, roughness: 0.85 }),
+    scopeW: S({ color: 0xe9ebee, roughness: 0.4, metalness: 0.2 }), // painted steel
+    scopeB: S({ color: 0x1b1d21, roughness: 0.55, metalness: 0.6 }), // blackened truss and baffles
+    mirror: S({ color: 0xcfd6e0, roughness: 0.05, metalness: 1 }),
+    panel: S({ map: panelTex, roughness: 0.42, metalness: 0.45, side: THREE.DoubleSide }),
+    bigDish: S({ map: bigTex, roughness: 0.55, metalness: 0.15, side: THREE.DoubleSide }),
+    glassT: new THREE.MeshStandardMaterial({ color: 0x0a1620, roughness: 0.04, metalness: 0.6, transparent: true, opacity: 0.32, depthWrite: false }),
+    rack: S({ map: ledTex, emissive: 0xffffff, emissiveMap: ledTex, roughness: 0.6 }, null, [0.7, 1.3]),
+    screen: S({ color: 0x050608, map: screenTex, emissive: 0xffffff, emissiveMap: screenTex, roughness: 0.25 }, null, [0.8, 1.2]),
+    red: S({ color: 0x200404, emissive: 0xff2a14, emissiveIntensity: 1, roughness: 0.5 }, null, [0.6, 2.2]), // red work lights
+    amber: S({ color: 0x24160a, emissive: 0xffa040, emissiveIntensity: 1, roughness: 0.5 }, null, [0.4, 2.0]),
+    flood: S({ color: 0x202020, emissive: 0xfff4e6, emissiveIntensity: 1, roughness: 0.3 }, null, [0.6, 5]),
+    paint: S({ color: 0xd8a52a, roughness: 0.5, metalness: 0.2 }),
+    rubber: S({ color: 0x18191b, roughness: 0.9 }),
+    cable: S({ color: 0x2a2c30, roughness: 0.6, metalness: 0.4 }),
+    steelCable: S({ color: 0x9ca3aa, roughness: 0.35, metalness: 0.9 }),
+    padPaint: S({ color: 0xe0e0dc, roughness: 0.7 }),
+    screenMesh: new THREE.MeshStandardMaterial({ color: 0x8d949b, roughness: 0.5, metalness: 0.7, side: THREE.DoubleSide, transparent: true, opacity: 0.45, depthWrite: false }),
+  };
+  return (MATS = M);
+}
+
+export default function build(ctx, kit) {
+  const K = kit.M, M = materials();
+  observatory(ctx, kit, K, M);
+  array(ctx, kit, K, M);
+  greatTelescope(ctx, kit, K, M);
+  const [ox, oz] = OBS, [sx, sz] = SCOPE;
+  return [{ name: 'The Observatory', x: ox, z: oz, r: 35, text: 'Astronomy: celestial objects, catalogues and images. [CONTENT — you supply]' },
+    { name: 'The Array', x: 124, z: -178, r: 60, text: 'Space missions and live feeds would arrive here. [LIVE DATA — e.g. NASA APIs, to be confirmed]' },
+    { name: 'The Great Telescope', x: sx, z: sz, r: 320, text: 'Deep-sky observing: the objects you follow and the images you make. [CONTENT — you supply]' }];
+}
+
+// the patch of sky everything points at (world azimuth: the direction (sin az, cos az); and elevation)
+const SKY_AZ = 0.4, SKY_EL = 52 * D2R;
+
+// =====================================================================================================
+// The Observatory: a drum with a rotating dome, a control and lab wing, an airlock, radiators and a rover pad
+// =====================================================================================================
+function observatory(ctx, kit, K, M) {
+  const [ox, oz] = OBS, RY = 0.576; // the front (+z) faces the landing site
+  const toW = (lx, lz) => [ox + lx * Math.cos(RY) + lz * Math.sin(RY), oz - lx * Math.sin(RY) + lz * Math.cos(RY)];
+  // stand the building just above the highest ground under it
+  let hi = -1e9; for (const [lx, lz] of [[0, 0], [10, 10], [-10, 10], [10, -10], [-10, -10], [12, 0], [-12, 0], [0, 12], [0, -12], [18, 6], [26, 6], [26, -6], [18, -6], [22, 10]]) hi = Math.max(hi, ctx.at(...toW(lx, lz)));
+  const BY = hi - 0.3;
+  const B = kit.building(ox, oz, RY, BY);
+  const F = frame(B);
+  const gl = (lx, lz) => ctx.at(...toW(lx, lz)) - BY; // ground height in the building's frame
+  const FL = 0.6; // floor level inside
+  const R = 10.9, N = 28, WALLH = 9, TOP = FL + WALLH; // the drum
+  const vcircle = (lx, lz, r, top) => { const [x, z] = toW(lx, lz); ctx.colliders.push({ x, z, r, top: BY + top, walk: false }); };
+  const P = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+
+  // ---- foundations and floors ----
+  B.cyl(12.6, 12.9, 3.1, K.concrete, 0, FL - 3.15, 0, 56);
+  B.box(18.8, 3.1, 13.4, K.concrete, 17.8, FL - 3.15, 0);
+  B.box(3.6, 3.1, 4.6, K.concrete, 22, FL - 3.15, 7.6);
+  B.cyl(R, R, 0.06, M.floor, 0, FL - 0.05, 0, 56);
+  B.box(17.6, 0.06, 11.8, M.floor, 17.8, FL - 0.05, 0).box(2.9, 0.06, 3.9, M.floor, 22, FL - 0.05, 7.75);
+  for (const a of [0, 45, 90, 135]) B.floor(0, 0, 25, 9.6, a * D2R, FL); // the apron and drum floor (a disc of four strips)
+  B.floor(18, 0, 18.2, 13.2, 0, FL); B.floor(22, 7.8, 3.4, 4.2, 0, FL);
+
+  // ---- the drum: insulated outer wall, dark inner lining, one doorway to the wing (at +x) ----
+  const ang = (k) => (k - 0.5) * 2 * Math.PI / N;
+  for (let k = 0; k < N; k++) {
+    const [x0, z0] = P(R, ang(k)), [x1, z1] = P(R, ang(k + 1)), [i0, j0] = P(R - 0.3, ang(k)), [i1, j1] = P(R - 0.3, ang(k + 1));
+    B.wall(x0, z0, x1, z1, WALLH, 0.3, M.clad, FL, k === 0 ? [{ u: Math.hypot(x1 - x0, z1 - z0) / 2, w: 1.5, h: 2.5, type: 'flat' }] : []);
+    B.wall(i0, j0, i1, j1, WALLH, 0.1, M.lining, FL, k === 0 ? [{ u: Math.hypot(i1 - i0, j1 - j0) / 2, w: 1.5, h: 2.5, type: 'flat' }] : [], { solid: false });
+    const [rx, rz] = P(R + 0.17, ang(k)); B.box(0.22, WALLH + 0.2, 0.32, K.alu, rx, FL - 0.1, rz, -ang(k)); // standing seams
+  }
+  F.box(0.5, 2.7, 0.2, K.darkAlu, R + 0.1, FL + 1.35, 0.85).box(0.5, 2.7, 0.2, K.darkAlu, R + 0.1, FL + 1.35, -0.85).box(0.5, 0.2, 1.9, K.darkAlu, R + 0.1, FL + 2.6, 0);
+  B.cyl(R + 0.32, R + 0.32, 0.5, K.alu, 0, TOP - 0.25, 0, N, true);
+  B.cyl(R + 0.05, R + 0.05, 0.25, K.darkAlu, 0, TOP + 0.25, 0, 64); // the dome's track
+  // inside: the ring girder with its bogies and a red strip under it
+  B.lathe([[R - 0.3, 0], [R - 0.9, 0], [R - 0.9, 0.5], [R - 0.3, 0.5]], K.darkAlu, 0, TOP - 0.6, 0, 56);
+  for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, [x, z] = P(R - 0.6, a); F.box(0.5, 0.35, 0.8, K.steel, x, TOP - 0.05, z, -a); }
+  for (let k = 0; k < 24; k++) { const a = (k + 0.5) / 24 * Math.PI * 2, [x, z] = P(R - 0.85, a); F.box(0.06, 0.06, 1.4, M.red, x, TOP - 0.65, z, -a); }
+
+  // outside: a walkway round the dome's base, on brackets, with a railing, and a ladder up to it
+  B.lathe([[R + 0.05, 0], [R + 1.35, 0], [R + 1.35, 0.12], [R + 0.05, 0.12]], M.grate, 0, TOP - 0.42, 0, 64);
+  for (let k = 0; k < 32; k++) { const a = (k + 0.5) / 32 * Math.PI * 2, [x0, z0] = P(R + 0.15, a), [x1, z1] = P(R + 1.3, a);
+    F.bar(V(x0, TOP - 1.6, z0), V(x1, TOP - 0.42, z1), 0.08, K.alu).box(0.06, 1.1, 0.06, M.paint, x1, TOP + 0.25, z1); }
+  for (const y of [TOP + 0.25, TOP + 0.75]) B.cyl(R + 1.3, R + 1.3, 0.06, M.paint, 0, y, 0, 32, true);
+  { const a = -100 * D2R, [x, z] = P(R + 0.3, a), [tx, tz] = [-Math.sin(a), Math.cos(a)];
+    for (const s of [-0.3, 0.3]) F.box(0.06, TOP + 0.6, 0.06, K.alu, x + tx * s, (TOP + 0.6) / 2, z + tz * s);
+    for (let k = 1; k < 30; k++) F.bar(V(x - tx * 0.3, k * 0.32, z - tz * 0.3), V(x + tx * 0.3, k * 0.32, z + tz * 0.3), 0.04, K.alu); }
+  // ---- the rotating dome, its shutter slit open toward the telescope's target ----
+  const DR = 11.15, DY = TOP + 0.55, SW = 3.4, TS = 108 * D2R; // radius, sphere centre, slit width, slit end
+  const domeA = SKY_AZ - RY; // the dome's azimuth in the building frame
+  const D = F.sub(0, DY, 0, domeA);
+  D.cyl(DR, DR, 0.55, M.dome, 0, -0.275, 0, 64, true);
+  D.cyl(DR - 0.2, DR - 0.2, 0.55, M.domeIn, 0, -0.275, 0, 64, true);
+  for (const [a, b, c, n] of [[SW / 2, DR, 0, 22], [-DR, -SW / 2, 0, 22], [-SW / 2, SW / 2, TS, 4]]) {
+    D.geo(spherePatch(DR, a, b, c, Math.PI, n, 44), M.dome);
+    D.geo(spherePatch(DR - 0.2, a, b, c, Math.PI, n, 44, true), M.domeIn);
+  }
+  // the slit's side walls, the shutter rails, and the up-and-over shutter rolled back over the top
+  const arcPt = (x, r, t) => V(x, r * Math.sin(t), r * Math.cos(t)), rr = Math.sqrt(DR * DR - SW * SW / 4);
+  for (const s of [-1, 1]) for (let j = 0; j < 32; j++) {
+    const t0 = j / 32 * Math.PI, t1 = (j + 1) / 32 * Math.PI;
+    if (t0 < TS) D.bar(arcPt(s * (SW / 2 + 0.03), rr - 0.1, t0), arcPt(s * (SW / 2 + 0.03), rr - 0.1, Math.min(t1, TS)), 0.06, M.scopeB, 0.26);
+    D.bar(arcPt(s * (SW / 2 + 0.25), rr + 0.1, t0), arcPt(s * (SW / 2 + 0.25), rr + 0.1, t1), 0.3, K.alu, 0.3);
+  }
+  D.geo(spherePatch(DR + 0.42, -SW / 2 - 0.5, SW / 2 + 0.5, 96 * D2R, 176 * D2R, 6, 18), M.dome);
+  D.geo(spherePatch(DR + 0.4, -SW / 2 - 0.5, SW / 2 + 0.5, 96 * D2R, 176 * D2R, 6, 18, true), M.dome);
+  for (let j = 0; j < 7; j++) { const t = (100 + j * 12) * D2R; D.bar(arcPt(-SW / 2 - 0.5, DR + 0.47, t), arcPt(SW / 2 + 0.5, DR + 0.47, t), 0.12, K.alu, 0.08); }
+  D.bar(arcPt(-SW / 2, rr - 0.1, TS), arcPt(SW / 2, rr - 0.1, TS), 0.3, M.scopeB, 0.3);
+
+  // ---- the telescope: concrete pier, alt-az fork mount and an open Serrurier truss (a 4 m reflector) ----
+  const EL = SKY_EL, PIV = FL + 7.8;
+  F.cyl(1.75, 1.95, 3.0, M.pier, 0, FL + 1.5, 0, 12);
+  F.cyl(2.15, 2.15, 0.3, K.darkAlu, 0, FL + 3.15, 0, 32);
+  for (let k = 0; k < 9; k++) F.box(0.6, 0.04, 0.04, K.steel, 0, FL + 0.3 + k * 0.33, 2.02); // a ladder up the pier
+  const T = F.sub(0, 0, 0, domeA); // turns in azimuth with the dome
+  T.cyl(2.5, 2.5, 0.55, M.scopeW, 0, FL + 3.58, 0, 40);
+  T.cyl(2.6, 2.6, 0.12, M.scopeB, 0, FL + 3.32, 0, 40);
+  T.box(5.8, 0.9, 2.4, M.scopeW, 0, FL + 4.3, 0);
+  const armH = PIV + 0.7 - (FL + 4.75);
+  for (const s of [-1, 1]) {
+    T.box(0.7, armH, 2.0, M.scopeW, s * 2.55, FL + 4.75 + armH / 2, 0);
+    T.cyl(0.9, 0.9, 0.5, K.darkAlu, s * 3.05, PIV, 0, 24, false, 0, Math.PI / 2); // the altitude bearings
+    T.cyl(0.35, 0.35, 0.3, K.steel, s * 3.35, PIV, 0, 16, false, 0, Math.PI / 2);
+    T.box(0.2, 0.7, 1.2, M.scopeB, s * 2.95, FL + 5.4, 0.3); // drives
+  }
+  // the tube, tilted to the target: +y of this frame is the optical axis
+  const tube = T.sub(0, PIV, 0, 0, Math.PI / 2 - EL);
+  tube.cyl(2.0, 2.0, 1.1, M.scopeW, 0, 0, 0, 32); // centre section
+  tube.cyl(1.95, 1.95, 1.0, M.scopeB, 0, -1.7, 0, 32); // the mirror cell
+  tube.cyl(2.05, 2.05, 0.2, K.darkAlu, 0, -1.15, 0, 32);
+  tube.cyl(1.7, 1.7, 0.12, M.mirror, 0, -1.1, 0, 40); // the primary mirror
+  for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; tube.box(0.2, 1.1, 0.2, M.scopeB, Math.cos(a) * 1.4, -2.5, Math.sin(a) * 1.4); }
+  const top = 6.2;
+  for (let k = 0; k < 8; k++) { // pairs of struts crossing from the centre ring to the top ring
+    const a0 = (k / 8) * Math.PI * 2, a1 = ((k + 1) / 8) * Math.PI * 2;
+    tube.tube(V(Math.cos(a0) * 1.85, 0.55, Math.sin(a0) * 1.85), V(Math.cos(a1) * 1.7, top, Math.sin(a1) * 1.7), 0.07, M.scopeB, 6);
+    tube.tube(V(Math.cos(a1) * 1.85, 0.55, Math.sin(a1) * 1.85), V(Math.cos(a0) * 1.7, top, Math.sin(a0) * 1.7), 0.07, M.scopeB, 6);
+  }
+  tube.lathe([[1.6, 0], [1.9, 0], [1.9, 0.6], [1.6, 0.6], [1.6, 0]], M.scopeW, 0, top - 0.1, 0, 32); // the top ring
+  tube.lathe([[1.62, 0], [1.75, 0], [1.75, 2.0], [1.62, 2.0], [1.62, 0]], M.scopeB, 0, top + 0.5, 0, 32); // light baffle
+  for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + Math.PI / 4; tube.box(1.4, 0.25, 0.03, M.scopeB, Math.cos(a) * 0.95, top + 0.25, Math.sin(a) * 0.95, -a); } // spider vanes
+  tube.cyl(0.55, 0.55, 0.8, M.scopeW, 0, top + 0.1, 0, 20); // the secondary mirror housing
+  tube.cyl(0.4, 0.4, 1.6, M.scopeB, 0, 0.5, 0, 16); // the central baffle
+  tube.box(0.9, 0.9, 0.7, K.gold, 0, -2.6, 0); // an instrument under the cell, in its foil
+  tube.box(0.3, 0.2, 0.3, M.red, 0, -1.9, 1.95); // a status light
+  B.solid(0, 0, 4.4, 4.4, 0, FL + 5);
+
+  // ---- the ring balcony, reached by a flight of stairs; equipment racks underneath ----
+  const CY = FL + 4.2, CR0 = 8.6, CR1 = 10.55, A0 = 60 * D2R, A1 = 300 * D2R, NC = 20, da = (A1 - A0) / NC;
+  for (let k = 0; k < NC; k++) {
+    const a = A0 + da * (k + 0.5), rm = (CR0 + CR1) / 2, [x, z] = P(rm, a), tw = 2 * CR1 * Math.sin(da / 2) + 0.04;
+    F.box(CR1 - CR0, 0.14, tw, M.grate, x, CY - 0.07, z, -a);
+    B.floor(x, z, CR1 - CR0 + 0.2, tw, -a, CY);
+    const [q0x, q0z] = P(CR0, A0 + da * k), [q1x, q1z] = P(CR0, A0 + da * (k + 1));
+    B.wall(q0x, q0z, q1x, q1z, CY - FL - 0.14, 0.2, M.lining, FL, [], { solid: false });
+    const [cx, cz] = P(CR0 - 0.11, a); F.box(0.03, 2.2, tw * 0.8, M.rack, cx, FL + 1.3, cz, -a);
+    B.solid((q0x + q1x) / 2, (q0z + q1z) / 2, Math.hypot(q1x - q0x, q1z - q0z) + 0.1, 0.4, Math.atan2(-(q1z - q0z), q1x - q0x), CY + 1.1);
+    // posts, two rails and a toe board along the inner edge
+    const [bx, bz] = P(CR0 + 0.05, A0 + da * k), [ex, ez] = P(CR0 + 0.05, A0 + da * (k + 1));
+    F.box(0.06, 1.1, 0.06, M.paint, bx, CY + 0.55, bz);
+    F.bar(V(bx, CY + 1.08, bz), V(ex, CY + 1.08, ez), 0.06, M.paint).bar(V(bx, CY + 0.55, bz), V(ex, CY + 0.55, ez), 0.04, M.paint).bar(V(bx, CY + 0.07, bz), V(ex, CY + 0.07, ez), 0.03, M.paint, 0.14);
+    if (k % 2 === 0) { const [lx, lz] = P(CR0 + 0.15, a); F.box(0.05, 0.05, 0.6, M.red, lx, CY - 0.18, lz, -a); }
+  }
+  { const [ex, ez] = P(CR0 + 0.05, A1), [fx, fz] = P(CR1, A1), [mx, mz] = P((CR0 + CR1) / 2, A1), [nx, nz] = P((CR0 + CR1) / 2, A0);
+    F.box(0.06, 1.1, 0.06, M.paint, ex, CY + 0.55, ez).bar(V(ex, CY + 1.08, ez), V(fx, CY + 1.08, fz), 0.06, M.paint).bar(V(ex, CY + 0.55, ez), V(fx, CY + 0.55, fz), 0.04, M.paint);
+    B.solid(mx, mz, CR1 - CR0 + 0.3, 0.3, -A1, CY + 1.1); B.solid(nx, nz, CR1 - CR0 + 0.3, 0.3, -A0, CY);
+    B.wall(...P(CR0, A1), ...P(CR1, A1), CY - FL - 0.14, 0.2, M.lining, FL, [], { solid: false }); B.wall(...P(CR1, A0), ...P(CR0, A0), CY - FL - 0.14, 0.2, M.lining, FL, [], { solid: false }); }
+  // the stairs: a straight flight on the chord from 28 to 60 degrees, rising to the balcony's end
+  {
+    const rm = 9.55, [ax, az] = P(rm, 28 * D2R), [bx, bz] = P(rm, A0), L = Math.hypot(bx - ax, bz - az), n = 16, run = L / n, rise = (CY - FL) / n;
+    B.stairs(1.15, run, rise, n, M.grate, ax, FL, az, Math.atan2(bx - ax, bz - az));
+    const ux = (bx - ax) / L, uz = (bz - az) / L, s = (-uz * ax + ux * az) > 0 ? -1 : 1, ox = -uz * s * 0.6, oz = ux * s * 0.6;
+    for (let i = 0; i <= 4; i++) { const t = i / 4; F.box(0.06, 1.05, 0.06, M.paint, ax + ux * L * t + ox, FL + rise * n * t + 0.55, az + uz * L * t + oz); }
+    F.bar(V(ax + ox, FL + 1.08, az + oz), V(bx + ox, CY + 1.08, bz + oz), 0.06, M.paint).bar(V(ax + ox, FL + 0.55, az + oz), V(bx + ox, CY + 0.55, bz + oz), 0.04, M.paint);
+  }
+  // red floor lights round the pier, and the night assistant's console
+  for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, [x, z] = P(3.3, a); F.box(0.3, 0.04, 0.12, M.red, x, FL + 0.02, z, -a); }
+  { const c = F.sub(-5.6, FL, -3.4, 0.6 + Math.PI); c.box(1.6, 0.9, 0.7, K.darkAlu, 0, 0.45, 0).box(1.5, 0.05, 0.45, K.darkAlu, 0, 0.95, 0.4, 0, 0.3).geo(new THREE.PlaneGeometry(1.2, 0.5), M.screen, M4(0, 1.35, -0.25, 0, -0.25)).box(1.3, 0.6, 0.06, M.rubber, 0, 1.35, -0.29, 0, -0.25); }
+  B.solid(-5.6, -3.4, 1.7, 0.9, 0.6 + Math.PI, FL + 1);
+  B.light(0, FL + 6.6, -5.0, 0xff2a14, 110, 30, 18, 0); // red: the astronomers' night light
+  vcircle(0, 0, 13.2, TOP + 12);
+
+  // ---- the control and lab wing ----
+  const WX0 = 9.0, WX1 = 26.35, WZ = 5.85, WH = 3.7, RT = FL + WH;
+  const FW = [[11.75, 1.7], [14.15, 1.7], [16.55, 1.7], [25.0, 1.3]], BW = [[11.55, 1.7], [13.95, 1.7], [19.6, 1.3], [21.95, 1.3], [24.25, 1.3]];
+  const win = (u, w) => ({ u, w, h: 1.1, y0: 1.05, type: 'flat' }), DOOR = { u: 22 - WX0, w: 1.5, h: 2.3, type: 'flat' };
+  B.wall(WX0, WZ, WX1, WZ, WH, 0.3, M.clad, FL, [...FW.map(([x, w]) => win(x - WX0, w)), DOOR]);
+  B.wall(WX1, -WZ, WX0, -WZ, WH, 0.3, M.clad, FL, BW.map(([x, w]) => win(WX1 - x, w)));
+  B.wall(WX1, WZ + 0.15, WX1, -WZ - 0.15, WH, 0.3, M.clad, FL, [win(WZ + 0.15, 2.4)]);
+  // inner linings (light panels) and the glazing
+  const LI = 0.19;
+  B.wall(WX0, WZ - LI, WX1 - LI, WZ - LI, WH - 0.35, 0.08, K.white, FL, [...FW.map(([x, w]) => win(x - WX0, w)), DOOR], { solid: false });
+  B.wall(WX1 - LI, -WZ + LI, WX0, -WZ + LI, WH - 0.35, 0.08, K.white, FL, BW.map(([x, w]) => win(WX1 - LI - x, w)), { solid: false });
+  B.wall(WX1 - LI, WZ - LI, WX1 - LI, -WZ + LI, WH - 0.35, 0.08, K.white, FL, [win(WZ - LI, 2.4)], { solid: false });
+  for (const [x, w] of FW) F.box(w, 1.1, 0.04, M.glassT, x, FL + 1.6, WZ).box(w + 0.3, 0.12, 0.25, K.darkAlu, x, FL + 1.0, WZ + 0.12).box(w + 0.3, 0.12, 0.25, K.darkAlu, x, FL + 2.21, WZ + 0.12);
+  for (const [x, w] of BW) F.box(w, 1.1, 0.04, M.glassT, x, FL + 1.6, -WZ).box(w + 0.3, 0.12, 0.25, K.darkAlu, x, FL + 1.0, -WZ - 0.12).box(w + 0.3, 0.12, 0.25, K.darkAlu, x, FL + 2.21, -WZ - 0.12);
+  F.box(0.04, 1.1, 2.4, M.glassT, WX1, FL + 1.6, 0);
+  // partition between the control room and the lab, with a doorway
+  B.wall(18.2, -WZ, 18.2, WZ, WH - 0.35, 0.16, K.white, FL, [{ u: 1.7, w: 1.3, h: 2.3, type: 'flat' }]);
+  // roof: slab, parapet, plant, ceiling
+  B.box(17.9, 0.45, 12.6, M.clad, 17.7, RT - 0.05, 0);
+  B.box(17.2, 0.08, 11.4, K.white, 17.7, RT - 0.42, 0);
+  for (const z of [-WZ - 0.1, WZ + 0.1]) B.box(17.8, 0.5, 0.25, K.alu, 17.75, RT + 0.35, z);
+  B.box(0.25, 0.5, 12.0, K.alu, WX1 + 0.1, RT + 0.35, 0);
+  B.box(3.2, 1.3, 2.2, K.white, 21.5, RT + 0.4, -2.5).box(3.0, 0.1, 2.0, K.darkAlu, 21.5, RT + 1.7, -2.5);
+  for (let i = 0; i < 3; i++) B.cyl(0.4, 0.4, 0.3, K.darkAlu, 20.6 + i * 0.9, RT + 1.8, -2.5, 16);
+  B.box(2.0, 0.9, 1.4, K.gold, 14.2, RT + 0.4, -3.5);
+  // a communications mast with a small dish, aimed at the same sky
+  F.cyl(0.12, 0.16, 6, K.alu, 24.6, RT + 3.4, 3.6, 8).cyl(0.35, 0.35, 0.4, K.darkAlu, 24.6, RT + 6.4, 3.6, 12);
+  { const md = F.sub(24.6, RT + 6.6, 3.6, SKY_AZ - RY, Math.PI / 2 - SKY_EL); md.geo(dishGeo(1.1, 0.5, 6, 24, 0, 6, 2), M.panel, M4(0, 0.25, 0)); md.tube(V(0, 0.25, 0), V(0, 0.95, 0), 0.03, K.alu); md.box(0.12, 0.12, 0.12, K.darkAlu, 0, 0.98, 0); }
+  // control room: two rows of desks facing a wall of screens
+  for (const dx of [12.3, 15.0]) {
+    B.box(0.85, 0.06, 5.0, K.white, dx, FL + 0.72, 1.4).box(0.75, 0.7, 0.06, K.darkAlu, dx, FL + 0.02, -1.05).box(0.75, 0.7, 0.06, K.darkAlu, dx, FL + 0.02, 3.85);
+    B.box(0.05, 0.4, 4.9, K.darkAlu, dx - 0.35, FL + 0.3, 1.4);
+    for (let i = 0; i < 4; i++) {
+      const z = -0.28 + i * 1.12;
+      F.box(0.05, 0.42, 0.68, M.rubber, dx + 0.3, FL + 1.06, z).geo(new THREE.PlaneGeometry(0.62, 0.38), M.screen, M4(dx + 0.27, FL + 1.06, z, -Math.PI / 2));
+      F.box(0.08, 0.3, 0.08, M.rubber, dx + 0.33, FL + 0.84, z).box(0.14, 0.02, 0.4, M.rubber, dx - 0.15, FL + 0.76, z);
+      if (i % 2 === 0) F.cyl(0.25, 0.25, 0.08, M.rubber, dx - 0.75, FL + 0.48, z + 0.56, 10).box(0.06, 0.5, 0.45, M.rubber, dx - 1.0, FL + 0.8, z + 0.56).cyl(0.04, 0.04, 0.42, K.steel, dx - 0.75, FL + 0.23, z + 0.56, 6);
+    }
+    F.box(0.04, 0.03, 4.8, M.amber, dx - 0.42, FL + 0.69, 1.4);
+    B.solid(dx, 1.4, 0.9, 5.0, 0, FL + 0.8);
+  }
+  for (const z of [-1.7, 0.7, 3.1]) F.box(0.08, 1.3, 2.2, M.rubber, 18.06, FL + 2.15, z).geo(new THREE.PlaneGeometry(2.05, 1.18), M.screen, M4(18.0, FL + 2.15, z, -Math.PI / 2));
+  // ceiling light strips: amber in the control room, red in the lab
+  for (const x of [11.0, 13.7, 16.4]) F.box(0.18, 0.04, 9.6, M.amber, x, RT - 0.47, 0);
+  for (const x of [20.4, 24.0]) F.box(0.18, 0.04, 9.6, M.red, x, RT - 0.47, 0);
+  // the lab: a bench with a camera and a spare mirror, racks, suits by the airlock
+  B.box(6.0, 0.06, 1.0, K.white, 22.4, FL + 0.88, -5.1).box(6.0, 0.85, 0.06, K.darkAlu, 22.4, FL, -4.62);
+  F.cyl(0.35, 0.35, 0.8, K.darkAlu, 20.6, FL + 1.3, -5.1, 20, false, Math.PI / 2).cyl(0.36, 0.36, 0.1, K.gold, 20.6, FL + 1.3, -4.65, 20, false, Math.PI / 2);
+  F.cyl(0.75, 0.75, 0.16, M.mirror, 23.4, FL + 1.02, -5.1, 32).box(1.0, 0.3, 0.6, K.steel, 25.0, FL + 1.06, -5.2);
+  for (const z of [-3.6, -2.3, 2.4, 3.7]) F.box(0.7, 2.4, 1.3, M.rubber, 25.85, FL + 1.2, z).geo(new THREE.PlaneGeometry(1.2, 2.2), M.rack, M4(25.49, FL + 1.2, z, -Math.PI / 2));
+  B.solid(22.4, -5.1, 6, 1.1, 0, FL + 1).solid(25.85, -2.95, 0.8, 2.8, 0, FL + 2.5).solid(25.85, 3.05, 0.8, 2.8, 0, FL + 2.5);
+  for (const x of [19.3, 20.3]) {
+    F.cyl(0.25, 0.25, 1.0, K.white, x, FL + 1.6, 5.2, 12).geo(new THREE.SphereGeometry(0.22, 14, 10), K.white, M4(x, FL + 2.3, 5.2)).geo(new THREE.SphereGeometry(0.2, 14, 10, 0, Math.PI), K.gold, M4(x, FL + 2.3, 5.12, Math.PI));
+    for (const s of [-1, 1]) F.cyl(0.09, 0.11, 0.8, K.white, x + s * 0.33, FL + 1.55, 5.2, 8).cyl(0.11, 0.12, 1.0, K.white, x + s * 0.12, FL + 0.6, 5.2, 8);
+    F.box(0.5, 0.6, 0.25, K.white, x, FL + 1.75, 5.5).cyl(0.06, 0.06, 2.2, K.darkAlu, x, FL + 1.1, 5.62, 6);
+  }
+  B.solid(19.8, 5.25, 2.2, 0.8, 0, FL + 2.5);
+  B.zone((WX0 + WX1) / 2 + 0.2, 0, WX1 - WX0 - 0.6, WZ * 2 - 0.3, RT - 0.45, 0, 'Control room');
+  B.light(14.0, RT - 0.9, 1.0, 0xff9a48, 9, 3, 10, 0); // amber, the control room
+  B.light(22.5, RT - 0.9, 1.5, 0xff3a22, 5, 1.5, 8, 0); // dim red, the lab and the airlock
+  vcircle(14.5, 0, 7.2, RT + 2); vcircle(22, 0, 7.2, RT + 2);
+
+  // ---- the airlock: a foil-wrapped vestibule with an outer hatch, open ----
+  const AX0 = 20.55, AX1 = 23.45, AZ1 = 9.7, AH = 3.0;
+  B.wall(AX0, WZ, AX0, AZ1, AH, 0.3, MAT.silver, FL);
+  B.wall(AX1, AZ1, AX1, WZ, AH, 0.3, MAT.silver, FL);
+  B.wall(AX0 - 0.15, AZ1, AX1 + 0.15, AZ1, AH, 0.3, MAT.silver, FL, [{ u: 1.6, w: 1.4, h: 2.25, type: 'flat' }]);
+  B.box(3.5, 0.4, 4.3, M.clad, 22, FL + AH, 7.8).box(2.8, 0.05, 3.6, K.white, 22, FL + AH - 0.05, 7.8);
+  F.box(0.05, 0.05, 3.2, M.red, 22, FL + AH - 0.08, 7.8);
+  for (const z of [AZ1 + 0.17, WZ + 0.17]) F.box(0.22, 2.55, 0.12, K.darkAlu, 21.2, FL + 1.27, z).box(0.22, 2.55, 0.12, K.darkAlu, 22.8, FL + 1.27, z).box(1.82, 0.22, 0.12, K.darkAlu, 22, FL + 2.45, z);
+  { const px = 22.75, pz = AZ1 + 0.3, dx = -0.17, dz = 0.985, ry = Math.atan2(-dz, dx); // the outer hatch, swung open
+    F.box(1.38, 2.2, 0.12, K.alu, px + dx * 0.7, FL + 1.12, pz + dz * 0.7, ry);
+    F.sub(px + dx * 0.7, FL + 1.65, pz + dz * 0.7, ry).cyl(0.18, 0.18, 0.15, K.glass, 0, 0, 0, 16, false, Math.PI / 2).cyl(0.06, 0.06, 0.3, K.darkAlu, 0.45, -0.5, 0.1, 8, false, 0, Math.PI / 2); }
+  F.box(0.4, 0.25, 0.1, M.amber, 22, FL + 2.85, AZ1 + 0.2);
+  B.zone(22, 7.75, AX1 - AX0 - 0.3, AZ1 - WZ - 0.1, FL + AH - 0.1, 0, 'Airlock');
+  // the drum's zones come after the wing's, so the wing wins where they overlap by the doorway
+  for (const a of [0, 45, 90, 135]) { B.zone(0, 0, 20.4, 8.0, TOP + 9.5, a * D2R, 'Telescope room'); ctx.zones[ctx.zones.length - 1].cam = 6; }
+  // steps down to the ground
+  { const z0 = AZ1 + 0.5, g = Math.min(...[0, 0.6, 1.2, 1.8, 2.4].map((d) => gl(22, z0 + d))), n = Math.max(2, Math.ceil((FL - g) / 0.2)), run = 0.33;
+    B.box(2.4, FL - g + 0.2, 0.5, K.concrete, 22, g - 0.2, AZ1 + 0.25); B.floor(22, AZ1 + 0.25, 2.4, 0.5, 0, FL);
+    B.stairs(2.0, run, (FL - g) / n, n, K.concrete, 22, g, z0 + n * run, Math.PI);
+    for (const s of [-1, 1]) F.bar(V(22 + s * 1.05, FL + 1.0, AZ1 + 0.4), V(22 + s * 1.05, g + 1.0, z0 + n * run), 0.05, M.paint).box(0.05, 1.0, 0.05, M.paint, 22 + s * 1.05, g + 0.5, z0 + n * run - 0.05);
+  }
+  { const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 0.65), label('THE OBSERVATORY', { w: 1024, h: 128, size: 82, color: '#1c1f24' })); sign.position.set(14.6, FL + 3.05, WZ + 0.17); B.plain(sign); }
+
+  // ---- radiators behind the wing: vertical panels edge-on to the sun, coolant lines to the wing ----
+  for (const x of [13.4, 18.0, 22.6]) {
+    const g = gl(x, -12.5);
+    F.geo(new THREE.PlaneGeometry(4.0, 2.4), MAT.rad, M4(x, g + 2.3, -12.5)).box(4.15, 0.12, 0.12, K.alu, x, g + 1.08, -12.5).box(4.15, 0.12, 0.12, K.alu, x, g + 3.52, -12.5);
+    for (const s of [-1, 1]) F.box(0.14, 3.6, 0.14, K.alu, x + s * 2.05, g + 1.8, -12.5).box(0.12, 0.12, 1.6, K.alu, x + s * 2.05, g + 0.06, -12.5);
+    for (const [s, m] of [[-1, K.darkAlu], [1, K.gold]]) F.tube(V(x + s * 1.9, g + 1.1, -12.4), V(x + s * 1.9, g + 0.45, -12.4), 0.06, m).tube(V(x + s * 1.9, g + 0.45, -12.4), V(x + s * 1.9, gl(x + s * 1.9, -7) + 0.45, -6.0), 0.06, m);
+    B.solid(x, -12.5, 4.4, 0.4, 0, g + 4);
+  }
+  // ---- cable runs: a tray on posts from the wing toward the Array, and one from the drum to the power unit ----
+  const tray = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(L / 3);
+    for (let i = 0; i <= n; i++) { const t = i / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t, g = gl(x, z); F.box(0.1, 1.2 - g, 0.1, K.darkAlu, x, (g + 0.4) / 2, z); }
+    F.bar(V(x0, 0.8, z0), V(x1, 0.8, z1), 0.5, K.alu, 0.08).bar(V(x0, 0.89, z0), V(x1, 0.89, z1), 0.36, M.cable, 0.1); };
+  tray(WX1 + 0.2, -3.5, 46, -3.5);
+  tray(-6.0, -9.2, -15.5, -15.0);
+  { const g = gl(46.9, -3.5); F.box(1.4, 2.2 - g, 0.9, K.white, 46.9, (1.8 + g - 0.4) / 2, -3.5).box(1.5, 0.08, 1.0, K.darkAlu, 46.9, 1.84, -3.5).box(0.3, 0.12, 0.05, M.amber, 46.9, 1.45, -3.03); B.solid(46.9, -3.5, 1.4, 0.9, 0, 2); }
+  { const g = gl(-17.5, -16.5), pu = F.sub(-17.5, 0, -16.5, 0.55);
+    pu.box(4.0, 2.9 - g, 3.0, MAT.gold, 0, (2.4 + g - 0.5) / 2, 0).box(4.2, 0.12, 3.2, K.darkAlu, 0, 2.46, 0);
+    for (let i = 0; i < 5; i++) pu.geo(new THREE.PlaneGeometry(2.6, 1.4), MAT.rad, M4((i - 2) * 0.7, 3.3, 0, Math.PI / 2));
+    B.solid(-17.5, -16.5, 4.2, 3.2, 0.55, 3.5); vcircle(-17.5, -16.5, 3.0, 4); }
+
+  // ---- the rover pad: a levelled slab with painted marks, edge lights and a floodlight mast ----
+  { const PX = 6, PZ = 22, PW = 12;
+    let hiP = -1e9, loP = 1e9; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const g = gl(PX + i * PW / 2, PZ + j * PW / 2); hiP = Math.max(hiP, g); loP = Math.min(loP, g); }
+    const top = hiP + 0.15;
+    B.box(PW, top - loP + 0.5, PW, K.concrete, PX, loP - 0.5, PZ); B.floor(PX, PZ, PW, PW, 0, top);
+    for (const s of [-1, 1]) F.box(PW - 1, 0.02, 0.18, M.padPaint, PX, top + 0.01, PZ + s * (PW / 2 - 0.6)).box(0.18, 0.02, PW - 1, M.padPaint, PX + s * (PW / 2 - 0.6), top + 0.01, PZ);
+    F.box(4.5, 0.02, 0.25, M.paint, PX, top + 0.01, PZ).box(0.25, 0.02, 4.5, M.paint, PX, top + 0.01, PZ);
+    for (const [i, j] of [[-1, -1], [0, -1], [1, -1], [1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0]]) F.box(0.2, 0.15, 0.2, M.amber, PX + i * (PW / 2 - 0.15), top + 0.07, PZ + j * (PW / 2 - 0.15));
+    // a charging post with its cable reel
+    F.box(0.6, 1.4, 0.4, K.white, PX - PW / 2 + 0.6, top + 0.7, PZ - 3).box(0.3, 0.12, 0.05, M.amber, PX - PW / 2 + 0.6, top + 1.2, PZ - 2.78).cyl(0.3, 0.3, 0.2, M.rubber, PX - PW / 2 + 0.6, top + 0.9, PZ - 2.68, 16, false, Math.PI / 2);
+    B.solid(PX - PW / 2 + 0.6, PZ - 3, 0.6, 0.4, 0, top + 1.5);
+    // the floodlight mast: the one outdoor lamp, hard and white, with no air to soften it
+    const mx = PX + PW / 2 + 1.2, mz = PZ - PW / 2 - 1.0, mg = gl(mx, mz);
+    F.cyl(0.12, 0.18, 8.5, K.alu, mx, mg + 4.25, mz, 10).box(1.4, 0.35, 0.5, K.darkAlu, mx - 0.3, mg + 8.4, mz + 0.2, 0.7).box(1.2, 0.05, 0.4, M.flood, mx - 0.3, mg + 8.21, mz + 0.2, 0.7);
+    F.box(0.5, 0.6, 0.3, K.white, mx, mg + 1.3, mz + 0.16);
+    B.solid(mx, mz, 0.5, 0.5, 0, mg + 9);
+    { const sp = new THREE.SpotLight(0xfff1e0, 0, 42, 0.62, 0.35, 2); sp.position.set(mx - 0.5, mg + 8.1, mz + 0.4); sp.target.position.set(PX + 1, top, PZ + 1); B.group.add(sp, sp.target); ctx.lamps.push({ light: sp, night: 900, day: 0 }); }
+  }
+  F.box(0.3, 0.2, 0.15, M.amber, WX1 - 0.5, FL + 3.0, WZ + 0.2);
+  for (let k = 0; k < 8; k++) { const a = (k + 0.5) / 8 * Math.PI * 2, [x, z] = P(R + 0.4, a); F.box(0.18, 0.18, 0.18, M.red, x, TOP + 0.1, z); } // markers round the dome
+  B.done();
+}
+
+// =====================================================================================================
+// The Array: five radio dishes on alt-az mounts, pointed at one patch of sky, linked by cable trenches
+// =====================================================================================================
+function array(ctx, kit, K, M) {
+  const pos = Array.from({ length: 5 }, (_, i) => [60 + i * 32, -110 - i * 34]);
+  const DR = 7.2, FO = 4.2, H = 8.6, v0 = 1.4; // dish radius, focal length, elevation axis height, vertex ahead of the axis
+  const zf = (r) => v0 + r * r / (4 * FO);
+  pos.forEach(([dx, dz], i) => {
+    const by = ctx.at(dx, dz), B = kit.building(dx, dz, 0, by), F = frame(B);
+    const gl = (x, z) => ctx.at(dx + x, dz + z) - by;
+    // foundation and pedestal
+    F.cyl(3.4, 3.6, 2.2, K.concrete, 0, -0.6, 0, 8);
+    F.cyl(1.35, 1.75, 5.6, M.scopeW, 0, 3.3, 0, 24);
+    F.cyl(1.9, 1.9, 0.5, K.darkAlu, 0, 6.3, 0, 32);
+    F.box(0.9, 1.9, 0.08, K.darkAlu, 0, 1.75, 1.66).box(0.25, 0.15, 0.05, M.red, 0, 2.9, 1.66);
+    // azimuth: turntable, yoke and the elevation drive
+    const Az = F.sub(0, 0, 0, SKY_AZ);
+    Az.cyl(2.2, 2.2, 0.6, M.scopeW, 0, 6.85, 0, 32);
+    Az.box(4.8, 0.7, 2.4, M.scopeW, 0, 7.45, 0);
+    for (const s of [-1, 1]) {
+      Az.geo(new THREE.CylinderGeometry(0.55, 0.9, 1.6, 4, 1), M.scopeW, M4(s * 2.0, 8.0, 0, Math.PI / 4));
+      Az.cyl(0.6, 0.6, 0.5, K.darkAlu, s * 2.25, H, 0, 20, false, 0, Math.PI / 2);
+    }
+    Az.box(1.0, 1.0, 1.4, K.darkAlu, -1.0, 7.9, -1.6);
+    // the reflector: +y of El is the boresight
+    const El = Az.sub(0, H, 0, 0, Math.PI / 2 - SKY_EL);
+    El.geo(dishGeo(DR, FO, 10, 64, 0.6, 32, 5), M.panel, M4(0, v0, 0));
+    El.lathe([[0.62, 0], [0.62, 0.15], [0.9, 0.15], [0.9, 0]], K.darkAlu, 0, v0 - 0.02, 0, 24);
+    El.cyl(1.0, 1.3, 1.5, M.scopeW, 0, v0 - 0.55, 0, 16); // hub
+    El.box(3.6, 0.8, 1.1, M.scopeW, 0, 0, 0); // elevation axle
+    for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
+      for (const [r0, r1] of [[1.1, 4.2], [4.2, DR - 0.1]]) El.bar(V(c * r0, zf(r0) - 0.16, s * r0), V(c * r1, zf(r1) - 0.16, s * r1), 0.09, K.alu, 0.25);
+      El.tube(V(c * 1.2, v0 - 1.0, s * 1.2), V(c * 4.2, zf(4.2) - 0.25, s * 4.2), 0.05, K.alu, 5);
+    }
+    for (const r of [4.2, DR - 0.1]) El.lathe([[r - 0.06, 0], [r + 0.06, 0], [r + 0.06, 0.1], [r - 0.06, 0.1], [r - 0.06, 0]], K.alu, 0, zf(r) - 0.22, 0, 32);
+    El.box(2.4, 1.0, 1.2, K.darkAlu, 0, -0.6, -2.2); // counterweight
+    El.bar(V(0, -0.3, -0.4), V(0, -0.6, -1.7), 0.5, K.alu);
+    // feed: a horn on the vertex, a tripod to the subreflector just inside the focus
+    El.lathe([[0.55, 0], [0.45, 0.6], [0.28, 1.6], [0.22, 1.62], [0.22, 1.5]], M.scopeW, 0, v0 + 0.1, 0, 20);
+    const fy = v0 + FO - 0.3;
+    for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 + 0.3, r = 4.8; El.tube(V(Math.cos(a) * r, zf(r), Math.sin(a) * r), V(Math.cos(a) * 0.45, fy - 0.1, Math.sin(a) * 0.45), 0.07, K.alu, 6); }
+    El.lathe([[0.05, 0.25], [0.55, 0.12], [0.75, 0], [0.75, -0.06], [0.05, -0.04]], M.scopeW, 0, fy, 0, 24);
+    El.cyl(0.18, 0.18, 0.25, K.darkAlu, 0, fy + 0.35, 0, 10).box(0.14, 0.14, 0.14, M.red, 0, fy + 0.54, 0);
+    // the cable trench to the next dish: a concrete channel with lids, following the ground
+    if (i < 4) {
+      const [nx, nz] = pos[i + 1], ex = nx - dx, ez = nz - dz, L = Math.hypot(ex, ez), a = Math.atan2(-ez, ex), n = Math.ceil((L - 7) / 2.4), sl = (L - 7) / n;
+      for (let j = 0; j < n; j++) { const t = (3.5 + (j + 0.5) * sl) / L, x = ex * t, z = ez * t, g = gl(x, z);
+        B.box(sl - 0.05, 0.55, 1.3, K.concrete, x, g - 0.4, z, a); B.box(sl - 0.14, 0.05, 1.05, K.darkAlu, x, g + 0.15, z, a); }
+    } else { // and from the last dish into a small equipment shelter
+      const x0 = 6, z0 = -6, g = gl(x0, z0), S = F.sub(x0, 0, z0, 0.4);
+      S.box(4.2, 3.0 - g, 3.0, M.scopeW, 0, (2.7 + g - 0.3) / 2, 0).box(4.4, 0.15, 3.2, K.darkAlu, 0, 2.75, 0).box(1.0, 2.0, 0.06, K.darkAlu, 0.8, g + 1.0, 1.52).box(0.3, 0.12, 0.05, M.amber, 0.8, g + 2.2, 1.55);
+      for (let k = 0; k < 5; k++) S.geo(new THREE.PlaneGeometry(1.3, 2.0), MAT.rad, M4(-2.75, g + 1.4, (k - 2) * 0.6));
+      B.solid(x0, z0, 4.4, 3.2, 0.4, 3); ctx.colliders.push({ x: dx + x0, z: dz + z0, r: 3, top: by + 3, walk: false });
+    }
+    B.solid(0, 0, 3.4, 3.4, 0, 9); B.vehicleCircle(3.4, 16);
+    B.done();
+  });
+}
+
+// =====================================================================================================
+// The Great Telescope: a dish filling the crater bowl, three towers, a receiver platform hung on cables
+// =====================================================================================================
+function greatTelescope(ctx, kit, K, M) {
+  const [sx, sz] = SCOPE, by = K_SY - 60;
+  const B = kit.building(sx, sz, 0, by), F = frame(B);
+  const gl = (x, z) => ctx.at(sx + x, sz + z) - by;
+  const surf = (r) => gl(r, 0) + 0.9; // the bowl is round: the panels ride just above it
+  const RIM = 268;
+  // the reflector: perforated aluminium panels, in three bands so the panels keep a similar size
+  for (const [r0, r1, seg, rings] of [[0, 70, 48, 14], [70, 170, 120, 20], [170, RIM, 220, 22]]) {
+    const prof = []; for (let k = 0; k <= rings; k++) { const r = r0 + (r1 - r0) * k / rings; prof.push(new THREE.Vector2(Math.max(r, 1e-3), surf(r))); }
+    const g = new THREE.LatheGeometry(prof, seg), uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * seg / 2, uv.getY(i) * rings / 2);
+    B.add(g, M.bigDish);
+  }
+  // the rim: a service road ring and a ground screen of posts and mesh
+  F.lathe([[RIM - 0.5, surf(RIM - 0.5) - 0.6], [RIM, surf(RIM) + 0.15], [RIM + 5, surf(RIM + 5) + 0.15], [RIM + 5.2, surf(RIM + 5.2) - 1.5]], K.concrete, 0, 0, 0, 220);
+  const SR = RIM + 7;
+  for (let k = 0; k < 120; k++) { const a = k / 120 * Math.PI * 2; F.box(0.3, 5.0, 0.3, K.darkAlu, Math.cos(a) * SR, surf(SR) + 1.6, Math.sin(a) * SR); }
+  F.geo(new THREE.CylinderGeometry(SR, SR, 3.4, 220, 1, true), M.screenMesh, M4(0, surf(SR) + 2.2, 0));
+
+  // ---- three towers ----
+  const TA = [90, 210, 330].map((d) => d * D2R), TR = 318, TTOP = 250, PY = 196, PC = 74; // tower angles, radius, top; platform height, corner radius
+  const beacons = [];
+  TA.forEach((a) => {
+    const tx = Math.cos(a) * TR, tz = Math.sin(a) * TR, g = gl(tx, tz) - 2, y0 = TTOP - 28, h = y0 - g;
+    const T = F.sub(tx, 0, tz, -a); // +x points outward, away from the dish
+    T.geo(new THREE.CylinderGeometry(5.6, 10.0, h, 4, 1), K.concrete, M4(0, g + h / 2, 0, Math.PI / 4)); // a tapered concrete shaft
+    for (let j = 1; j < 6; j++) { const w = (10.0 - 4.4 * j / 6) * Math.SQRT2 + 0.8; T.box(w, 1.2, w, K.concrete, 0, g + h * j / 6, 0); }
+    T.box(17, 3, 17, K.concrete, 0, g + 1.5, 0).box(8.6, 0.6, 8.6, K.darkAlu, 0, y0 + 0.3, 0);
+    // a steel lattice top with the cable saddles
+    const w = 7.2;
+    for (const [px, pz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) T.tube(V(px * w / 2, y0, pz * w / 2), V(px * w / 2.6, TTOP, pz * w / 2.6), 0.4, K.alu, 6);
+    for (let j = 0; j < 4; j++) { const ya = y0 + j * 7, yb = ya + 7, wa = w - (w - w / 1.3) * j / 4, wb = w - (w - w / 1.3) * (j + 1) / 4;
+      for (const [p0, p1] of [[[1, 1], [1, -1]], [[1, -1], [-1, -1]], [[-1, -1], [-1, 1]], [[-1, 1], [1, 1]]]) {
+        T.tube(V(p0[0] * wa / 2, ya, p0[1] * wa / 2), V(p1[0] * wb / 2, yb, p1[1] * wb / 2), 0.18, K.alu, 5);
+        T.tube(V(p1[0] * wa / 2, ya, p1[1] * wa / 2), V(p0[0] * wb / 2, yb, p0[1] * wb / 2), 0.18, K.alu, 5);
+        T.tube(V(p0[0] * wb / 2, yb, p0[1] * wb / 2), V(p1[0] * wb / 2, yb, p1[1] * wb / 2), 0.2, K.alu, 5);
+      } }
+    T.box(9, 0.8, 9, K.darkAlu, 0, TTOP + 0.4, 0).box(3.5, 2.0, 6, K.white, 2.0, TTOP + 1.8, 0); // the saddle house
+    // main cables to the nearest platform corner (four), backstays to anchors behind the tower (three)
+    const cx = Math.cos(a) * PC, cz = Math.sin(a) * PC;
+    for (let c = 0; c < 4; c++) { const o = (c - 1.5) * 0.7, ox = -Math.sin(a) * o, oz = Math.cos(a) * o;
+      F.cable(V(tx + ox, TTOP + 1.2, tz + oz), V(cx + ox * 0.6, PY + 8, cz + oz * 0.6), 9, 0.45, M.steelCable, 16, 6); }
+    for (const d of [-0.11, 0, 0.11]) { const ax = Math.cos(a + d) * 392, az = Math.sin(a + d) * 392, ag = gl(ax, az);
+      F.cable(V(tx, TTOP + 1.2, tz), V(ax, ag + 2, az), 5, 0.4, M.steelCable, 10, 6);
+      F.box(6, 4, 6, K.concrete, ax, ag + 0.5, az, -(a + d));
+      ctx.colliders.push({ x: sx + ax, z: sz + az, r: 4, top: by + ag + 3 }); }
+    beacons.push(V(tx, TTOP + 3.2, tz), V(tx + Math.cos(a) * 6.6, g + h * 0.55, tz + Math.sin(a) * 6.6));
+    ctx.colliders.push({ x: sx + tx, z: sz + tz, r: 11, top: by + TTOP + 4 });
+  });
+  // a catwalk hung from the first tower to the platform
+  { const a = TA[0], tx = Math.cos(a) * TR, tz = Math.sin(a) * TR, cx = Math.cos(a) * PC, cz = Math.sin(a) * PC, n = 26;
+    const at = (t) => V(tx + (cx - tx) * t, TTOP - 2 + (PY + 4 - TTOP) * t - 7 * 4 * t * (1 - t), tz + (cz - tz) * t), ox = -Math.sin(a) * 0.9, oz = Math.cos(a) * 0.9;
+    for (let j = 0; j < n; j++) { const p0 = at(j / n), p1 = at((j + 1) / n);
+      F.bar(p0, p1, 1.6, K.darkAlu, 0.12);
+      for (const s of [-1, 1]) F.bar(p0.clone().add(V(ox * s, 1.1, oz * s)), p1.clone().add(V(ox * s, 1.1, oz * s)), 0.06, K.alu); } }
+
+  // ---- the platform: a triangular truss, an azimuth ring, a bow-shaped feed arm and the receiver dome ----
+  const corner = TA.map((a) => [Math.cos(a) * PC, Math.sin(a) * PC]), DEPTH = 12;
+  for (let k = 0; k < 3; k++) {
+    const [x0, z0] = corner[k], [x1, z1] = corner[(k + 1) % 3], n = 10;
+    for (const y of [PY, PY + DEPTH]) F.tube(V(x0, y, z0), V(x1, y, z1), 0.9, K.alu, 8);
+    for (let j = 0; j <= n; j++) { const t = j / n, x = x0 + (x1 - x0) * t, z = z0 + (z1 - z0) * t; F.tube(V(x, PY, z), V(x, PY + DEPTH, z), 0.35, K.alu, 6);
+      if (j < n) { const t2 = (j + 1) / n; F.tube(V(x, PY, z), V(x0 + (x1 - x0) * t2, PY + DEPTH, z0 + (z1 - z0) * t2), 0.3, K.alu, 6); } }
+    F.tube(V(x0, PY + DEPTH, z0), V(0, PY + DEPTH, 0), 0.45, K.alu, 6).tube(V(x0, PY, z0), V(0, PY, 0), 0.45, K.alu, 6);
+    F.box(6, DEPTH + 3, 6, M.scopeW, x0, PY + DEPTH / 2, z0, -TA[k]); // corner blocks where the cables land
+    // tie-downs: from the corners straight down to anchors in the dish
+    for (const s of [-1, 1]) { const ex = -Math.sin(TA[k]) * 2.5 * s, ez = Math.cos(TA[k]) * 2.5 * s; F.tube(V(x0 + ex, PY - 1.5, z0 + ez), V(x0 * 1.05 + ex, surf(PC * 1.05), z0 * 1.05 + ez), 0.12, M.steelCable, 5); }
+    F.box(4, 3, 4, K.concrete, x0 * 1.05, surf(PC * 1.05) - 1.0, z0 * 1.05);
+    beacons.push(V(x0, PY + DEPTH + 2.2, z0));
+  }
+  F.cyl(5, 5, 4, M.scopeW, 0, PY + DEPTH + 1, 0, 24); // the azimuth bearing house
+  const RG = 44, RYG = PY - 9;
+  F.geo(new THREE.TorusGeometry(RG, 1.3, 8, 96), K.darkAlu, M4(0, RYG, 0, 0, Math.PI / 2)); // the azimuth ring
+  for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2 + 0.3; F.tube(V(Math.cos(a) * RG, RYG, Math.sin(a) * RG), V(Math.cos(a) * RG * 0.8, PY, Math.sin(a) * RG * 0.8), 0.35, K.alu, 6); }
+  // the feed arm: a curved truss under the ring, turned toward the target azimuth
+  const Arm = F.sub(0, 0, 0, SKY_AZ);
+  const ARC_R = 150, ARC_C = RYG + 140, arcP = (psi, dy = 0) => V(0, ARC_C - Math.cos(psi) * (ARC_R + dy), Math.sin(psi) * (ARC_R + dy));
+  const NA = 18, P0 = -0.29, P1 = 0.29, CH = [[-3.5, 0], [3.5, 0], [0, 6]];
+  for (let j = 0; j < NA; j++) { const a0 = P0 + (P1 - P0) * j / NA, a1 = P0 + (P1 - P0) * (j + 1) / NA;
+    for (const [ox, oy] of CH) Arm.tube(arcP(a0, oy).setX(ox), arcP(a1, oy).setX(ox), 0.45, K.alu, 6);
+    for (let c = 0; c < 3; c++) { const [ax, ay] = CH[c], [bx, byy] = CH[(c + 1) % 3]; Arm.tube(arcP(a0, ay).setX(ax), arcP(a1, byy).setX(bx), 0.2, K.alu, 5); Arm.tube(arcP(a0, ay).setX(ax), arcP(a0, byy).setX(bx), 0.2, K.alu, 5); } }
+  for (const s of [P0, P1]) { const p = arcP(s); Arm.tube(V(-3.5, p.y, p.z), V(-3.5, RYG, p.z * 0.98), 0.4, K.alu, 6).tube(V(3.5, p.y, p.z), V(3.5, RYG, p.z * 0.98), 0.4, K.alu, 6); }
+  { const p = arcP(0.15, 6); // the receiver dome on its carriage, and the carriage house opposite
+    Arm.box(12, 5, 11, M.scopeW, 0, p.y - 2.5, p.z).geo(new THREE.SphereGeometry(13, 32, 20), M.scopeW, M4(0, p.y - 17, p.z)).cyl(3.5, 5, 4, K.darkAlu, 0, p.y - 30.5, p.z, 16);
+    const q = arcP(-0.17, 6); Arm.box(8, 6, 8, M.scopeW, 0, q.y - 3, q.z).box(8.2, 0.4, 8.2, K.darkAlu, 0, q.y - 6.2, q.z); }
+  for (const [x, z] of corner) F.box(2.0, 0.6, 2.0, M.flood, x * 0.9, PY - 1.0, z * 0.9); // floodlights under the corners
+  // beacons blink together: one mesh for the towers and the corners
+  { const m = new THREE.Mesh(mergeGeometries(beacons.map((p) => new THREE.SphereGeometry(1.1, 10, 8).translate(p.x, p.y, p.z))), MAT.beacon); B.plain(m); ctx.lamps.push({ m, kind: 'beacon', phase: 0 }); }
+  B.done();
+}

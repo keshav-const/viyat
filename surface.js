@@ -13,6 +13,8 @@ import { buildAstronaut, poseAstronaut, seatAstronaut } from './astronaut.js';
 import { buildRover, createRoverSim, poseRover, SEAT } from './rover.js';
 import { createWater } from './water.js';
 import { ATMO, installAtmosphere } from './atmosphere.js';
+import { createKit } from './buildings/kit.js';
+import { BUILD } from './buildings/index.js';
 installAtmosphere();
 export { buildLander };
 
@@ -98,7 +100,8 @@ vec3 albedo(vec3 p, vec3 n, vec3 m, float dist, inout float rough){
   fl = mix(fl, vec3(0.98,0.76,0.08), smoothstep(0.62,0.7,hue));
   fl = mix(fl, vec3(0.62,0.1,0.5), smoothstep(0.34,0.26,hue));
   float speck = mix(0.7, smoothstep(0.35,0.65,fb2(p.xz*0.9,2)), hf);
-  c = mix(c, fl, m.x*(0.45+0.5*speck));
+  // flower meadows: vivid close by, softening with distance (from the air they would read as paint blotches)
+  c = mix(c, fl, m.x*(0.45+0.5*speck)*(1.0 - 0.6*smoothstep(150.0, 1200.0, dist)));
   float stripe = step(0.5, fract(p.x/7.0));
   c = mix(c, mix(vec3(0.13,0.42,0.08), vec3(0.18,0.5,0.1), stripe), m.y);
   c = mix(c, vec3(0.9,0.88,0.83)*(0.92+0.08*meso), m.z);
@@ -227,8 +230,9 @@ function lattice(g, x, y, z, w, h, m, step = 8) {
 }
 
 // ---------- features per world. Returns places you can visit, with placeholder content ----------
-function features(key, W, root, colliders, lamps, at) {
+function features(key, W, root, colliders, lamps, at, use) {
   makeMaterials();
+  if (BUILD[key]) { const ctx = { root, at, colliders, lamps, ...use }; return BUILD[key](ctx, createKit(ctx)); }
   if (key === 'technova') {
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(16, 16.5, 0.4, 64), std({ color: 0x2b2c2e, roughness: 0.8 })); pad.position.y = 0.05; pad.receiveShadow = true; root.add(pad);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(14, 0.25, 6, 64), std({ color: 0xd8d4c8 })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.27; root.add(ring);
@@ -434,7 +438,9 @@ export function createSurface(renderer, key, opts = {}) {
   const waterAt = water ? water.level : -Infinity;
 
   const colliders = [], lamps = [];
-  const pois = features(key, W, scene, colliders, lamps, at);
+  // walls (oriented boxes), floors you can stand on, and indoor rooms, registered by the buildings
+  const boxes = [], floors = [], zones = [];
+  const pois = features(key, W, scene, colliders, lamps, at, { boxes, floors, zones });
   const windDir = new THREE.Vector2(...W.windDir).normalize();
   const wind = { time: terrain.time, amount: { value: W.wind } };
   const scatter = createScatter(scene, scatterDefs(key, W, wind), pool, q);
@@ -471,7 +477,23 @@ export function createSurface(renderer, key, opts = {}) {
   const lights = [];
   for (const s of [-1, 1]) { const sp = new THREE.SpotLight(0xfff3e0, 0, 140, 0.45, 0.5, 1.6); sp.position.set(s * 0.85, 2.98, -1.3); sp.target.position.set(s * 2, -6, -30); lander.add(sp, sp.target); lights.push(sp); }
   const g = W.g * 9.81;
-  const groundAt = (x, z) => at(x, z) + (key === 'technova' && Math.hypot(x, z) < 16 ? 0.25 : 0);
+  // inside an oriented box (cx, cz, half sizes hw, hd, angle a), with a margin m
+  const inBox = (b, x, z, m = 0) => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.a), s = Math.sin(b.a); const lx = dx * c - dz * s, lz = dx * s + dz * c; return Math.abs(lx) < b.hw + m && Math.abs(lz) < b.hd + m; };
+  // floors count only up to a step above your feet (y), so you can walk under a balcony without being lifted onto it
+  const STEP = 0.55;
+  const groundAt = (x, z, y = Infinity) => { let h = at(x, z) + (key === 'technova' && Math.hypot(x, z) < 16 && !BUILD[key] ? 0.25 : 0); for (const f of floors) if (f.y > h && f.y <= y + STEP && inBox(f, x, z)) h = f.y; return h; };
+  // push a body of radius rad out of the walls below its feet height y
+  function pushOutOfBoxes(p, rad, y) {
+    for (const b of boxes) {
+      if (y >= b.top - 0.05) continue;
+      const dx = p.x - b.x, dz = p.z - b.z; if (Math.abs(dx) > b.hw + b.hd + rad + 1 && Math.abs(dz) > b.hw + b.hd + rad + 1) continue;
+      const c = Math.cos(b.a), s = Math.sin(b.a); let lx = dx * c - dz * s, lz = dx * s + dz * c;
+      const ox = b.hw + rad - Math.abs(lx), oz = b.hd + rad - Math.abs(lz); if (ox <= 0 || oz <= 0) continue;
+      if (ox < oz) lx = Math.sign(lx || 1) * (b.hw + rad); else lz = Math.sign(lz || 1) * (b.hd + rad);
+      p.x = b.x + lx * c + lz * s; p.z = b.z - lx * s + lz * c;
+    }
+  }
+  const zoneAt = (x, z, y) => zones.find((q) => inBox(q, x, z) && y < q.ceil && y > q.y0 - 2) || null;
   const windNow = new THREE.Vector3();
   const sim = createLanderSim({
     g: W.g, drag: W.drag, height: (x, z) => Math.max(groundAt(x, z), waterAt), pad: new THREE.Vector3(0, 0, 0), solids: colliders.filter((c) => c.top !== undefined),
@@ -542,7 +564,7 @@ export function createSurface(renderer, key, opts = {}) {
   };
 
   // ---------- day and night ----------
-  let day = 1, night = 0;
+  let day = 1, night = 0, indoor = 0; // indoor: 0 outside, 1 inside a room (eased)
   const tmpC = new THREE.Color(), tmpC2 = new THREE.Color();
   function applySun() {
     const e = sunDir.y;
@@ -560,9 +582,10 @@ export function createSurface(renderer, key, opts = {}) {
     const glow = (S.haze ?? 1) * ss(-0.1, 0.05, e) * (0.35 + 0.65 * day + setK);
     ATMO.sunCol.x = sun.color.r * glow * 0.55; ATMO.sunCol.y = sun.color.g * glow * 0.55; ATMO.sunCol.z = sun.color.b * glow * 0.55;
     ATMO.p.x = 1 / (W.airH || 450); ATMO.p.y = W.airY ?? 0; ATMO.p.z = 6;
-    scene.environmentIntensity = 0.12 + 0.55 * day;
+    scene.environmentIntensity = (0.12 + 0.55 * day) * (1 - 0.7 * indoor);
+    hemi.intensity *= 1 - 0.6 * indoor;
     renderer.toneMappingExposure = W.expo * (1 + 0.55 * night);
-    for (const l of lamps) if (l.light) l.light.intensity = l.night !== undefined ? (l.day ?? 0) + ((l.night) - (l.day ?? 0)) * night : l.light.intensity;
+    for (const l of lamps) { if (l.light) l.light.intensity = l.night !== undefined ? (l.day ?? 0) + ((l.night) - (l.day ?? 0)) * night : l.light.intensity; else if (l.mat) l.mat.emissiveIntensity = l.day + (l.night - l.day) * night; }
     for (const sp of lights) sp.intensity = night * 2600;
     astro.spot.intensity = night * 60; astro.lampM.color.setScalar(0.3 + night * 5);
     for (const lm of lander.userData.lamps) lm.material.color.setScalar(0.3 + night * 6);
@@ -667,6 +690,8 @@ export function createSurface(renderer, key, opts = {}) {
       return out;
     },
     get here() { return st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : sim.s.pos; },
+    get room() { return st.phase === 'walk' ? zoneAt(st.pos.x, st.pos.z, st.pos.y) : null; },
+    get layout() { return { boxes, floors, zones, colliders }; },
     update(dt, input) {
       if (!isReady) return;
       terrain.time.value += dt; skyU.uTime.value = terrain.time.value;
@@ -726,7 +751,7 @@ export function createSurface(renderer, key, opts = {}) {
         const mv = new THREE.Vector3().addScaledVector(fwd, input.fwd).addScaledVector(right, input.side);
         const moving = mv.lengthSq() > 0; if (moving) mv.normalize();
         // uphill is slower, downhill a little faster
-        let grade = 0; if (moving) grade = (groundAt(st.pos.x + mv.x * 0.6, st.pos.z + mv.z * 0.6) - groundAt(st.pos.x, st.pos.z)) / 0.6;
+        let grade = 0; if (moving) grade = (groundAt(st.pos.x + mv.x * 0.6, st.pos.z + mv.z * 0.6, st.pos.y) - groundAt(st.pos.x, st.pos.z, st.pos.y)) / 0.6;
         const wdepth = waterAt - groundAt(st.pos.x, st.pos.z), swim = wdepth > 1.35;
         const top = (input.run ? 5.4 : 2.1) * THREE.MathUtils.clamp(1 - grade * 1.1, 0.25, 1.25) * (swim ? 0.45 : wdepth > 0.2 ? 1 - Math.min(0.6, wdepth * 0.45) : 1);
         if (moving) st.yaw = Math.atan2(-mv.x, -mv.z);
@@ -740,8 +765,9 @@ export function createSurface(renderer, key, opts = {}) {
         st.vel.x += windNow.x * W.drag * 0.05 * dt; st.vel.z += windNow.z * W.drag * 0.05 * dt;
         st.pos.addScaledVector(st.vel, dt);
         placeLanderSolids();
-        for (const c of colliders.includes(landerSolids[0]) ? colliders : [...colliders, ...landerSolids]) { if (c.top !== undefined && st.pos.y > c.top) continue; const dx = st.pos.x - c.x, dz = st.pos.z - c.z, d = Math.hypot(dx, dz); if (d < c.r + 0.35 && !(c.wall && d < c.r - 4)) { const s = (c.r + 0.35) / Math.max(d, 1e-3); st.pos.x = c.x + dx * s; st.pos.z = c.z + dz * s; } }
+        for (const c of colliders.includes(landerSolids[0]) ? colliders : [...colliders, ...landerSolids]) { if (c.walk === false || (c.top !== undefined && st.pos.y > c.top)) continue; const dx = st.pos.x - c.x, dz = st.pos.z - c.z, d = Math.hypot(dx, dz); if (d < c.r + 0.35 && !(c.wall && d < c.r - 4)) { const s = (c.r + 0.35) / Math.max(d, 1e-3); st.pos.x = c.x + dx * s; st.pos.z = c.z + dz * s; } }
         if (roverOut) pushOutOfRover(st.pos);
+        pushOutOfBoxes(st.pos, 0.35, st.pos.y);
         scatter.collide(st.pos, 0.35, st.pos.y);
         st.pos.x = THREE.MathUtils.clamp(st.pos.x, -BOUND, BOUND); st.pos.z = THREE.MathUtils.clamp(st.pos.z, -BOUND, BOUND);
         if (swim) { // afloat: head above the water, carried a little by the current
@@ -749,7 +775,7 @@ export function createSurface(renderer, key, opts = {}) {
           st.pos.y = waterAt - 1.25 + Math.sin(t * 2) * 0.04; st.vel.y = 0; st.onGround = true;
         }
         if (wdepth > 0.2 && (st.vel.x * st.vel.x + st.vel.z * st.vel.z) > 1 && Math.random() < 0.3) spawnSplash(1, st.pos.x, st.pos.z, st.yaw, 1.2);
-        const gy = swim ? st.pos.y : groundAt(st.pos.x, st.pos.z);
+        const gy = swim ? st.pos.y : groundAt(st.pos.x, st.pos.z, st.pos.y);
         if (st.pos.y <= gy) { if (!st.onGround && st.vel.y < -4) st.land = 0.25; st.pos.y = gy; st.vel.y = 0; st.onGround = true; } else if (st.pos.y > gy + 0.06) st.onGround = false;
         astro.root.position.copy(st.pos); astro.root.rotation.x = astro.root.rotation.z = 0;
         astro.root.rotation.y += wrapAngle(st.yaw - astro.root.rotation.y) * (1 - Math.exp(-dt * 10));
@@ -791,11 +817,20 @@ export function createSurface(renderer, key, opts = {}) {
         }
         const minY = groundAt(camera.position.x, camera.position.z) + 0.3; if (camera.position.y < minY) camera.position.y = minY;
       } else {
+        const room = st.phase === 'walk' ? zoneAt(st.pos.x, st.pos.z, st.pos.y) : null;
+        if (room) dist = Math.min(dist, room.cam || 3.6); // indoors the camera comes in close
         const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(st.camPitch), Math.sin(st.camPitch), Math.cos(yaw) * Math.cos(st.camPitch)).multiplyScalar(dist);
         camera.position.copy(focus).add(off);
+        if (room) { // and stays inside the room: within its walls and under its ceiling
+          const c = Math.cos(room.a), s = Math.sin(room.a), dx = camera.position.x - room.x, dz = camera.position.z - room.z;
+          const lx = THREE.MathUtils.clamp(dx * c - dz * s, -room.hw + 0.4, room.hw - 0.4), lz = THREE.MathUtils.clamp(dx * s + dz * c, -room.hd + 0.4, room.hd - 0.4);
+          camera.position.x = room.x + lx * c + lz * s; camera.position.z = room.z - lx * s + lz * c;
+          camera.position.y = Math.min(camera.position.y, room.ceil - 0.35);
+        }
         const minY = groundAt(camera.position.x, camera.position.z) + 0.8; if (camera.position.y < minY) camera.position.y = minY;
         camera.up.set(0, 1, 0); camera.lookAt(focus);
       }
+      { const inside = st.phase === 'walk' && zoneAt(st.pos.x, st.pos.z, st.pos.y) ? 1 : 0; indoor += (inside - indoor) * (1 - Math.exp(-dt * 2.5)); }
       sky.position.copy(camera.position);
       sun.position.copy(focus).addScaledVector(sunDir.y > 0 ? sunDir : new THREE.Vector3(sunDir.x, 0.05, sunDir.z).normalize(), 400); sun.target.position.copy(focus);
       // stream the land, the plants and the rocks around you

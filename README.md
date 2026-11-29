@@ -154,6 +154,15 @@ What changed to make it smooth:
 - The lander flies: the same engine on every world, so thrust against gravity, the air's drag and the wind make each one handle differently. Legs have springs; touchdowns are measured.
 - The astronaut has a jointed suit, walks, runs, jumps, slides on low-gravity ground and lopes on Cosmos. Helmet lamps and lander headlights come on at night.
 - Mission Control has an inside: the Great Chart room, with an orrery and windows onto the real station.
+- **Air and light:** distant land fades into haze that is thick near the ground and thins with height, glowing toward the sun (atmosphere.js). The sky brightens at the horizon, scatters light round the sun, and its clouds are lit from the sun's side. Airless Cosmos has no haze.
+- **Trees are grown:** a trunk with a root flare, limbs curving up, smaller branches, and leaf clusters that glow when the sun is behind them and flutter in the wind. Ekatva has rounded autumn broadleaves, the Arena spreading umbrella trees. Three levels of detail. Grass blades are rounded and vary in height and colour; fields have colour patches and clumps.
+- **Buildings you can walk into** (buildings/, one file per world, built with buildings/kit.js):
+  - **Ekatva:** a golden-sandstone hill fort: battered walls, round bastions, a great cusped gate, a courtyard with a pool, and a three-storey palace with jharokhas, jali screens and chhatris. Inside: the pillared audience hall with its dais, and a side chamber. The amphitheatre has aisled tiers, a stage with an arched backdrop and an arcade round the rim.
+  - **Technova:** the landing pad with blast deflector and service tower; the Workshop hangar with six project bays, a gantry crane and a mezzanine catwalk; habitat modules, tank farm, solar field and antenna mast; the Foundry's launch gantry, assembly hall and cooling tower.
+  - **The Arena:** a red-brick pavilion with a clock tower, balcony and members' seats, and inside it the Long Room (panelling, honours boards, fireplace, chandeliers); the cricket ground with scoreboard, sightscreens and stands; the Grand Arena stadium.
+  - **Cosmos:** the Observatory (airlock, lab, control room, and the telescope room under the open dome, with a balcony), the five Array dishes, and the Great Telescope in its crater.
+  - Walls block you (oriented boxes), floors and steps carry you (only within a step of your feet, so you can walk under balconies), and inside a room the camera stays under the ceiling and the daylight dims. Windows and lanterns glow at night.
+  - Boards and screens inside show placeholders ("[CONTENT — you supply]") until real content is added.
 
 ## Not in it yet
 
@@ -164,4 +173,4 @@ Real content in the places you visit, real music, Spotify. Not yet measured on r
 `?shot=surface-arena&landed&sun=-12` (sun height in degrees; `&walk` to step out, `&fly=30` to hover), `system`, `starclose`, `undock`, `approach`, `rcs`, `inspect-arena`, `planet-ekatva`, `planet-arena`, `night-arena`, `planet-technova`, `planet-cosmos`, `cockpit`, `warp`, `design-0` … `design-2`, `mc`.
 
 Test parameters: `&q=low|medium|high` forces a graphics level; `&bake=64` uses small planet maps (fast in software
-rendering); `&touch` shows the touch controls; `&errors` shows script errors on the page.
+rendering); `&touch` shows the touch controls; `&errors` shows script errors on the page; `&at=x,z` (with `&walk`) puts the astronaut at a point on the surface.

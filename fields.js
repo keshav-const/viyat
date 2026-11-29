@@ -41,8 +41,8 @@ const pick = (pal) => (x, z, r) => pal[Math.floor(r * pal.length)].map((v) => v 
 // scatter rules: the order matches the models listed for each world in surface.js
 export const FIELDS = {
   technova: {
-    clear: [[0, 0, 30], [...HANGAR, 32], [...MAST, 12], [-60, -80, 16], [-30, -125, 14], [64, 50, 38], [...FOUNDRY, 200]],
-    h(x, z) { let h = T_raw(x, z); h = lerp(h, 0, ss(190, 110, Math.hypot(x, z))); return lerp(h, T_FY, ss(240, 160, Math.hypot(x - FOUNDRY[0], z - FOUNDRY[1]))); },
+    clear: [[0, 0, 34], [...HANGAR, 62], [...MAST, 16], [-62, -82, 24], [-28, -104, 20], [64, 50, 38], [...FOUNDRY, 200]],
+    h(x, z) { let h = T_raw(x, z); h = lerp(h, 0, ss(190, 110, Math.hypot(x, z))); h = lerp(h, 0, ss(88, 54, Math.hypot(x - HANGAR[0], z - HANGAR[1]))); return lerp(h, T_FY, ss(240, 160, Math.hypot(x - FOUNDRY[0], z - FOUNDRY[1]))); },
     mask(x, z) { const r = Math.hypot(x, z), df = Math.hypot(x - FOUNDRY[0], z - FOUNDRY[1]); return [Math.max(ss(17, 15.5, r), ss(150, 120, df) * 0.85), 0, 0]; },
     scatter: [
       { variants: 4, cell: 7, scale: [0.25, 2.4], collide: 0.75, height: 1.4, sink: 0.25, tilt: true,
@@ -56,14 +56,15 @@ export const FIELDS = {
       h = lerp(h, -20, ss(45, 12, Math.abs(x - RIVER(z))));
       // fords: shallow gravel crossings where the bed rises to just under the surface
       for (const fz of FORDS) { const k = ss(60, 25, Math.abs(z - fz)); if (k > 0) h = Math.max(h, lerp(h, -12.6 + Math.abs(x - RIVER(z)) * 0.02, k)); }
-      const df = Math.hypot(x - FORT[0], z - FORT[1]); h += 42 * Math.exp(-(df * df) / (2 * 75 * 75)); h = lerp(h, 34, ss(58, 46, df));
+      const df = Math.hypot(x - FORT[0], z - FORT[1]); h += 42 * Math.exp(-(df * df) / (2 * 75 * 75));
+      h = lerp(h, Math.min(h, 34 - Math.max(0, df - 56) * (0.22 + 0.4 * fbm(x * 0.012, z * 0.012, 3, 29))), ss(135, 92, df)); h = lerp(h, 34, ss(64, 54, df)); // the fort's plateau, falling away below its walls
       h = lerp(h, E_AY, ss(170, 120, Math.hypot(x - AMPHI[0], z - AMPHI[1])));
       return lerp(h, 6, ss(90, 40, Math.hypot(x, z)));
     },
     mask(x, z, h, slope) {
       const df = Math.hypot(x - FORT[0], z - FORT[1]), da = Math.hypot(x - AMPHI[0], z - AMPHI[1]), r = Math.hypot(x, z);
       const f = ss(0.53, 0.6, fbm(x * 0.004, z * 0.004, 4, 24)) * ss(-10, -8, h) * (1 - ss(0.35, 0.5, slope)) * ss(90, 120, df) * ss(150, 190, da) * ss(45, 70, r) * ss(200, 150, h);
-      return [f, Math.max(ss(80, 55, df) * 0.9, ss(140, 110, da) * 0.85), ss(-8, -11.5, h)];
+      return [f, Math.max(ss(80, 55, df) * 0.9, ss(140, 110, da) * 0.85, ss(66, 58, da)), ss(-8, -11.5, h)]; // no grass through the amphitheatre
     },
     cover(x, z, h, slope, m) { const g = (1 - m[0] * 0.75) * (1 - m[1]) * (1 - m[2]) * ss(0.42, 0.25, slope) * ss(190, 150, h); return [g, g * 0.2 * ss(0.5, 0.7, fbm(x * 0.02, z * 0.02, 2, 26)), fbm(x * 0.01, z * 0.01, 2, 27)]; },
     scatter: [
@@ -81,13 +82,15 @@ export const FIELDS = {
       h = lerp(h, -14, ss(760, 480, Math.hypot(x - SALT[0], z - SALT[1]) + (fbm(x * 0.004, z * 0.004, 3, 37) - 0.5) * 300));
       const dg = Math.hypot((x - GROUND[0]) / 1.12, z - GROUND[1]);
       h = lerp(h, A_GY + 7 * ss(78, 118, dg), ss(170, 120, dg)); h = lerp(h, A_GY, ss(80, 72, dg));
+      const dpv = Math.hypot(Math.max(Math.abs(x - GROUND[0]) - 30, 0), Math.max(Math.abs(z - GROUND[1] + 105) - 13, 0)); h = lerp(h, A_GY + 1, ss(9, 1, dpv)); // the Pavilion's terrace
       h = lerp(h, A_BY, ss(400, 330, Math.hypot(x - GRAND[0], z - GRAND[1])));
       return lerp(h, A_0, ss(45, 20, Math.hypot(x, z)));
     },
     mask(x, z, h, slope) {
       const dg = Math.hypot((x - GROUND[0]) / 1.12, z - GROUND[1]), db = Math.hypot((x - GRAND[0]) / 1.25, z - GRAND[1]);
       const fl = ss(0.48, 0.58, fbm(x * 0.003 + 7, z * 0.003 + 2, 3, 35)) * (1 - ss(0.25, 0.4, slope));
-      return [fl, Math.max(ss(80, 76, dg), ss(150, 144, db)), ss(-11, -13.5, h)];
+      const dpv = Math.hypot(Math.max(Math.abs(x - GROUND[0]) - 30, 0), Math.max(Math.abs(z - GROUND[1] + 105) - 13, 0));
+      return [fl, Math.max(ss(80, 76, dg), ss(150, 144, db), ss(3, 0, dpv)), ss(-11, -13.5, h)];
     },
     cover(x, z, h, slope, m) { const g = (1 - m[1]) * (1 - m[2]) * ss(0.45, 0.3, slope) * ss(260, 220, h); return [g, m[0] * (1 - m[1]) * (1 - m[2]), fbm(x * 0.01, z * 0.01, 2, 38)]; },
     scatter: [
