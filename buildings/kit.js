@@ -203,7 +203,11 @@ export function createKit(ctx) {
           const ux = (x1 - x0) / len, uz = (z1 - z0) / len;
           for (const [a, b] of segs) { const m = (a + b) / 2; B.solid(x0 + ux * m, z0 + uz * m, b - a, thick, ang, y0 + top); }
           // under a raised door the wall is still there: it stops you below the sill, lets you through from the floor at the sill
-          for (const [a, b, sill] of doors) if (sill >= 0.5) { const m = (a + b) / 2; B.solid(x0 + ux * m, z0 + uz * m, b - a, thick, ang, y0 + sill - 0.3); }
+          // (where a doorway at floor level stands below it, as a balcony door over a front door, the wall starts above that doorway)
+          for (const [a, b, sill] of doors) if (sill >= 0.5) {
+            const m = (a + b) / 2, below = openings.find((o) => (o.y0 || 0) < 0.5 && o.u - o.w / 2 < b && o.u + o.w / 2 > a);
+            B.solid(x0 + ux * m, z0 + uz * m, b - a, thick, ang, y0 + sill - 0.3, below ? y0 + below.h : -1e4);
+          }
         }
         return B;
       },
