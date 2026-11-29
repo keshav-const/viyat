@@ -365,7 +365,7 @@ function leafTexture() {
   const leaves = [];
   for (let i = 0; i < 90; i++) {
     const a = R() * Math.PI * 2, r = Math.sqrt(R()) * 170;
-    leaves.push({ px: S / 2 + Math.cos(a) * r, py: S / 2 + Math.sin(a) * r, rot: a + (R() - 0.5) * 1.3, L: 44 + R() * 30, W: 13 + R() * 8, v: 120 + R() * 120, z: R() });
+    leaves.push({ px: S / 2 + Math.cos(a) * r, py: S / 2 + Math.sin(a) * r, rot: a + (R() - 0.5) * 1.3, L: 44 + R() * 30, W: 13 + R() * 8, v: 130 + R() * 120, g: 0.78 + R() * 0.24, b: 0.62 + R() * 0.34, z: R() });
   }
   leaves.sort((p, q) => p.z - q.z);
   // twigs first, under the leaves
@@ -373,8 +373,8 @@ function leafTexture() {
   for (let k = 0; k < 7; k++) { const a = k / 7 * Math.PI * 2 + R(); x.lineWidth = 5 - k * 0.3; x.beginPath(); x.moveTo(S / 2, S / 2); x.quadraticCurveTo(S / 2 + Math.cos(a + 0.3) * 80, S / 2 + Math.sin(a + 0.3) * 80, S / 2 + Math.cos(a) * 170, S / 2 + Math.sin(a) * 170); x.stroke(); }
   for (const l of leaves) {
     x.save(); x.translate(l.px, l.py); x.rotate(l.rot);
-    const g = x.createLinearGradient(0, 0, l.L, 0); const v = l.v;
-    g.addColorStop(0, `rgb(${v * 0.62},${v * 0.62},${v * 0.62})`); g.addColorStop(0.55, `rgb(${v},${v},${v})`); g.addColorStop(1, `rgb(${Math.min(255, v * 1.08)},${Math.min(255, v * 1.08)},${Math.min(255, v * 1.08)})`);
+    const g = x.createLinearGradient(0, 0, l.L, 0); const v = l.v, c = (k) => `rgb(${Math.min(255, v * k)},${Math.min(255, v * k * l.g)},${Math.min(255, v * k * l.b)})`;
+    g.addColorStop(0, c(0.6)); g.addColorStop(0.55, c(1)); g.addColorStop(1, c(1.1));
     x.fillStyle = g; x.beginPath(); x.moveTo(0, 0);
     x.bezierCurveTo(l.L * 0.25, -l.W, l.L * 0.75, -l.W * 0.7, l.L, 0); x.bezierCurveTo(l.L * 0.75, l.W * 0.7, l.L * 0.25, l.W, 0, 0); x.fill();
     x.strokeStyle = `rgba(40,40,40,0.35)`; x.lineWidth = 1.4; x.beginPath(); x.moveTo(2, 0); x.lineTo(l.L * 0.9, 0); x.stroke();
@@ -384,13 +384,29 @@ function leafTexture() {
 }
 let _leaf = null;
 const leaf = () => _leaf || (_leaf = leafTexture());
+// bark: vertical fissures and ridges, lighter lichen patches
+function barkTexture() {
+  const W = 256, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  const R = (() => { let s = 13; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
+  x.fillStyle = '#6b5442'; x.fillRect(0, 0, W, H);
+  for (let i = 0; i < 70; i++) { // ridges and fissures run along the trunk, wandering a little
+    let px = R() * W; const dark = R() < 0.55, w = dark ? 2 + R() * 4 : 4 + R() * 9;
+    x.strokeStyle = dark ? `rgba(28,20,14,${0.5 + R() * 0.4})` : `rgba(${150 + R() * 40},${125 + R() * 30},${100 + R() * 25},${0.35 + R() * 0.3})`; x.lineWidth = w;
+    x.beginPath(); x.moveTo(px, 0); for (let y = 0; y <= H; y += 32) { px += (R() - 0.5) * 14; x.lineTo(px, y); } x.stroke();
+    x.save(); x.translate(W, 0); x.beginPath(); x.moveTo(px - W, 0); x.restore();
+  }
+  for (let i = 0; i < 25; i++) { x.fillStyle = `rgba(${150 + R() * 50},${150 + R() * 40},${110 + R() * 30},${R() * 0.18})`; x.beginPath(); x.ellipse(R() * W, R() * H, 6 + R() * 20, 10 + R() * 40, 0, 0, 7); x.fill(); }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
+}
+let _bark = null;
+export const bark = () => _bark || (_bark = barkTexture());
 // a tapered tube along a path (parallel-transport frames, so it never twists), for trunks and limbs
 function limbGeo(pts, radii, radial) {
   const n = pts.length, pos = [], nrm = [], uv = [], idx = [];
   let T = pts[1].clone().sub(pts[0]).normalize();
   const N = Math.abs(T.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
   const B = new THREE.Vector3().crossVectors(T, N).normalize(); N.crossVectors(B, T).normalize();
-  const ax = new THREE.Vector3(), dir = new THREE.Vector3();
+  const ax = new THREE.Vector3(), dir = new THREE.Vector3(); let along = 0;
   for (let i = 0; i < n; i++) {
     if (i > 0) {
       const T2 = (i < n - 1 ? pts[i + 1].clone().sub(pts[i - 1]) : pts[i].clone().sub(pts[i - 1])).normalize();
@@ -398,9 +414,11 @@ function limbGeo(pts, radii, radial) {
       if (s > 1e-6) { ax.divideScalar(s); const an = Math.asin(Math.min(1, s)); N.applyAxisAngle(ax, an); B.applyAxisAngle(ax, an); }
       T = T2;
     }
+    if (i > 0) along += pts[i].distanceTo(pts[i - 1]);
+    const around = Math.max(1, Math.round(radii[0] * 6)); // texture repeats round thick trunks, once round twigs
     for (let k = 0; k <= radial; k++) {
       const a = (k / radial) * Math.PI * 2; dir.copy(N).multiplyScalar(Math.cos(a)).addScaledVector(B, Math.sin(a));
-      pos.push(pts[i].x + dir.x * radii[i], pts[i].y + dir.y * radii[i], pts[i].z + dir.z * radii[i]); nrm.push(dir.x, dir.y, dir.z); uv.push(k / radial, i / (n - 1));
+      pos.push(pts[i].x + dir.x * radii[i], pts[i].y + dir.y * radii[i], pts[i].z + dir.z * radii[i]); nrm.push(dir.x, dir.y, dir.z); uv.push((k / radial) * around, along / 1.6);
     }
   }
   for (let i = 0; i < n - 1; i++) for (let k = 0; k < radial; k++) { const a = i * (radial + 1) + k, b = a + radial + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
@@ -516,11 +534,12 @@ export function treeModels(kind, nVar = 3) {
         const g = new THREE.PlaneGeometry(s, s); g.rotateZ(R() * Math.PI * 2); g.lookAt(facing);
         g.translate(c.x + (R() - 0.5) * size * 0.5, c.y + (R() - 0.5) * size * 0.4, c.z + (R() - 0.5) * size * 0.5);
         const p = g.attributes.position, n = g.attributes.normal, col = new Float32Array(p.count * 3), tmp = new THREE.Vector3();
+        const cv = 0.82 + R() * 0.3, cg = 0.85 + R() * 0.3, cb = 0.85 + R() * 0.25; // this card's shade
         for (let i = 0; i < p.count; i++) {
           tmp.fromBufferAttribute(p, i); const e = ell(tmp), r = e.length();
           const sn = e.clone().normalize().multiplyScalar(0.75).addScaledVector(facing, 0.25).normalize(); n.setXYZ(i, sn.x, sn.y, sn.z);
           // darker inside the crown and underneath: light does not get in there
-          const k = THREE.MathUtils.clamp(0.3 + 0.6 * r + 0.25 * e.y, 0.28, 1.05); col.set([k, k, k], i * 3);
+          const k = THREE.MathUtils.clamp(0.3 + 0.6 * r + 0.25 * e.y, 0.28, 1.05) * cv; col.set([k, k * cg, k * cb], i * 3);
         }
         g.setAttribute('color', new THREE.BufferAttribute(col, 3)); geos.push(g);
       }

@@ -70,7 +70,7 @@ export const FIELDS = {
     scatter: [
       { variants: 3, cell: 8, scale: [0.75, 1.45], collide: 0.45, height: 9,
         pre: (x, z) => (fbm(x * 0.004, z * 0.004, 4, 24) > 0.52 ? 1 : 0), ok: (F, x, z, h, sl, m) => (clearOf(F, x, z) ? m[0] * 1.1 : 0),
-        colour: pick([[0.42, 0.1, 0.06], [0.55, 0.2, 0.07], [0.62, 0.36, 0.1], [0.32, 0.07, 0.05]]) },
+        colour: pick([[0.8, 0.3, 0.09], [0.92, 0.5, 0.12], [0.95, 0.7, 0.22], [0.62, 0.17, 0.07], [0.72, 0.62, 0.24], [0.85, 0.38, 0.1]]) }, // rust, orange, gold, crimson, olive-gold, amber
       { variants: 3, cell: 20, scale: [0.6, 3.5], collide: 0.8, height: 1.2, sink: 0.2, tilt: true,
         ok: (F, x, z, h, sl) => (clearOf(F, x, z) && h > -10 ? 0.06 + sl * 1.2 : 0) },
     ],

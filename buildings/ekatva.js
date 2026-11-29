@@ -475,19 +475,46 @@ function buildAmphi(kit, lightsLeft) {
   for (let i = 0; i < 9; i++) B.arch(1.5, 1.0, 0.3, 0.12, M.red, -18 + i * 4.5, 0.1, SZ0 + 0.05);
   for (const s of [-1, 1]) B.stairs(3, 0.5, YS / 4, 4, M.sandFine, s * (SW + 2), 0, (SZ0 + SZ1) / 2, -s * PI / 2);
   B.solid(0, SZ0 - 0.1, 2 * SW, 0.3, 0, YS - 0.05); // the stage front: climb by the side steps
-  const BZ = SZ1 - 0.75, BH = 13, niches = [-16, -9, -4, 4, 9, 16];
+  const BZ = SZ1 - 0.75, BH = 13, niches = [-16, -9, 9, 16], GY = YS + 6.9; // GY: the balcony and the backstage upper floor
+  // the backdrop wall: three doors at stage level into the backstage hall, two doors above onto the balcony
   B.wall(-SW - 1, BZ, SW + 1, BZ, BH, 1.5, M.red, YS, [{ u: SW + 1, w: 4.2, h: 6.4, type: 'cusped' }, { u: SW + 1 - 9, w: 2.8, h: 4.8, type: 'cusped' }, { u: SW + 1 + 9, w: 2.8, h: 4.8, type: 'cusped' },
-    ...niches.map((x) => ({ u: SW + 1 + x, w: 1.8, h: 3.2, y0: 7.4, type: 'cusped' }))]);
-  B.box(2 * SW + 2, BH, 0.05, M.dark, 0, YS, BZ - 0.78); // backstage gloom behind the doors
+    { u: SW + 1 - 4, w: 1.8, h: 2.9, y0: GY - YS, type: 'cusped', door: true }, { u: SW + 1 + 4, w: 1.8, h: 2.9, y0: GY - YS, type: 'cusped', door: true },
+    ...niches.map((x) => ({ u: SW + 1 + x, w: 1.8, h: 3.2, y0: 7.4, type: 'cusped', solid: true }))]);
+  B.floor(0, BZ, 2 * SW + 2, 1.6, 0, YS, 0.4); B.floor(0, BZ, 2 * SW + 2, 1.6, 0, GY, 0.4); // through the doorways
   for (const x of niches) B.box(1.8, 3.2, 0.05, M.warm, x, YS + 7.4, BZ - 0.6);
+  // the lower colonnade, and the balcony it carries: a gallery the length of the backdrop, with a balustrade
   for (const x of [-19.5, -15, -11, -6.5, -3.0, 3.0, 6.5, 11, 15, 19.5]) B.column(0.38, 6.2, M.sandFine, x, YS, BZ + 1.2, { seg: 14, fluted: true });
-  B.box(2 * SW + 2, 0.7, 2.2, M.sandFine, 0, YS + 6.2, BZ + 0.6); B.add(new THREE.BoxGeometry(2 * SW + 3, 0.12, 1.4), M.sandFine, 0, YS + 7.0, BZ + 1.6, 0, 0.2);
-  for (const x of [-19.5, -12.5, -6.5, 6.5, 12.5, 19.5]) B.column(0.24, 4.4, M.sandFine, x, YS + 6.9, BZ + 1.0, { seg: 10 });
-  { const SF = frame(B, 0, 0, BZ + 0.75, 0); jharokha(SF, M, 0, YS + 7.8, 4.2, 1.4); }
+  const GD = 2.6, GZ = BZ + 0.75 + GD / 2; // balcony depth and centre
+  B.slab(2 * SW + 2, GD, 0.7, M.sandFine, 0, GY, GZ);
+  B.add(new THREE.BoxGeometry(2 * SW + 3, 0.12, 1.2), M.sandFine, 0, GY - 0.8, BZ + 0.75 + GD + 0.45, 0, 0.25); // the eave under it
+  for (let i = 0; i <= 22; i++) { const x = -SW - 0.6 + i * (2 * SW + 1.2) / 22; B.lathe([[0.09, 0], [0.13, 0.15], [0.07, 0.45], [0.12, 0.7], [0.08, 0.95], [0.001, 0.95]], M.sandFine, x, GY, BZ + 0.75 + GD - 0.15, 8); }
+  B.box(2 * SW + 2, 0.14, 0.3, M.sandFine, 0, GY + 0.95, BZ + 0.75 + GD - 0.15); // balustrade rail
+  B.solid(0, BZ + 0.75 + GD - 0.1, 2 * SW + 2, 0.3, 0, GY + 1.1, GY - 0.2); for (const s of [-1, 1]) B.solid(s * (SW + 0.9), GZ, 0.3, GD, 0, GY + 1.1, GY - 0.2);
+  for (const x of [-19.5, -12.5, -6.5, 6.5, 12.5, 19.5]) B.column(0.24, 4.4, M.sandFine, x, GY, BZ + 1.0, { seg: 10 });
+  for (const x of [-18, 0, 18]) B.lathe([[0.05, 0], [0.3, 0.14], [0.32, 0.26], [0.001, 0.26]], M.brass, x, GY + 3.7, BZ + 0.95, 10), B.lathe([[0.2, 0], [0.14, 0.28], [0.001, 0.6]], M.warm, x, GY + 3.2, BZ + 0.95, 8); // lanterns on the balcony
   B.box(2 * SW + 2, 0.6, 1.8, M.sandFine, 0, YS + BH - 0.6, BZ + 0.4); B.parapet(-SW - 1, BZ + 0.5, SW + 1, BZ + 0.5, YS + BH, 0.6, M.sandFine, { h: 1.2, every: 1.4 });
   for (const x of [-12, 0, 12]) { const big = x === 0 ? 1.3 : 1; B.box(4.6 * big, 0.5, 4.6 * big, M.sandFine, x, YS + BH, BZ); B.chhatri(2.0 * big, 2.8 * big, M.sandFine, x, YS + BH + 0.5, BZ, { cols: 8, domeMat: M.marbleWhite }); }
-  // backstage block, and two towers framing the stage
-  B.box(2 * SW + 2, BH - 1, 7, M.sand, 0, 0, BZ - 4.3); B.solid(0, BZ - 4.3, 2 * SW + 2, 7, 0, YS + BH);
+  // the backstage hall: a long room behind the backdrop, lit by lanterns and a slot of sky in its roof, with stairs
+  // up to an upper floor whose two doors open onto the balcony
+  { const X = SW + 1, Z0 = BZ - 0.75, Z1 = BZ - 7.8, ZM = (Z0 + Z1) / 2, H = BH - 1;
+    B.wall(-X, Z1, X, Z1, H, 0.5, M.sand, 0); B.wall(-X, Z0, -X, Z1, H, 0.5, M.sand, 0); B.wall(X, Z1, X, Z0, H, 0.5, M.sand, 0);
+    B.slab(2 * X - 0.5, Z0 - Z1 - 0.25, YS, M.sandFine, 0, YS, ZM); B.box(2 * X - 0.6, 0.03, Z0 - Z1 - 0.4, M.darkWood, 0, YS, ZM);
+    B.box(2 * X + 0.5, 0.5, 2.6, M.sand, 0, H, Z0 - 1.3); B.box(2 * X + 0.5, 0.5, 3.6, M.sand, 0, H, Z1 + 1.8); // roof, leaving a slot of sky
+    // the upper floor along the backdrop, on beams; railing on its open side
+    const UD = 2.6; B.slab(43.2, UD, 0.3, M.darkWood, -1.15, GY, Z0 - UD / 2); // reaches the top of the stairs
+    for (const x of [-18, -9, 0, 9, 16]) B.box(0.35, GY - YS - 0.3, 0.35, M.darkWood, x, YS, Z0 - UD + 0.2);
+    B.box(43.2, 0.08, 0.08, M.brass, -1.15, GY + 1.0, Z0 - UD); for (let i = 0; i <= 20; i++) B.box(0.05, 1.0, 0.05, M.brass, -22.75 + i * 43.2 / 20, GY, Z0 - UD);
+    B.solid(-1.15, Z0 - UD, 43.2, 0.2, 0, GY + 1.1, GY - 0.2);
+    // the stairs: along the east wall, rising toward the backdrop, arriving beside the upper floor
+    const n = 15, rise = (GY - YS) / n, run = 0.4; B.stairs(2.2, run, rise, n, M.sandFine, X - 1.45, YS, Z1 + 0.35, 0);
+    B.slab(2.4, Z0 - (Z1 + 0.35 + n * run), 0.3, M.darkWood, X - 1.45, GY, (Z0 + Z1 + 0.35 + n * run) / 2); // a landing at the top of the stairs
+    B.solid(X - 2.65, (Z1 + 0.35 + Z0 - UD) / 2, 0.15, Z0 - UD - Z1 - 0.35, 0, GY + 1.1); // a rail on the stairs' open side, up to the upper floor
+    // lanterns and a long table of props, for the players
+    for (const x of [-16, -6, 6]) { B.lathe([[0.05, 0], [0.3, 0.14], [0.32, 0.26], [0.001, 0.26]], M.brass, x, YS + 4.2, Z1 + 0.35, 10); B.lathe([[0.2, 0], [0.14, 0.28], [0.001, 0.6]], M.warm, x, YS + 3.7, Z1 + 0.35, 8); }
+    B.box(8, 0.9, 1.2, M.darkWood, -8, YS, Z1 + 1.4); B.solid(-8, Z1 + 1.4, 8, 1.2, 0, YS + 0.9);
+    for (const x of [-11, -5]) B.box(1.4, 1.9, 0.6, M.fabric, x, YS + 0.9, Z1 + 1.4); // costume chests and hangings
+    B.zone(0, ZM, 2 * X - 0.5, Z0 - Z1 - 0.3, H - 0.1, 0, 'Backstage', 5);
+  }
   for (const s of [-1, 1]) { const x = s * (SW + 3.5), z = BZ - 1;
     B.cyl(3.6, 3.0, 17, M.red, x, 0, z, 28); B.cyl(3.2, 3.5, 0.6, M.sandFine, x, 9, z, 28); B.cyl(3.0, 3.6, 0.8, M.sandFine, x, 16.2, z, 28);
     ringMerlons(B, x, 17, z, 3.3, 1.0, MERLON_S, M.sandFine); B.chhatri(2.0, 2.6, M.sandFine, x, 17, z, { cols: 6, domeMat: M.marbleWhite });

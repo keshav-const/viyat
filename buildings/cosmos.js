@@ -261,7 +261,7 @@ function observatory(ctx, kit, K, M) {
   for (let k = 0; k < NC; k++) {
     const a = A0 + da * (k + 0.5), rm = (CR0 + CR1) / 2, [x, z] = P(rm, a), tw = 2 * CR1 * Math.sin(da / 2) + 0.04;
     F.box(CR1 - CR0, 0.14, tw, M.grate, x, CY - 0.07, z, -a);
-    B.floor(x, z, CR1 - CR0 + 0.2, tw, -a, CY);
+    B.floor(x, z, CR1 - CR0 + 0.2, tw, -a, CY, 0.3);
     const [q0x, q0z] = P(CR0, A0 + da * k), [q1x, q1z] = P(CR0, A0 + da * (k + 1));
     B.wall(q0x, q0z, q1x, q1z, CY - FL - 0.14, 0.2, M.lining, FL, [], { solid: false });
     const [cx, cz] = P(CR0 - 0.11, a); F.box(0.03, 2.2, tw * 0.8, M.rack, cx, FL + 1.3, cz, -a);

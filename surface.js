@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { MAT, makeMaterials, label } from './parts.js';
 import { NOISE } from './shaders.js';
-import { fbm, ss, createPool, createTerrain, createCover, createScatter, treeModels, leafMaterial, rockModels, shardModels, windify } from './terrain.js';
+import { fbm, ss, createPool, createTerrain, createCover, createScatter, treeModels, leafMaterial, rockModels, shardModels, windify, bark } from './terrain.js';
 import { FIELDS, FORDS, clearOf as clearOfF, HANGAR, MAST, FOUNDRY, FORT, AMPHI, RIVER, GROUND, GRAND, SALT, OBS, CRATER, SCOPE, T_FY, E_AY, A_GY, A_BY, A_0, K_0, K_SY } from './fields.js';
 
 const BOUND = 6000;
@@ -67,7 +67,14 @@ vec3 albedo(vec3 p, vec3 n, vec3 m, float dist, inout float rough){
   grass *= mix(1.0, 0.7 + 0.55*clump, mid);
   // under the near grass: soil in the blades' shade
   grass *= 1.0 - 0.3*(1.0 - smoothstep(28.0, 46.0, dist));
-  vec3 c = mix(grass, vec3(0.2,0.075,0.04)*(0.8+0.4*meso), m.x*0.9);
+  // fine texture near you: short grass and stems between the tufts, so the ground never reads as flat paint
+  float near = 1.0 - smoothstep(15.0, 70.0, dist);
+  grass *= mix(1.0, 0.72 + 0.56*vn2(p.xz*vec2(7.0, 2.3))*vn2(p.xz*vec2(2.1, 6.3) + 4.0) + 0.12*vn2(p.xz*18.0), near);
+  // under the trees: fallen leaves, rust and gold, speckled
+  float lv = vn2(p.xz*3.2) * 0.6 + vn2(p.xz*11.0) * 0.4;
+  vec3 litter = mix(vec3(0.3,0.1,0.035), vec3(0.62,0.3,0.08), lv) * (0.75 + 0.35*meso);
+  litter = mix(litter, vec3(0.7,0.5,0.14), smoothstep(0.7, 0.9, vn2(p.xz*6.0 + 9.0))*0.6*near);
+  vec3 c = mix(grass, litter, m.x*0.9);
   c = mix(c, vec3(0.64,0.46,0.31)*(0.9+0.2*micro), m.y);
   float strata = 0.5+0.5*sin(p.y*0.8+meso*4.0);
   c = mix(c, mix(vec3(0.44,0.31,0.22), vec3(0.66,0.5,0.36), strata), smoothstep(0.3,0.55,slope));
@@ -397,7 +404,7 @@ function scatterDefs(key, W, wind) {
   // models only: where each one grows is decided in fields.js (run in the worker), in the same order
   const rockMat = (c, r = 0.9) => std({ color: c, roughness: r, vertexColors: true });
   const tree = (kind, k) => treeModels(kind, 3).map((t) => {
-    const wood = windify(std({ color: 0x4a3626, roughness: 0.95, vertexColors: true }), k * 0.3, wind), crown = windify(std({ color: 0xffffff, roughness: 0.85, vertexColors: true }), k, wind);
+    const wood = windify(std({ color: 0xb8a898, map: bark(), bumpMap: bark(), bumpScale: 3, roughness: 0.95, vertexColors: true }), k * 0.3, wind), crown = windify(std({ color: 0xffffff, roughness: 0.85, vertexColors: true }), k, wind);
     const leaves = leafMaterial(wind, k);
     return { lods: [[{ geo: t.wood, mat: wood, tint: false }, { geo: t.crown, mat: crown }, { geo: t.cards, mat: leaves }],
       [{ geo: t.farWood, mat: wood, tint: false }, { geo: t.farCrown, mat: crown }, { geo: t.farCards, mat: leaves }], [{ geo: t.farthestWood, mat: wood, tint: false }, { geo: t.farthestCrown, mat: crown }]] };
@@ -485,14 +492,26 @@ export function createSurface(renderer, key, opts = {}) {
   // push a body of radius rad out of the walls below its feet height y
   function pushOutOfBoxes(p, rad, y) {
     for (const b of boxes) {
-      if (y >= b.top - 0.05) continue;
+      if (y >= b.top - 0.05 || y + 1.7 < b.bottom) continue;
       const dx = p.x - b.x, dz = p.z - b.z; if (Math.abs(dx) > b.hw + b.hd + rad + 1 && Math.abs(dz) > b.hw + b.hd + rad + 1) continue;
       const c = Math.cos(b.a), s = Math.sin(b.a); let lx = dx * c - dz * s, lz = dx * s + dz * c;
       const ox = b.hw + rad - Math.abs(lx), oz = b.hd + rad - Math.abs(lz); if (ox <= 0 || oz <= 0) continue;
       if (ox < oz) lx = Math.sign(lx || 1) * (b.hw + rad); else lz = Math.sign(lz || 1) * (b.hd + rad);
       p.x = b.x + lx * c + lz * s; p.z = b.z - lx * s + lz * c;
     }
+    // a floor higher than a step, whose solid part overlaps your body, stops you like a wall (stages, plinths, tiers)
+    for (const f of floors) {
+      if (f.y <= y + STEP || f.y - (f.t ?? 1e4) > y + 1.7) continue;
+      const dx = p.x - f.x, dz = p.z - f.z; if (Math.abs(dx) > f.hw + f.hd + rad + 1 && Math.abs(dz) > f.hw + f.hd + rad + 1) continue;
+      const c = Math.cos(f.a), s = Math.sin(f.a); let lx = dx * c - dz * s, lz = dx * s + dz * c;
+      const ox = f.hw + rad - Math.abs(lx), oz = f.hd + rad - Math.abs(lz); if (ox <= 0 || oz <= 0) continue;
+      if (ox < oz) lx = Math.sign(lx || 1) * (f.hw + rad); else lz = Math.sign(lz || 1) * (f.hd + rad);
+      p.x = f.x + lx * c + lz * s; p.z = f.z - lx * s + lz * c;
+    }
   }
+  // where a vehicle could stand: outside every building (its circle), clear of walls and rooms
+  const insideBuilding = (x, z, m = 0) => colliders.find((c) => c.walk === false && Math.hypot(x - c.x, z - c.z) < c.r + m) || null;
+  const nearWalls = (x, z, m) => boxes.some((b) => inBox(b, x, z, m)) || zones.some((q) => inBox(q, x, z, m)) || floors.some((f) => f.y - at(f.x, f.z) > 0.3 && inBox(f, x, z, m));
   const zoneAt = (x, z, y) => zones.find((q) => inBox(q, x, z) && y < q.ceil && y > q.y0 - 2) || null;
   const windNow = new THREE.Vector3();
   const sim = createLanderSim({
@@ -533,8 +552,9 @@ export function createSurface(renderer, key, opts = {}) {
     for (const [x, z] of cands) {
       if (Math.abs(x) > BOUND - 10 || Math.abs(z) > BOUND - 10) continue;
       if (waterAt - groundAt(x, z) > 0.4) continue;
+      if (insideBuilding(x, z, 3) || nearWalls(x, z, 3.5)) continue;
       let ok = true;
-      for (const c of [...colliders, ...landerSolids]) { const d = Math.hypot(x - c.x, z - c.z); if (d < c.r + 3.2 && !(c.wall && d < c.r - 8)) { ok = false; break; } }
+      for (const c of [...colliders, ...landerSolids]) { const d = Math.hypot(x - c.x, z - c.z); if (d < c.r + 3.2 && !(c.wall && c.walk !== false && d < c.r - 8)) { ok = false; break; } }
       if (ok) { scatter.query(new THREE.Vector3(x, 0, z), 4, _near); for (const r of _near) if (Math.hypot(x - r.x, z - r.z) < r.r + 2.9) { ok = false; break; } }
       if (ok) return [x, z];
     }
@@ -671,7 +691,13 @@ export function createSurface(renderer, key, opts = {}) {
     // the rover drives itself to you (shown with a fade by the caller)
     summon() {
       if (st.phase !== 'walk') return false;
-      const [rx, rz] = clearSpot(ringAround(st.pos.x, st.pos.z, st.yaw, 5));
+      const home = insideBuilding(st.pos.x, st.pos.z);
+      let cands = ringAround(st.pos.x, st.pos.z, st.yaw, 5);
+      if (home) { // you are in a building: the rover comes to the nearest clear spot just outside it
+        const a0 = Math.atan2(st.pos.z - home.z, st.pos.x - home.x); cands = [];
+        for (let r = home.r + 6; r < home.r + 40; r += 4) for (let k = 0; k < 24; k++) { const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12); cands.push([home.x + Math.cos(a) * r, home.z + Math.sin(a) * r]); }
+      }
+      const [rx, rz] = clearSpot(cands);
       rv.place(rx, rz, st.yaw); rover.visible = true; roverOut = true; return true;
     },
     recall() { if (st.phase === 'drive') { st.phase = 'walk'; astro.root.rotation.set(0, 0, 0); } if (st.phase !== 'walk') return false; st.phase = 'pilot'; astro.root.visible = false; st.camDist = 22; st.camYaw = sim.s.yaw + 0.5; camYawS = null; return true; },
@@ -734,6 +760,8 @@ export function createSurface(renderer, key, opts = {}) {
         const driving = st.phase === 'drive';
         placeLanderSolids(); if (!colliders.includes(landerSolids[0])) colliders.push(...landerSolids);
         rv.update(dt, driving ? { fwd: input.fwd, turn: THREE.MathUtils.clamp(input.turn + input.strafe, -1, 1), brake: input.jump, boost: input.run } : { fwd: 0, turn: 0, brake: true, boost: false });
+        { const ox = rv.s.pos.x, oz = rv.s.pos.z; pushOutOfBoxes(rv.s.pos, 2.0, rv.s.pos.y + 0.3);
+          if (Math.hypot(rv.s.pos.x - ox, rv.s.pos.z - oz) > 0.02) { rv.s.speed *= 0.4; if (rv.s.vel) rv.s.vel.multiplyScalar(0.4); } } // hit a wall: most of the speed is lost
         poseRover(rover, rv.s, rv.groundAt, night, t, dt);
         if (rv.s.splash > 0.3 && Math.random() < Math.min(1, rv.s.splash * 0.5)) spawnSplash(Math.ceil(rv.s.splash), rv.s.pos.x, rv.s.pos.z, rv.s.yaw, Math.abs(rv.s.speed) + 1);
         for (const l of rover.userData.lights || []) if (l.kind === 'beacon') l.m.visible = ((t + l.phase) % 1.6) < 0.14;
@@ -763,6 +791,7 @@ export function createSurface(renderer, key, opts = {}) {
         else if (st.onGround && lowG && moving && input.run) { st.vel.y = 1.3; st.onGround = false; } // the lope
         st.vel.y -= g * dt;
         st.vel.x += windNow.x * W.drag * 0.05 * dt; st.vel.z += windNow.z * W.drag * 0.05 * dt;
+        const yBefore = st.pos.y; // floors are judged from here: a fast fall must not pass through a floor in one frame
         st.pos.addScaledVector(st.vel, dt);
         placeLanderSolids();
         for (const c of colliders.includes(landerSolids[0]) ? colliders : [...colliders, ...landerSolids]) { if (c.walk === false || (c.top !== undefined && st.pos.y > c.top)) continue; const dx = st.pos.x - c.x, dz = st.pos.z - c.z, d = Math.hypot(dx, dz); if (d < c.r + 0.35 && !(c.wall && d < c.r - 4)) { const s = (c.r + 0.35) / Math.max(d, 1e-3); st.pos.x = c.x + dx * s; st.pos.z = c.z + dz * s; } }
@@ -775,7 +804,7 @@ export function createSurface(renderer, key, opts = {}) {
           st.pos.y = waterAt - 1.25 + Math.sin(t * 2) * 0.04; st.vel.y = 0; st.onGround = true;
         }
         if (wdepth > 0.2 && (st.vel.x * st.vel.x + st.vel.z * st.vel.z) > 1 && Math.random() < 0.3) spawnSplash(1, st.pos.x, st.pos.z, st.yaw, 1.2);
-        const gy = swim ? st.pos.y : groundAt(st.pos.x, st.pos.z, st.pos.y);
+        const gy = swim ? st.pos.y : groundAt(st.pos.x, st.pos.z, Math.max(st.pos.y, yBefore));
         if (st.pos.y <= gy) { if (!st.onGround && st.vel.y < -4) st.land = 0.25; st.pos.y = gy; st.vel.y = 0; st.onGround = true; } else if (st.pos.y > gy + 0.06) st.onGround = false;
         astro.root.position.copy(st.pos); astro.root.rotation.x = astro.root.rotation.z = 0;
         astro.root.rotation.y += wrapAngle(st.yaw - astro.root.rotation.y) * (1 - Math.exp(-dt * 10));

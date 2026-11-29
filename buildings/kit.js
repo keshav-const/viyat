@@ -196,11 +196,14 @@ export function createKit(ctx) {
         for (const o of openings) { const pts = archPoints(o.w, o.h, o.type || 'round').map((p) => new THREE.Vector2(o.u + p.x, (o.y0 || 0) + p.y)); if ((o.y0 || 0) < 0.01) { pts[0].y = 0.02; pts[pts.length - 1].y = 0.02; } shape.holes.push(new THREE.Path(pts.reverse())); }
         const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, curveSegments: 8 }); g.translate(0, 0, -thick / 2);
         put(g, mat, mtx(x0, y0, z0, ang));
-        if (solid) { // collision: the wall minus its doorways
-          const doors = openings.filter((o) => (o.y0 || 0) < 0.5).map((o) => [o.u - o.w / 2, o.u + o.w / 2]).sort((a, b) => a[0] - b[0]);
+        if (solid) { // collision: the wall minus its doorways (at floor level, and raised doors marked door: true)
+          const isDoor = (o) => (o.y0 || 0) < 0.5 || o.door;
+          const doors = openings.filter(isDoor).map((o) => [o.u - o.w / 2, o.u + o.w / 2, o.y0 || 0]).sort((a, b) => a[0] - b[0]);
           let s0 = 0; const segs = []; for (const [a, b] of doors) { if (a > s0) segs.push([s0, a]); s0 = Math.max(s0, b); } if (s0 < len) segs.push([s0, len]);
           const ux = (x1 - x0) / len, uz = (z1 - z0) / len;
           for (const [a, b] of segs) { const m = (a + b) / 2; B.solid(x0 + ux * m, z0 + uz * m, b - a, thick, ang, y0 + top); }
+          // under a raised door the wall is still there: it stops you below the sill, lets you through from the floor at the sill
+          for (const [a, b, sill] of doors) if (sill >= 0.5) { const m = (a + b) / 2; B.solid(x0 + ux * m, z0 + uz * m, b - a, thick, ang, y0 + sill - 0.3); }
         }
         return B;
       },
@@ -220,7 +223,7 @@ export function createKit(ctx) {
         return B;
       },
       // a slab you can walk on, top at yTop
-      slab(w, d, t, mat, px, yTop, pz, ry2 = 0) { B.box(w, t, d, mat, px, yTop - t, pz, ry2); B.floor(px, pz, w, d, ry2, yTop); return B; },
+      slab(w, d, t, mat, px, yTop, pz, ry2 = 0) { B.box(w, t, d, mat, px, yTop - t, pz, ry2); B.floor(px, pz, w, d, ry2, yTop, t); return B; },
       column(r, h, mat, px, y0, pz, { base = true, capital = true, seg = 16, fluted = false } = {}) {
         if (base) B.lathe([[r * 1.45, 0], [r * 1.45, r * 0.35], [r * 1.2, r * 0.5], [r * 1.12, r * 0.75], [r, r * 0.8]], mat, px, y0, pz, seg);
         const sh = new THREE.CylinderGeometry(r * 0.9, r, h, fluted ? 24 : seg, 1, true);
@@ -256,8 +259,11 @@ export function createKit(ctx) {
         B.dome(r * 0.85, domeMat, px, y0 + h + r * 0.16, pz, { onion: false, squash: 1.05 }); return B;
       },
       // ---- use ----
-      solid(lx, lz, w, d, ang = 0, top = 1e4) { const [wx, wz] = toWorld(lx, lz); ctx.boxes.push({ x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, top: y + top }); return B; },
-      floor(lx, lz, w, d, ang, yTop) { const [wx, wz] = toWorld(lx, lz); ctx.floors.push({ x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, y: y + yTop }); return B; },
+      // bottom: where the box starts (a railing up on a balcony does not stop you walking underneath)
+      solid(lx, lz, w, d, ang = 0, top = 1e4, bottom = -1e4) { const [wx, wz] = toWorld(lx, lz); ctx.boxes.push({ x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, top: y + top, bottom: y + bottom }); return B; },
+      // t: how deep the floor is solid below its top (default: down to the ground, like a plinth or a step; a balcony
+      // slab passes its own thickness, so you can walk under it). A floor too high to step onto works as a wall.
+      floor(lx, lz, w, d, ang, yTop, t = 1e4) { const [wx, wz] = toWorld(lx, lz); ctx.floors.push({ x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, y: y + yTop, t }); return B; },
       // an indoor room: inside it the camera stays under 'ceil' (metres above the base) and within the walls
       // cam: how far the third-person camera may stand back in this room (default 3.6 m)
       zone(lx, lz, w, d, ceil, ang = 0, name = '', cam) { const [wx, wz] = toWorld(lx, lz); ctx.zones.push({ x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, y0: y, ceil: y + ceil, name, cam }); return B; },
