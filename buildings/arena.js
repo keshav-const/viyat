@@ -264,12 +264,16 @@ const extrude = (shape, depth) => { const g = new THREE.ExtrudeGeometry(shape, {
 function noShadow(group, mats) { group.traverse((o) => { if (o.isMesh && mats.includes(o.material)) o.castShadow = false; }); }
 
 // ============================================================================================================
-export default function build(ctx, kit) {
+// tick: lets the page draw a frame between the big pieces, so building the world never freezes the view for long
+export default async function build(ctx, kit, tick = async () => {}) {
   const K = kit.M, M = materials(K);
   const groups = []; const count = (g) => { groups.push(g); return g; };
   ground(ctx, kit, M, K, count);
+  await tick();
   pavilion(ctx, kit, M, K, count);
+  await tick();
   festoons(ctx, kit, M, count);
+  await tick();
   grand(ctx, kit, M, K, count);
   let n = 0, calls = 0; for (const g of groups) g.traverse((o) => { if (o.isMesh) { calls++; const gg = o.geometry; n += (gg.index ? gg.index.count : gg.attributes.position.count) / 3; } });
   console.log('[arena] triangles added', Math.round(n), 'meshes', calls);
@@ -408,14 +412,19 @@ function pavilion(ctx, kit, M, K, count) {
   for (const x of bays) {
     if (x === 0) { frontOpen.push({ u: x + 14.5, w: 2.4, h: 4.2, y0: 0, type: 'round' }); liningOpen.push({ u: x + 14, w: 2.4, h: 4.2, y0: 0, type: 'round' }); }
     else { frontOpen.push({ u: x + 14.5, w: 1.9, h: 4.5, y0: 0.7, type: 'round' }); liningOpen.push({ u: x + 14, w: 1.9, h: 4.5, y0: 0.7, type: 'round' }); }
-    frontOpen.push({ u: x + 14.5, w: 1.5, h: 3.0, y0: F1 - L0, type: 'round' }); // first floor: French doors to the balcony
+    frontOpen.push({ u: x + 14.5, w: 1.5, h: 3.0, y0: F1 - L0, type: 'round', door: true }); // first floor: French doors to the balcony
   }
   B.wall(-14.5, 5.11, 14.5, 5.11, WH, 0.22, M.brick, L0, frontOpen);
   B.wall(-14.0, 4.86, 14.0, 4.86, CE - L0, 0.29, M.plasterIn, L0, liningOpen, { solid: false }); // deep plaster reveals inside
   const backOpen = bays.filter((x) => x !== 0).map((x) => ({ u: x + 14.5, w: 1.3, h: 2.4, y0: F1 - L0 + 0.5, type: 'round' }));
   B.wall(-14.5, -5.0, 14.5, -5.0, WH, 0.42, M.brick, L0, backOpen);
   B.wall(-14.0, -4.75, 14.0, -4.75, CE - L0, 0.08, M.plasterIn, L0, [], { solid: false });
-  for (const s of [-1, 1]) { B.wall(s * 14.25, -5.2, s * 14.25, 5.2, WH, 0.42, M.brick, L0); B.wall(s * 13.98, -4.75, s * 13.98, 4.75, CE - L0, 0.08, M.plasterIn, L0, [], { solid: false }); }
+  // the east end wall has a door at each level into the stair hall in the east wing
+  const UZ = -3.7; // the upper door, from the stair hall's gallery into the upper room
+  for (const s of [-1, 1]) {
+    const endOpen = s > 0 ? [{ u: 5.2, w: 1.6, h: 2.9, y0: 0, type: 'flat' }, { u: UZ + 5.2, w: 1.3, h: 2.5, y0: F1 - L0, type: 'flat', door: true }] : [];
+    B.wall(s * 14.25, -5.2, s * 14.25, 5.2, WH, 0.42, M.brick, L0, endOpen);
+    B.wall(s * 13.98, -4.75, s * 13.98, 4.75, CE - L0, 0.08, M.plasterIn, L0, s > 0 ? [{ u: 4.75, w: 1.6, h: 2.9, y0: 0, type: 'flat' }] : [], { solid: false }); }
   // floor, ceiling with beams and a cornice, ceiling roses
   B.box(28, 0.03, 9.5, M.parquet, 0, L0, 0);
   B.box(28.8, 0.3, 10.4, M.ceiling, 0, CE, 0);
@@ -433,7 +442,10 @@ function pavilion(ctx, kit, M, K, count) {
       B.box(0.05, 2.4, len, M.panel, x, L0, cz); B.box(0.1, 0.09, len, M.panel, x - s * 0.04, L0 + 2.36, cz); B.box(0.08, 0.22, len, M.panel, x - s * 0.03, L0, cz);
       const n = Math.max(1, Math.floor(len / 1.25)); for (let i = 0; i < n; i++) B.box(0.03, 1.65, len / n - 0.3, M.panel, x - s * 0.035, L0 + 0.4, a + (i + 0.5) * len / n); }
     // a panelled door in each end wall, with an architrave and a painting above
-    const x = s * 13.9; B.box(0.08, 3.0, 1.8, M.panel, x, L0, 0); for (const dz of [-0.42, 0.42]) for (const [y, h] of [[0.25, 1.2], [1.65, 1.1]]) B.box(0.04, h, 0.62, M.panel, x - s * 0.05, L0 + y, dz);
+    const x = s * 13.9;
+    if (s < 0) { B.box(0.08, 3.0, 1.8, M.panel, x, L0, 0); for (const dz of [-0.42, 0.42]) for (const [y, h] of [[0.25, 1.2], [1.65, 1.1]]) B.box(0.04, h, 0.62, M.panel, x - s * 0.05, L0 + y, dz); }
+    else { // the east door stands open (to the stair hall): its leaf swung back against the panelling, a lintel over the opening
+      B.box(0.9, 2.9, 0.06, M.panel, x - 0.47, L0, -0.86); for (const [y, h] of [[0.25, 1.2], [1.65, 1.0]]) B.box(0.66, h, 0.03, M.panel, x - 0.47, L0 + y, -0.82); }
     B.box(0.12, 0.25, 2.3, M.paint, x - s * 0.02, L0 + 3.0, 0); for (const dz of [-1.05, 1.05]) B.box(0.12, 3.0, 0.22, M.paint, x - s * 0.02, L0, dz);
     B.cyl(0.04, 0.04, 0.06, M.brass, x - s * 0.1, L0 + 1.5, s * 0.6, 8);
     B.box(0.06, 1.9, 3.2, M.brass, x - s * 0.02, L0 + 3.6, 0); pic(B, M, 'pic1', 2.9, 1.65, x - s * 0.06, L0 + 4.55, 0, -s * PI / 2);
@@ -494,6 +506,29 @@ function pavilion(ctx, kit, M, K, count) {
   B.solid(0, -1.4, 9.4, 1.4, 0, L0 + 0.85);
   B.zone(0, 0, 27.8, 9.3, CE - 0.1, 0, 'The Long Room');
 
+  // ---- the upper room over the Long Room: boarded floor, plaster linings, a coved ceiling under the roof ----
+  const UC = EA - 0.4; // its ceiling
+  B.floor(0, 0.1, 28.2, 9.9, 0, F1, 0.3); // the Long Room's ceiling slab is its floor
+  B.box(28, 0.03, 9.6, M.parquet, 0, F1, 0.05);
+  B.wall(-14.0, 4.86, 14.0, 4.86, UC - F1, 0.29, M.plasterIn, F1, bays.map((x) => ({ u: x + 14, w: 1.5, h: 3.0, type: 'round' })), { solid: false });
+  B.wall(-14.0, -4.75, 14.0, -4.75, UC - F1, 0.08, M.plasterIn, F1, bays.filter((x) => x !== 0).map((x) => ({ u: x + 14, w: 1.3, h: 2.4, y0: 0.5, type: 'round' })), { solid: false });
+  B.wall(-13.98, -4.75, -13.98, 4.75, UC - F1, 0.08, M.plasterIn, F1, [], { solid: false });
+  B.wall(13.98, -4.75, 13.98, 4.75, UC - F1, 0.08, M.plasterIn, F1, [{ u: UZ + 4.75, w: 1.3, h: 2.5, type: 'flat' }], { solid: false });
+  B.box(28.4, 0.25, 10.0, M.ceiling, 0, UC, 0); for (const z of [-4.62, 4.62]) B.box(28, 0.2, 0.25, M.ceiling, 0, UC - 0.2, z);
+  for (const x of [-10, -6, -2, 2, 6, 10]) B.box(0.3, 0.28, 9.5, M.ceiling, x, UC - 0.28, 0);
+  // skirting and a picture rail; the chimney breast carries on up
+  for (const z of [-4.68, 4.68]) { B.box(28, 0.2, 0.06, M.panel, 0, F1, z); B.box(28, 0.06, 0.08, M.panel, 0, F1 + 2.9, z); }
+  B.box(3.6, UC - F1, 0.5, M.plasterIn, 0, F1, -4.45); B.solid(0, -4.45, 3.6, 0.5, 0, UC, F1 - 0.2);
+  for (const s of [-1, 1]) { B.box(2.6, 1.7, 0.06, M.panel, s * 3.4, F1 + 1.3, -4.68); pic(B, M, 'hon', 2.4, 1.5, s * 3.4, F1 + 2.15, -4.64); }
+  // a long table and chairs down the middle, high chairs at the open doors
+  B.box(12.0, 0.07, 1.2, M.panel, 0, F1 + 0.74, -1.2); B.box(11.6, 0.1, 1.0, M.panel, 0, F1 + 0.64, -1.2);
+  for (const x of [-5.7, 5.7]) for (const z of [-1.7, -0.7]) B.box(0.08, 0.64, 0.08, M.panel, x, F1, z);
+  B.solid(0, -1.2, 12.0, 1.2, 0, F1 + 0.81, F1 - 0.2);
+  for (let i = 0; i < 8; i++) for (const d of [-1, 1]) { const x = -5.25 + i * 1.5, z = -1.2 + d * 0.95;
+    B.box(0.46, 0.06, 0.46, M.leather, x, F1 + 0.45, z); for (const [dx, dz] of [[-0.2, -0.2], [0.2, -0.2], [-0.2, 0.2], [0.2, 0.2]]) B.box(0.04, 0.45, 0.04, M.panel, x + dx, F1, z + dz); B.box(0.46, 0.55, 0.05, M.panel, x, F1 + 0.5, z + d * 0.22); }
+  for (const s of [-1, 1]) { B.light(s * 7, UC - 0.45, 0, 0xffd6a0, 22, 5, 14, 0.12); B.cyl(0.3, 0.12, 0.25, M.brass, s * 7, UC - 0.3, 0, 12); }
+  B.zone(0, 0, 27.8, 9.3, UC - 0.1, 0, 'The Upper Room', undefined, F1);
+
   // ---- outside: string courses, the balcony on cast-iron columns, the canopy, the cornice ----
   B.box(29.6, 0.35, 0.2, M.stone, 0, CE - 0.05, 5.28); B.box(29.4, 0.3, 0.2, M.stone, 0, CE - 0.05, -5.28);
   B.box(30.0, 0.45, 0.7, M.stone, 0, EA - 0.45, 5.05); B.box(30.0, 0.45, 0.7, M.stone, 0, EA - 0.45, -5.05);
@@ -508,8 +543,16 @@ function pavilion(ctx, kit, M, K, count) {
   B.box(29.4, 0.3, 0.25, M.paint, 0, CE - 0.3, 8.75);
   railing(B, M.paint, -14.6, 9.18, 14.6, 9.18, F1);
   for (const s of [-1, 1]) railing(B, M.paint, s * 14.6, 9.18, s * 14.6, 5.3, F1);
-  for (const x of bays) archPane(B, M.glaze, 1.5, 3.0, x, F1, 4.95);
-  for (const x of bays) { B.arch(1.5, 3.0, 0.2, 0.1, M.stone, x, F1, 5.26, 0, 'round'); B.box(0.06, 3.0, 0.05, M.paint, x, F1, 5.0); }
+  // the French doors stand open: a glazed fanlight over each, the two glazed leaves folded back into the reveals
+  for (const x of bays) {
+    B.add(new THREE.CircleGeometry(0.75, 16, 0, PI), M.glaze, x, F1 + 2.25, 5.0); B.box(1.5, 0.06, 0.08, M.paint, x, F1 + 2.22, 5.0);
+    for (const d of [-1, 1]) { B.box(0.05, 2.22, 0.72, M.paint, x + d * 0.72, F1, 4.62); B.box(0.02, 1.9, 0.56, M.glaze, x + d * 0.7, F1 + 0.18, 4.62); }
+  }
+  for (const x of bays) B.arch(1.5, 3.0, 0.2, 0.1, M.stone, x, F1, 5.26, 0, 'round');
+  B.floor(0, 7.15, 29.6, 4.4, 0, CE + 0.32, 0.32); // the balcony: walk out from the upper room
+  B.solid(0, 9.18, 29.2, 0.15, 0, F1 + 1.05, F1 - 0.2); for (const s of [-1, 1]) B.solid(s * 14.6, 7.24, 0.15, 3.9, 0, F1 + 1.05, F1 - 0.2);
+  for (const x of [-14, -10, -6, -2, 2, 6, 10, 14]) B.solid(x, 9.0, 0.22, 0.22, 0, EA, F1 - 0.2);
+  for (let i = 0; i < 6; i++) bench(B, M, -10 + i * 4, CE + 0.32, 7.4, 0, 2.3); // the members' benches along the balcony, facing the ground
   for (const x of bays) if (x !== 0) archPane(B, M.glaze, 1.3, 2.4, x, F1 + 0.5, -4.95, PI);
   // the canopy over the balcony: tiles on top, boarded below, a white fascia
   { const rx = Math.atan2(0.95, 4.5), cz = 7.3, cy = 12.25; boxR(B, 30.0, 0.16, 4.7, K.tile, 0, cy, cz, 0, rx); boxR(B, 29.8, 0.05, 4.6, M.paint, 0, cy - 0.12, cz - 0.02, 0, rx);
@@ -545,10 +588,29 @@ function pavilion(ctx, kit, M, K, count) {
     const fg = region(new THREE.PlaneGeometry(3.4, 2.1, 12, 1), 'flag'); const p = fg.attributes.position; for (let i = 0; i < p.count; i++) { const u = (p.getX(i) + 1.7) / 3.4; p.setZ(i, Math.sin(u * 5.5) * 0.25 * u); p.setY(i, p.getY(i) - u * 0.25); } fg.computeVertexNormals();
     B.add(fg, M.atlas, 1.75, top + 6.85, zc, 0.35);
   }
+  // ---- the east wing is the stair hall: a stone stair up the outer wall to a gallery, the upper door into the upper room ----
+  function stairHall(cx, fz) {
+    const x0 = 14.5, x1 = 24.1, zb = -5.2;
+    B.wall(x0, fz - 0.2, x1, fz - 0.2, WH, 0.4, M.brick, L0, [2.6, 7.0].flatMap((u) => [{ u, w: 1.7, h: 4.2, y0: 0.8, type: 'round' }, { u, w: 1.3, h: 2.5, y0: F1 + 0.6 - L0, type: 'round' }]));
+    B.wall(x1 - 0.2, zb, x1 - 0.2, fz, WH, 0.4, M.brick, L0, [3.2, 7.6].flatMap((u) => [{ u, w: 1.4, h: 3.6, y0: 1.0, type: 'round' }, { u, w: 1.3, h: 2.6, y0: F1 + 0.5 - L0, type: 'round' }]));
+    B.wall(x0, zb + 0.2, x1, zb + 0.2, WH, 0.4, M.brick, L0);
+    B.box(9.2, 0.03, 11.0, K.marble, cx, L0, 0.7);
+    B.box(9.6, 0.25, 11.8, M.ceiling, cx, EA - 0.3, 0.7);
+    // the gallery: a strip along the back (the stair lands on it) and a floor over the hall's front half
+    for (const [px, pz, w, d] of [[18.85, -3.9, 9.7, 1.8], [17.2, 1.6, 6.4, 9.2]]) { B.slab(w, d, 0.3, M.ceiling, px, F1, pz); B.box(w, 0.03, d, M.parquet, px, F1, pz); }
+    railing(B, M.paint, 20.4, -3.0, 20.4, 6.15, F1); B.solid(20.4, 1.6, 0.12, 9.2, 0, F1 + 1.05, F1 - 0.2);
+    // the stair: 15 stone steps rising towards the back
+    B.stairs(3.0, 0.5, (F1 - L0) / 15, 15, M.stone, 22.15, L0, 4.0, PI);
+    { const ang = Math.atan2(F1 - L0, 7.5), len = Math.hypot(F1 - L0, 7.5); boxR(B, 0.07, 0.07, len, M.panel, 20.72, (L0 + F1) / 2 + 1.0, 0.25, 0, ang);
+      for (let i = 0; i <= 5; i++) { const z = 3.9 - i * 1.48, y = L0 + (4.0 - z) / 7.5 * (F1 - L0); B.box(0.05, 1.0, 0.05, M.iron, 20.72, y, z); } }
+    for (const [y, z] of [[L0 + 4.2, 0.7], [F1 + 3.0, -1.5]]) B.light(cx, y, z, 0xffd6a0, 16, 4, 12, 0.12);
+    B.zone(cx, 0.7, 9.2, 11.0, EA - 0.4, 0, 'The Stair Hall');
+  }
   // ---- the wings: forward bays with Dutch gables; octagonal turrets with copper spires at the corners ----
   for (const s of [-1, 1]) {
     const cx = s * 19.3, fz = 6.6;
-    B.box(9.6, WH, 11.8, M.brick, cx, L0, 0.7); B.solid(cx, 0.7, 9.6, 11.8, 0, EA);
+    if (s < 0) { B.box(9.6, WH, 11.8, M.brick, cx, L0, 0.7); B.solid(cx, 0.7, 9.6, 11.8, 0, EA); }
+    else stairHall(cx, fz);
     B.box(9.9, 0.32, 0.2, M.stone, cx, CE - 0.05, fz + 0.08); B.box(10.2, 0.45, 0.55, M.stone, cx, EA - 0.45, fz + 0.1);
     B.box(0.2, 0.32, 11.8, M.stone, s * 24.15, CE - 0.05, 0.7);
     for (const x of [cx - 2.2, cx + 2.2]) {
@@ -634,20 +696,90 @@ function grand(ctx, kit, M, K, count) {
     const mid = []; for (let j = 0; j < 16; j++) mid.push({ r0: 187.6 + j * 1.1, r1: 187.6 + (j + 1) * 1.1, yb: 22.0 + j * 0.62, y: 22.0 + (j + 1) * 0.62 }); tiers.push({ rows: mid, band: () => 2, vom: null });
     const up = []; for (let j = 0; j < 24; j++) up.push({ r0: 206.8 + j * 1.15, r1: 206.8 + (j + 1) * 1.15, yb: 36.4 + j * 1.0, y: 36.4 + (j + 1) * 1.0 }); tiers.push({ rows: up, band: (j) => (j > 17 ? 7 : 1), vom: [3, 9], vk: (k) => k % 10 === 5 }); }
   const SW = 0.55 * 16; // metres of seats per texture repeat
-  for (const T of tiers) {
+  // the walkable part of the bowl: a sector of the lower and upper tiers facing the entrance. A stair from the ground under
+  // the stand climbs into a lower vomitory (VL); a stair core behind the upper tier bridges into an upper vomitory (VU), with
+  // stepped aisles either side of it up the upper tier
+  const K0 = 62, K1 = 78, VL = 70, VU = 65;
+  const gth = (th) => Math.hypot(KX * Math.sin(th), Math.cos(th));
+  const LU = (th) => { const ux = KX * Math.cos(th), uz = Math.sin(th), l = Math.hypot(ux, uz); return [ux / l, uz / l, l]; }; // the line of constant θ
+  const dA = 1.5 / (206.8 * gth(TH(VU))); // aisle width in θ (1.5 m at the front of the upper tier)
+  const AISLES = [[TH(VU) - dA, TH(VU)], [TH(VU + 1), TH(VU + 1) + dA]];
+  const pieces = (ti, k) => (ti !== 2 ? [[TH(k), TH(k + 1), false]] : k === VU - 1 ? [[TH(k), AISLES[0][0], false], [AISLES[0][0], TH(k + 1), true]]
+    : k === VU + 1 ? [[TH(k), AISLES[1][1], true], [AISLES[1][1], TH(k + 1), false]] : [[TH(k), TH(k + 1), false]]);
+  for (const [ti, T] of tiers.entries()) {
     T.rows.forEach((R, j) => { let u = 0; const b = T.band(j), v1 = 1 - b / SEAT_BANDS, v0 = 1 - (b + 1) / SEAT_BANDS, rs = R.r0 + (R.r1 - R.r0) * 0.8, ra = R.r0 + (R.r1 - R.r0) * 0.15;
       for (let k = 0; k < N; k++) { const L = arc(k, rs) / SW;
         const inVom = T.vom && T.vk(k) && j >= T.vom[0] && j <= T.vom[1];
-        if (!inVom) { Q.quad(M.standC, E(TH(k), R.r0, R.yb), E(TH(k + 1), R.r0, R.yb), E(TH(k + 1), R.r0, R.y), E(TH(k), R.r0, R.y));
-          Q.quad(M.standC, E(TH(k), R.r0, R.y), E(TH(k + 1), R.r0, R.y), E(TH(k + 1), R.r1, R.y), E(TH(k), R.r1, R.y));
-          Q.quad(M.seat, E(TH(k), ra, R.y + 0.05), E(TH(k + 1), ra, R.y + 0.05), E(TH(k + 1), rs, R.y + 0.85), E(TH(k), rs, R.y + 0.85), u, u + L, v0, v1); }
+        if (!inVom) for (const [a, c, aisle] of pieces(ti, k)) {
+          if (aisle && j > 0) { // a stepped aisle: each row in two half steps, no seats
+            const rm = (R.r0 + R.r1) / 2, ym = (R.yb + R.y) / 2;
+            Q.quad(M.standC, E(a, R.r0, R.yb), E(c, R.r0, R.yb), E(c, R.r0, ym), E(a, R.r0, ym)); Q.quad(M.standC, E(a, R.r0, ym), E(c, R.r0, ym), E(c, rm, ym), E(a, rm, ym));
+            Q.quad(M.standC, E(a, rm, ym), E(c, rm, ym), E(c, rm, R.y), E(a, rm, R.y)); Q.quad(M.standC, E(a, rm, R.y), E(c, rm, R.y), E(c, R.r1, R.y), E(a, R.r1, R.y));
+            for (const t of [a, c]) Q.quad(M.standC, E(t, R.r0, ym), E(t, rm, ym), E(t, rm, R.y), E(t, R.r0, R.y));
+            continue; }
+          const f0 = (a - TH(k)) / (TH(k + 1) - TH(k)), f1 = (c - TH(k)) / (TH(k + 1) - TH(k));
+          Q.quad(M.standC, E(a, R.r0, R.yb), E(c, R.r0, R.yb), E(c, R.r0, R.y), E(a, R.r0, R.y));
+          Q.quad(M.standC, E(a, R.r0, R.y), E(c, R.r0, R.y), E(c, R.r1, R.y), E(a, R.r1, R.y));
+          if (!aisle) Q.quad(M.seat, E(a, ra, R.y + 0.05), E(c, ra, R.y + 0.05), E(c, rs, R.y + 0.85), E(a, rs, R.y + 0.85), u + L * f0, u + L * f1, v0, v1); }
         u += L; } });
     if (!T.vom) continue;
     const [j0, j1] = T.vom, rows = T.rows, yF = rows[j0 - 1].y;
     for (let k = 0; k < N; k++) { if (!T.vk(k)) continue;
       Q.quad(M.standC, E(TH(k), rows[j0].r0, yF), E(TH(k + 1), rows[j0].r0, yF), E(TH(k + 1), rows[j1].r1, yF), E(TH(k), rows[j1].r1, yF));
       for (const kk of [k, k + 1]) for (let j = j0; j <= j1; j++) Q.quad(M.standC, E(TH(kk), rows[j].r0, yF), E(TH(kk), rows[j].r1, yF), E(TH(kk), rows[j].r1, rows[j].y + 0.9), E(TH(kk), rows[j].r0, rows[j].y + 0.9));
+      if ((ti === 0 && k === VL) || (ti === 2 && k === VU)) { // these two open at the back, onto the stair and the bridge: a lintel over the opening
+        Q.quad(M.standC, E(TH(k), rows[j1].r1, yF + 3.2), E(TH(k + 1), rows[j1].r1, yF + 3.2), E(TH(k + 1), rows[j1].r1, rows[j1].y), E(TH(k), rows[j1].r1, rows[j1].y));
+        Q.quad(M.flood, E(TH(k), rows[j1].r1 - 0.05, yF + 3.2), E(TH(k + 1), rows[j1].r1 - 0.05, yF + 3.2), E(TH(k + 1), rows[j1].r1 - 0.05, yF + 3.3), E(TH(k), rows[j1].r1 - 0.05, yF + 3.3));
+        continue; }
       Q.quad(M.darkDS, E(TH(k), rows[j1].r1, yF), E(TH(k + 1), rows[j1].r1, yF), E(TH(k + 1), rows[j1].r1, rows[j1].y), E(TH(k), rows[j1].r1, rows[j1].y)); }
+  }
+  // ---- how the sector is walked: floors for the rows (half steps in the aisles), the vomitories, the club walkway; rails ----
+  { // a box over θ a..c, r ra..rb: squared to the rows (its depth along the ellipse normal), or, with line, along the line of
+    // constant θ (the vomitories, whose sides are such lines). The two differ by up to ~12° on the long sides of the bowl.
+    const cell = (a, c, ra, rb, line = false) => { const tm = (a + c) / 2, rm = (ra + rb) / 2, m = E(tm, rm, 0), pa = E(a, rm, 0), pb = E(c, rm, 0), qa = E(tm, ra, 0), qb = E(tm, rb, 0);
+      let nx, nz; if (line) [nx, nz] = LU(tm); else { nx = Math.cos(tm) / KX; nz = Math.sin(tm); const l = Math.hypot(nx, nz); nx /= l; nz /= l; }
+      return [m[0], m[2], Math.abs((pb[0] - pa[0]) * nz - (pb[2] - pa[2]) * nx), Math.abs((qb[0] - qa[0]) * nx + (qb[2] - qa[2]) * nz), Math.atan2(nx, nz)]; };
+    const floorC = (a, c, ra, rb, y, t, line) => { const [x, z, w, d, ang] = cell(a, c, ra, rb, line); B.floor(x, z, w, d, ang, y, t); };
+    const solidC = (a, c, ra, rb, top, bot, line) => { const [x, z, w, d, ang] = cell(a, c, ra, rb, line); B.solid(x, z, w, d, ang, top, bot); };
+    const lineWall = (th, ra, rb, top, bot, vis) => { const [ux, uz, l] = LU(th), m = E(th, (ra + rb) / 2, 0), ang = Math.atan2(ux, uz);
+      B.solid(m[0], m[2], 0.3, (rb - ra) * l, ang, top, bot); if (vis !== undefined) B.box(0.3, top - vis, (rb - ra) * l, M.standC, m[0], vis, m[2], ang); };
+    const S0 = TH(K0), S1 = TH(K1), step = PI * 4 / N; // floors at most two segments long (the rows curve)
+    const chunks = (a, c) => { const n = Math.max(1, Math.ceil((c - a) / step - 1e-6)), out = []; for (let i = 0; i < n; i++) out.push([a + (c - a) * i / n, a + (c - a) * (i + 1) / n]); return out; };
+    const minus = (cuts) => { let out = [[S0, S1]]; for (const [c0, c1] of cuts) out = out.flatMap(([a, c]) => (c1 <= a || c0 >= c) ? [[a, c]] : [...(c0 > a ? [[a, c0]] : []), ...(c1 < c ? [[c1, c]] : [])]); return out.flatMap(([a, c]) => chunks(a, c)); };
+    for (const ti of [0, 2]) {
+      const T = tiers[ti], rows = T.rows, [j0, j1] = T.vom, yF = rows[j0 - 1].y, voms = []; for (let k = K0; k < K1; k++) if (T.vk(k)) voms.push(k);
+      rows.forEach((R, j) => {
+        const cuts = (j >= j0 && j <= j1 ? voms.map((k) => [TH(k), TH(k + 1)]) : []).concat(ti === 2 ? AISLES : []);
+        for (const [a, c] of minus(cuts)) floorC(a, c, R.r0, R.r1, R.y, R.y - R.yb + 0.4);
+        if (ti === 2) for (const [a, c] of AISLES) { const rm = (R.r0 + R.r1) / 2;
+          if (j === 0) floorC(a, c, R.r0, R.r1, R.y, 1.4); else { floorC(a, c, R.r0, rm, (R.yb + R.y) / 2, 0.9); floorC(a, c, rm, R.r1, R.y, 0.9); } }
+        // the ends of the sector: a low dividing wall down each side
+        for (const th of [S0, S1]) lineWall(th, R.r0, R.r1, R.y + 1.1, R.y - 0.4, R.yb);
+      });
+      for (const k of voms) { const open = (ti === 0 && k === VL) || (ti === 2 && k === VU);
+        // (it runs on over the row in front, which is at the same height, and over the stair's top step / onto the bridge)
+        floorC(TH(k), TH(k + 1), rows[j0].r0 - 0.9, rows[j1].r1 + (open ? (ti === 0 ? 0.2 : 0.7) : 0), yF, 0.6, true);
+        for (let j = j0; j <= j1; j++) for (const th of [TH(k), TH(k + 1)]) lineWall(th, rows[j].r0, rows[j].r1, rows[j].y + 0.9, yF - 0.3);
+        if (!open) solidC(TH(k), TH(k + 1), rows[j1].r1 - 0.1, rows[j1].r1 + 0.2, yF + 3, yF - 0.3, true); }
+    }
+    const L0r = tiers[0].rows, U = tiers[2].rows, yW = L0r[L0r.length - 1].y; // the club walkway runs on from the top of the lower tier
+    for (const th of [S0, S1]) lineWall(th, 185.6, 187.6, yW + 1.1, yW - 0.4, yW - 0.4);
+    for (const [a, c] of minus([])) {
+      floorC(a, c, 185.5, 187.6, yW, 0.5); solidC(a, c, 187.6, 187.95, 22.0, yW - 0.4); // the walkway, and the glass of the boxes behind it
+      solidC(a, c, 156.5, 156.95, L0r[0].y + 1.1, L0r[0].yb - 0.5); // a rail along the front of each tier
+      solidC(a, c, U[0].r0 - 0.1, U[0].r0 + 0.25, U[0].y + 1.1, U[0].yb - 0.3);
+      solidC(a, c, 234.4, 234.8, 64.5, U[U.length - 1].y - 0.5); // the back wall at the top of the upper tier
+    }
+    // the rails you see: steel posts and a top rail along the front of both tiers in the sector
+    for (const [r, y] of [[156.75, L0r[0].y], [U[0].r0 + 0.1, U[0].y]]) for (let k = K0; k < K1; k++) {
+      const p0 = E(TH(k), r, 0), p1 = E(TH(k + 1), r, 0), len = Math.hypot(p1[0] - p0[0], p1[2] - p0[2]), ang = Math.atan2(-(p1[2] - p0[2]), p1[0] - p0[0]);
+      B.box(len + 0.05, 0.06, 0.08, K.steel, (p0[0] + p1[0]) / 2, y + 1.02, (p0[2] + p1[2]) / 2, ang); B.box(len, 0.04, 0.04, K.steel, (p0[0] + p1[0]) / 2, y + 0.5, (p0[2] + p1[2]) / 2, ang);
+      for (let i = 0; i < 3; i++) { const t = i / 3; B.box(0.06, 1.05, 0.06, K.steel, p0[0] + (p1[0] - p0[0]) * t, y, p0[2] + (p1[2] - p0[2]) * t, ang); } }
+    // handrails up the middle of each upper aisle
+    for (const [a, c] of AISLES) { const th = (a + c) / 2;
+      for (let j = 1; j < U.length; j++) { const R = U[j], p0 = E(th, R.r0, R.yb + 1.0), p1 = E(th, R.r1, R.y + 1.0), [ux, uz] = LU(th), len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
+        boxR(B, 0.06, 0.06, len, K.steel, (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2, Math.atan2(ux, uz), -Math.atan2(p1[1] - p0[1], Math.hypot(p1[0] - p0[0], p1[2] - p0[2])));
+        if (j % 2) B.box(0.06, 1.0, 0.06, K.steel, p0[0], R.yb + (R.y - R.yb) / 2, p0[2]); } }
   }
   // the club level: a walkway, a glazed band of boxes and an LED ribbon; the upper fascia
   band(M.standC, 185.6, 15.0, 187.6, 15.0); band(M.standC, 187.6, 15.0, 187.6, 15.4); band(M.glaze, 187.6, 15.4, 187.6, 20.2); band(M.membrane, 187.6, 20.2, 187.6, 20.6); band(M.ribbon, 187.6, 20.6, 187.6, 21.7); band(M.membrane, 187.6, 21.7, 187.6, 22.0);
@@ -656,7 +788,11 @@ function grand(ctx, kit, M, K, count) {
   // the back of the bowl, the outer skin of glass behind white fins, the podium
   const RO = 238.5;
   band(M.standC, 234.4, 60.4, 234.4, 64.5); band(M.standC, 234.4, 64.5, RO, 64.5);
-  band(M.standC, RO, 0, RO, 9); band(M.skin, RO, 9, RO, 12); band(M.glaze, RO, 12, RO, 20.5); band(M.skin, RO, 20.5, RO, 22); band(M.clad, RO, 22, RO, 64.5); band(M.membrane, RO, 64.5, RO, 67.2);
+  // the entrance faces the Ground (θ0); its middle gate is open, a doorway through the base of the outer wall
+  const th0 = Math.atan2(GROUND[1] - bz, (GROUND[0] - bx) / KX), dG = 3.25 / (RO * gth(th0)), gA = th0 - dG, gB = th0 + dG;
+  const bandTh = (mat, r0, y0, r1, y1, a, c) => { const n = Math.max(1, Math.ceil((c - a) / (PI * 2 / N))); for (let i = 0; i < n; i++) { const t0 = a + (c - a) * i / n, t1 = a + (c - a) * (i + 1) / n; Q.quad(mat, E(t0, r0, y0), E(t1, r0, y0), E(t1, r1, y1), E(t0, r1, y1)); } };
+  bandTh(M.standC, RO, 0, RO, 9, gB, gA + PI * 2); bandTh(M.standC, RO, 6.4, RO, 9, gA, gB);
+  band(M.skin, RO, 9, RO, 12); band(M.glaze, RO, 12, RO, 20.5); band(M.skin, RO, 20.5, RO, 22); band(M.clad, RO, 22, RO, 64.5); band(M.membrane, RO, 64.5, RO, 67.2);
   for (let k = 0; k < N; k += 2) { const th = TH(k), [x, , z] = E(th, RO + 1.4, 0), tx = -KX * Math.sin(th), tz = Math.cos(th), a = Math.atan2(-tz, tx);
     B.box(0.9, 57.5, 2.6, M.membrane, x, 8.5, z, a); }
   // the roof: a cantilevered ring canopy, white above and below, lit along its inner edge, with ribs on top
@@ -688,17 +824,23 @@ function grand(ctx, kit, M, K, count) {
   }
 
   // the entrance concourse on the side facing the Ground: a plaza, a run of gates under canopies, the name above
-  const dx = GROUND[0] - bx, dz = GROUND[1] - bz, th0 = Math.atan2(dz, dx / KX);
   const kc = Math.round(th0 / (PI * 2) * N), span = 16;
   for (let k = kc - span; k < kc + span; k++) { const kk = ((k % N) + N) % N; band(K.concrete, RO, 0.18, RO + 46, 0.18, kk, kk + 1); band(M.standC, RO + 46, 0, RO + 46, 0.18, kk, kk + 1); }
   const nrm = (th) => { const nx = Math.cos(th) / KX, nz = Math.sin(th), l = Math.hypot(nx, nz); return [nx / l, nz / l]; };
   for (let i = -5; i <= 5; i++) {
     const th = th0 + i * 0.05, [x, , z] = E(th, RO, 0), [nx, nz] = nrm(th), ry = Math.atan2(nx, nz);
     const P = (ox, oz) => { const [a, b] = rot(ox, oz, ry); return [x + a, z + b]; };
-    let [px, pz] = P(0, 0.25); B.box(8.5, 6.8, 0.6, K.dark, px, 0.18, pz, ry);
-    [px, pz] = P(0, 0.6); B.box(8.0, 6.0, 0.08, M.skin, px, 0.18, pz, ry);
+    let px, pz;
+    if (i === 0) { // the open gate: a dark frame round the doorway, a lit soffit, turnstiles only at the sides
+      for (const d of [-1, 1]) { [px, pz] = P(d * 3.75, 0.25); B.box(1.0, 6.8, 0.6, K.dark, px, 0.18, pz, ry); [px, pz] = P(d * 3.35, -0.6); B.box(0.25, 6.2, 2.0, K.dark, px, 0, pz, ry); }
+      [px, pz] = P(0, 0.25); B.box(8.5, 0.6, 0.6, K.dark, px, 6.38, pz, ry); [px, pz] = P(0, -0.6); B.box(6.5, 0.2, 2.0, K.dark, px, 6.2, pz, ry); B.box(5.5, 0.05, 0.3, M.flood, px, 6.16, pz, ry);
+      for (const t of [-3, 3]) { [px, pz] = P(t, 2.4); B.box(0.35, 1.05, 0.9, K.steel, px, 0.18, pz, ry); }
+    } else {
+      [px, pz] = P(0, 0.25); B.box(8.5, 6.8, 0.6, K.dark, px, 0.18, pz, ry);
+      [px, pz] = P(0, 0.6); B.box(8.0, 6.0, 0.08, M.skin, px, 0.18, pz, ry);
+      for (let t = -3; t <= 3; t += 1.5) { [px, pz] = P(t, 2.4); B.box(0.35, 1.05, 0.9, K.steel, px, 0.18, pz, ry); }
+    }
     [px, pz] = P(0, 4.0); B.box(11.5, 0.5, 7.6, M.membrane, px, 7.2, pz, ry); [px, pz] = P(0, 7.6); B.box(10.5, 0.06, 0.4, M.flood, px, 7.17, pz, ry);
-    for (let t = -3; t <= 3; t += 1.5) { [px, pz] = P(t, 2.4); B.box(0.35, 1.05, 0.9, K.steel, px, 0.18, pz, ry); }
     if (Math.abs(i) % 2 === 1) { [px, pz] = P(0, 22); B.cyl(0.12, 0.09, 16, MAT.alu, px, 0.18, pz, 8); const fg = region(new THREE.PlaneGeometry(3.6, 2.2, 8, 1), 'flag'); const pp = fg.attributes.position; for (let q = 0; q < pp.count; q++) { const u = (pp.getX(q) + 1.8) / 3.6; pp.setZ(q, Math.sin(u * 5) * 0.25 * u); } fg.computeVertexNormals(); const [fx, fz] = rot(1.85, 0, ry); B.add(fg, M.atlas, px + fx, 14.8, pz + fz, ry); }
     if (i % 2 === 0) { [px, pz] = P(0, 32); B.cyl(0.12, 0.1, 9, K.steel, px, 0.18, pz, 8); B.box(1.6, 0.25, 0.6, K.steel, px, 9.1, pz, ry); B.box(1.4, 0.06, 0.4, M.flood, px, 9.05, pz, ry); }
   }
@@ -708,8 +850,41 @@ function grand(ctx, kit, M, K, count) {
 
   Q.flush(B);
   // walls for the astronaut all round the outer skin; circles for the rover and the lander
-  for (let k = 0; k < 64; k++) { const a = E(k / 64 * PI * 2, RO + 1, 0), b = E((k + 1) / 64 * PI * 2, RO + 1, 0), mx = (a[0] + b[0]) / 2, mz = (a[2] + b[2]) / 2, L = Math.hypot(b[0] - a[0], b[2] - a[2]);
+  // (all but the open gate)
+  for (let k = 0; k < 64; k++) { const a = E(gB + (gA + PI * 2 - gB) * k / 64, RO + 1, 0), b = E(gB + (gA + PI * 2 - gB) * (k + 1) / 64, RO + 1, 0), mx = (a[0] + b[0]) / 2, mz = (a[2] + b[2]) / 2, L = Math.hypot(b[0] - a[0], b[2] - a[2]);
     B.solid(mx, mz, L + 0.5, 3.0, Math.atan2(-(b[2] - a[2]), b[0] - a[0]), 70); }
+  // the stair from the ground under the lower tier up into its vomitory VL
+  { const th = (TH(VL) + TH(VL + 1)) / 2, [ux, uz] = LU(th), rows = tiers[0].rows, top = rows[4].y, b0 = E(th, rows[13].r1, 0);
+    const S = kit.building(bx + b0[0] + ux * 5, bz + b0[2] + uz * 5, Math.atan2(-ux, -uz), A_BY);
+    S.stairs(4.0, 0.5, top / 10, 10, M.standC, 0, 0, 0);
+    for (const s of [-1, 1]) { S.box(0.3, top + 1.0, 5.0, M.standC, s * 2.15, 0, 2.5); S.solid(s * 2.15, 2.5, 0.3, 5.0, 0, top + 1.0); }
+    S.box(3.6, 0.05, 0.12, M.flood, 0, top + 3.1, 4.9);
+    count(S.done()); }
+  // the stair core behind the upper tier: four flights of 24 steps (switchbacks either side of a spine wall) to a bridge
+  // into the upper vomitory VU. Local +z points to the field; the core reaches along the ring away from the entrance.
+  { const U = tiers[2].rows, th = (TH(VU) + TH(VU + 1)) / 2, [ux, uz] = LU(th), back = E(th, U[9].r1, 0), ry = Math.atan2(-ux, -uz);
+    const C = kit.building(bx + back[0] + ux * 8, bz + back[2] + uz * 8, ry, A_BY);
+    const xs = (Math.cos(ry) * -KX * Math.sin(th) - Math.sin(ry) * Math.cos(th)) > 0 ? -1 : 1, X = (x) => xs * (x + 7.2);
+    const yTop = U[2].y, n = 24, rise = yTop / (4 * n), run = 0.5, H = yTop + 4.1, Lv = [0, 1, 2, 3, 4].map((i) => i * n * rise);
+    const flight = (x0, dir, y0, zc) => { for (let i = 0; i < n; i++) { const xc = x0 + dir * (i + 0.5) * run, top = y0 + (i + 1) * rise, h = rise + 0.25;
+      C.box(run, h, 2.4, M.standC, X(xc), top - h, zc); C.floor(X(xc), zc, run, 2.4, 0, top, h); } };
+    flight(-6, 1, Lv[0], 1.35); flight(6, -1, Lv[1], -1.35); flight(-6, 1, Lv[2], 1.35); flight(6, -1, Lv[3], -1.35);
+    for (let i = 1; i <= 4; i++) { const ex = i % 2 ? 7.2 : -7.2; C.slab(2.4, 5.2, 0.3, M.standC, X(ex), Lv[i], 0); C.box(0.08, 0.08, 1.8, M.flood, X(ex + Math.sign(ex) * 1.2), Lv[i] + 2.7, 0); }
+    C.box(0.08, 0.08, 1.8, M.flood, X(-8.4), 2.7, 0);
+    // walls: the spine, the long sides (the upper door onto the bridge; windows at the landings), the ends (the way in)
+    C.box(12, H, 0.2, M.standC, X(0), 0, 0); C.solid(X(0), 0, 12, 0.2, 0, H);
+    const win = (u, y) => ({ u, w: 1.0, h: 1.6, y0: y + 1.0, type: 'flat' });
+    C.wall(X(-8.75), 2.75, X(8.75), 2.75, H, 0.3, M.standC, 0, [{ u: 1.55, w: 2.0, h: 2.6, y0: yTop, type: 'flat', door: true }, win(15.95, Lv[1]), win(15.95, Lv[3]), win(1.55, Lv[2])]);
+    C.wall(X(-8.75), -2.75, X(8.75), -2.75, H, 0.3, M.standC, 0, [5, 9, 13].flatMap((u, i) => [win(u, 4 + i * 3), win(u, 18 + i * 3), win(u, 30 + i * 2)]));
+    C.wall(X(-8.6), -2.6, X(-8.6), 2.6, H, 0.3, M.standC, 0, [{ u: 2.6, w: 2.4, h: 3.0, y0: 0, type: 'flat' }]);
+    C.wall(X(8.6), -2.6, X(8.6), 2.6, H, 0.3, M.standC, 0);
+    C.box(17.8, 0.3, 5.8, M.standC, X(0), H, 0);
+    for (const y of [Lv[1] / 2 + 3, Lv[3]]) C.light(X(0), y, 2.0, 0xfff0dc, 18, 3, 26, 0);
+    C.zone(X(0), 0, 17.2, 5.2, H - 0.2, 0, 'The Stair Core');
+    // the bridge under the upper tier, from the top landing into the vomitory
+    C.slab(2.4, 5.9, 0.3, M.standC, 0, yTop, 5.75);
+    for (const s of [-1, 1]) { railing(C, K.steel, s * 1.2, 2.95, s * 1.2, 8.0, yTop, 1.05, 0.5); C.solid(s * 1.2, 5.45, 0.12, 5.0, 0, yTop + 1.1, yTop - 0.2); }
+    count(C.done()); }
   for (const cx of [-60, 0, 60]) ctx.colliders.push({ x: bx + cx, z: bz, r: 238, top: A_BY + 74, walk: false });
   const sp2 = new THREE.SpotLight(0xfff0dc, 40000, 600, 0.9, 0.7, 2); sp2.position.set(0, 200, 0); sp2.target.position.set(0, 0, 0); B.group.add(sp2, sp2.target); ctx.lamps.push({ light: sp2, day: 10000, night: 40000 });
   const g = B.done(); noShadow(g, [M.seat, M.flood, M.floodDS, M.beacon, M.glaze]); count(g);

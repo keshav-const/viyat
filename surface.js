@@ -13,6 +13,7 @@ import { buildAstronaut, poseAstronaut, seatAstronaut } from './astronaut.js';
 import { buildRover, createRoverSim, poseRover, SEAT } from './rover.js';
 import { createWater } from './water.js';
 import { ATMO, installAtmosphere } from './atmosphere.js';
+import { createWeather, createRain, canRain } from './weather.js';
 import { createKit } from './buildings/kit.js';
 import { BUILD } from './buildings/index.js';
 installAtmosphere();
@@ -21,7 +22,7 @@ export { buildLander };
 
 export const WORLDS = {
   technova: { ...FIELDS.technova,
-    name: 'Technova', g: 0.62, wind: 0.12, windDir: [0.8, -0.6], drag: 0.03, dust: 0.7, dustCol: [0.34, 0.32, 0.31],
+    name: 'Technova', g: 0.62, wind: 0.12, windDir: [0.8, -0.6], drag: 0.03, dust: 0.7, dustCol: [0.34, 0.32, 0.31], stormCol: [0.46, 0.36, 0.27],
     sky: { dayZen: 0x090d16, dayHor: 0x60636a, setHor: 0x8c5c3e, nightZen: 0x010103, nightHor: 0x0a0b10, sunCol: [1.0, 0.96, 0.9], sunI: 3.0, haze: 0.35, stars: 0.55, clouds: 0, ring: 0, aurora: 0, sun: [-0.45, 0.42, -0.78] },
     fog: 0.00016, hemi: [0x6a7080, 0x2a2622, 0.55], expo: 1.0,
     glsl: /* glsl */`
@@ -145,7 +146,7 @@ const clearOf = (W, x, z) => clearOfF(W, x, z);
 // ---------- sky, with day, sunset and night ----------
 const SKY_VERT = `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }`;
 const SKY_FRAG = `
-uniform vec3 uDZ, uDH, uSH, uNZ, uNH, uSun, uSunCol; uniform float uStars, uClouds, uRing, uAurora, uTime, uHaze;
+uniform vec3 uDZ, uDH, uSH, uNZ, uNH, uSun, uSunCol, uDustCol; uniform float uStars, uClouds, uRing, uAurora, uTime, uHaze, uCover, uOvercast, uDust, uFlash;
 varying vec3 vDir;
 ${NOISE}
 float h11(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
@@ -169,22 +170,29 @@ void main(){
   // the disc
   c += uSunCol * smoothstep(0.99955, 0.9997, cosT) * 30.0 * smoothstep(-0.03, 0.01, y);
   c = mix(c, hor*0.5, smoothstep(0.0, -0.25, y));
-  float st = uStars + (1.0 - day)*0.9;
+  // the weather: a grey overcast flattens the sky and hides the sun; blown dust turns it brown
+  vec3 grey = mix(hor, vec3(dot(hor, vec3(0.3, 0.55, 0.15))), 0.85) * (0.5 + 0.3*day) * (0.88 + 0.12*yy) * (1.0 - 0.3*uOvercast*uOvercast);
+  c = mix(c, grey, uOvercast*0.92);
+  c = mix(c, uDustCol * (0.06 + 0.94*day) * (1.2 - 0.5*yy), uDust*0.85);
+  float st = (uStars + (1.0 - day)*0.9) * (1.0 - uOvercast) * (1.0 - uDust);
   if (st > 0.0) { vec3 g = floor(d*420.0); float h = h11(g); float tw = 0.7+0.3*sin(uTime*2.0+h*50.0); c += vec3(0.95,0.97,1.0)*step(0.9965,h)*(h-0.9965)/0.0035*1.6*min(st,1.0)*tw*smoothstep(-0.02,0.15,y); }
   if (uClouds > 0.0 && y > 0.0) {
     // a cloud deck: big shapes with finer billows, lit from the sun's side, with bright edges toward the sun
     vec2 uv = d.xz/(y + 0.1)*1.2 + vec2(uTime*0.004, uTime*0.0015);
     float n = fbm(vec3(uv*1.0, 3.0), 5)*0.5 + 0.5;
     float n2 = fbm(vec3(uv*3.1 + 7.0, 5.0 + uTime*0.01), 3)*0.5 + 0.5;
-    float dens = smoothstep(0.47, 0.78, n*0.82 + n2*0.24);
+    // how much of the sky is cloud: the threshold falls as the cover grows, until the deck closes over
+    float lo = mix(0.66, 0.2, uCover), dens = smoothstep(lo, lo + mix(0.3, 0.45, uCover), n*0.82 + n2*0.24);
     vec2 toS = normalize(s.xz + 1e-4) * 0.09;
     float nl = fbm(vec3((uv + toS)*1.0, 3.0), 5)*0.5 + 0.5;
     float lit = clamp(0.55 + (n - nl)*5.0, 0.0, 1.0);
-    vec3 shadowC = mix(hor, zen, 0.35) * 0.78;
-    vec3 litC = mix(vec3(1.0, 0.97, 0.93), uSunCol, 0.35) * (0.95 + 0.25*day);
+    vec3 shadowC = mix(hor, zen, 0.35) * 0.78 * (1.0 - 0.4*uOvercast);
+    vec3 litC = mix(vec3(1.0, 0.97, 0.93), uSunCol, 0.35) * (0.95 + 0.25*day) * (1.0 - 0.5*uOvercast);
     vec3 cc = mix(shadowC, litC, lit * (0.35 + 0.65*day));
     cc = mix(cc, uSH*1.35, set * (0.4 + 0.6*toward) * lit * 0.8);
-    cc += uSunCol * pow(max(cosT, 0.0), 10.0) * (1.0 - dens) * 1.6 * vis;
+    cc += uSunCol * pow(max(cosT, 0.0), 10.0) * (1.0 - dens) * 1.6 * vis * (1.0 - uOvercast);
+    cc = mix(cc, grey * (0.9 + 0.2*n), uOvercast*0.85); // under a closed deck the clouds run together, grey
+    cc += vec3(0.75, 0.8, 1.0) * uFlash * (0.4 + 0.6*dens); // lightning inside the cloud
     cc *= 0.06 + 0.94*smoothstep(-0.12, 0.12, s.y);
     cc = mix(cc, hor, (1.0 - smoothstep(0.0, 0.25, y)) * 0.65);
     c = mix(c, cc, dens * uClouds * smoothstep(0.0, 0.1, y));
@@ -204,8 +212,9 @@ void main(){
     float rays = 0.35 + 0.65*pow(snoise(vec3(fold*24.0, 0.0, uTime*0.12))*0.5+0.5, 2.0);
     float where = smoothstep(0.1,0.8, snoise(vec3(fold*0.8, 2.0, uTime*0.02))*0.5+0.5)*smoothstep(0.3,-0.5,d.z);
     vec3 ac = mix(vec3(0.15,1.0,0.5), vec3(0.9,0.3,0.55), smoothstep(0.05,0.22,hgt));
-    c += ac*sheet*rays*where*uAurora*(1.0-day)*0.5;
+    c += ac*sheet*rays*where*uAurora*(1.0-day)*0.5*(1.0 - uOvercast);
   }
+  c += vec3(0.55, 0.6, 0.75) * uFlash * 0.35;
   gl_FragColor = vec4(c,1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -237,9 +246,9 @@ function lattice(g, x, y, z, w, h, m, step = 8) {
 }
 
 // ---------- features per world. Returns places you can visit, with placeholder content ----------
-function features(key, W, root, colliders, lamps, at, use) {
+function features(key, W, root, colliders, lamps, at, use, tick) {
   makeMaterials();
-  if (BUILD[key]) { const ctx = { root, at, colliders, lamps, ...use }; return BUILD[key](ctx, createKit(ctx)); }
+  if (BUILD[key]) { const ctx = { root, at, colliders, lamps, ...use }; const kit = createKit(ctx); return tick().then(() => BUILD[key](ctx, kit, tick)); }
   if (key === 'technova') {
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(16, 16.5, 0.4, 64), std({ color: 0x2b2c2e, roughness: 0.8 })); pad.position.y = 0.05; pad.receiveShadow = true; root.add(pad);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(14, 0.25, 6, 64), std({ color: 0xd8d4c8 })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.27; root.add(ring);
@@ -426,7 +435,7 @@ export function createSurface(renderer, key, opts = {}) {
   scene.fog = new THREE.FogExp2(0x000000, W.fog);
   const sunDir = new THREE.Vector3(...(opts.sun ? opts.sun.toArray() : S.sun)).normalize();
   const col = (h) => new THREE.Color(h);
-  const skyU = { uDZ: { value: col(S.dayZen) }, uDH: { value: col(S.dayHor) }, uSH: { value: col(S.setHor) }, uNZ: { value: col(S.nightZen) }, uNH: { value: col(S.nightHor) }, uSun: { value: sunDir }, uSunCol: { value: new THREE.Color(...S.sunCol) }, uStars: { value: S.stars }, uClouds: { value: S.clouds }, uRing: { value: S.ring }, uAurora: { value: S.aurora }, uTime: { value: 0 }, uHaze: { value: S.haze ?? 1 } };
+  const skyU = { uDZ: { value: col(S.dayZen) }, uDH: { value: col(S.dayHor) }, uSH: { value: col(S.setHor) }, uNZ: { value: col(S.nightZen) }, uNH: { value: col(S.nightHor) }, uSun: { value: sunDir }, uSunCol: { value: new THREE.Color(...S.sunCol) }, uStars: { value: S.stars }, uClouds: { value: S.clouds }, uRing: { value: S.ring }, uAurora: { value: S.aurora }, uTime: { value: 0 }, uHaze: { value: S.haze ?? 1 }, uCover: { value: 0.45 }, uOvercast: { value: 0 }, uDust: { value: 0 }, uFlash: { value: 0 }, uDustCol: { value: new THREE.Color(...(W.stormCol || W.dustCol)) } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false }));
   sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
   const pm = new THREE.PMREMGenerator(renderer); const envScene = new THREE.Scene(); envScene.add(sky.clone()); let envDir = null, envTex = null;
@@ -447,7 +456,14 @@ export function createSurface(renderer, key, opts = {}) {
   const colliders = [], lamps = [];
   // walls (oriented boxes), floors you can stand on, and indoor rooms, registered by the buildings
   const boxes = [], floors = [], zones = [];
-  const pois = features(key, W, scene, colliders, lamps, at, { boxes, floors, zones });
+  // the buildings are put up a piece at a time, between frames, while the lander is still on its way down
+  const pois = [], vehicleSolids = [];
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const built = (async () => {
+    await tick();
+    pois.push(...await features(key, W, scene, colliders, lamps, at, { boxes, floors, zones }, tick));
+    vehicleSolids.push(...colliders.filter((c) => c.top !== undefined));
+  })().catch((e) => console.error('build failed', e && e.stack));
   const windDir = new THREE.Vector2(...W.windDir).normalize();
   const wind = { time: terrain.time, amount: { value: W.wind } };
   const scatter = createScatter(scene, scatterDefs(key, W, wind), pool, q);
@@ -471,7 +487,7 @@ export function createSurface(renderer, key, opts = {}) {
   if (W.wind > 0.05) {
     const n = q.motes, pos = new Float32Array(n * 3); for (let i = 0; i < n; i++) pos.set([(Math.random() - 0.5) * 120, Math.random() * 25, (Math.random() - 0.5) * 120], i * 3);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    motes = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.06, color: key === 'technova' ? 0x9a9690 : 0xf0d8a8, transparent: true, opacity: 0.55, depthWrite: false })); motes.frustumCulled = false; scene.add(motes);
+    motes = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.06, map: softDot(), color: key === 'technova' ? 0x9a9690 : 0xf0d8a8, transparent: true, opacity: 0.55, depthWrite: false })); motes.frustumCulled = false; scene.add(motes);
   }
   // engine dust: thrown out by the exhaust, falling under the world's gravity
   const dustN = 900, dustPos = new Float32Array(dustN * 3).fill(-1e5), dustVel = new Float32Array(dustN * 3);
@@ -515,7 +531,7 @@ export function createSurface(renderer, key, opts = {}) {
   const zoneAt = (x, z, y) => zones.find((q) => inBox(q, x, z) && y < q.ceil && y > q.y0 - 2) || null;
   const windNow = new THREE.Vector3();
   const sim = createLanderSim({
-    g: W.g, drag: W.drag, height: (x, z) => Math.max(groundAt(x, z), waterAt), pad: new THREE.Vector3(0, 0, 0), solids: colliders.filter((c) => c.top !== undefined),
+    g: W.g, drag: W.drag, height: (x, z) => Math.max(groundAt(x, z), waterAt), pad: new THREE.Vector3(0, 0, 0), solids: vehicleSolids,
     wind: () => windNow,
   });
   sim.place(-90, at(-90, 140) + 600, 140, 0.3); sim.s.vel.set(10, -40, -14); sim.s.auto = 'descent'; sim.s.wasContact = false;
@@ -583,6 +599,13 @@ export function createSurface(renderer, key, opts = {}) {
     poi: null, msg: '', done: false, lander: sim.s,
   };
 
+  // ---------- weather ----------
+  const weather = createWeather(key, { force: opts.weather, dawn: sunDir.y > -0.1 && sunDir.y < 0.2 });
+  const wx = weather.v;
+  const rain = canRain(key) ? createRain(Math.round(q.motes * 4)) : null; if (rain) scene.add(rain.mesh);
+  let flash = 0, flashNext = 12, thunder = 0, envW = -1;
+  const dustCol = new THREE.Color(...(W.stormCol || W.dustCol));
+
   // ---------- day and night ----------
   let day = 1, night = 0, indoor = 0; // indoor: 0 outside, 1 inside a room (eased)
   const tmpC = new THREE.Color(), tmpC2 = new THREE.Color();
@@ -591,26 +614,33 @@ export function createSurface(renderer, key, opts = {}) {
     day = ss(-0.08, 0.3, e); night = 1 - ss(-0.2, 0.04, e);
     const setK = ss(-0.2, 0.0, e) * (1 - ss(0.06, 0.42, e));
     skyU.uSun.value.copy(sunDir);
-    sun.intensity = S.sunI * ss(-0.03, 0.12, e);
+    sun.intensity = S.sunI * ss(-0.03, 0.12, e) * (1 - 0.82 * wx.overcast) * (1 - 0.6 * wx.dust); // cloud and dust take the sun away
     sun.color.setRGB(...S.sunCol).lerp(tmpC.setRGB(1.0, 0.55, 0.28), 1 - ss(0.0, 0.3, e));
     hemi.intensity = W.hemi[2] * (0.4 + 0.6 * day);
-    hemi.color.set(W.hemi[0]).lerp(tmpC.setRGB(0.16, 0.19, 0.27), 1 - day);
+    hemi.color.set(W.hemi[0]).lerp(tmpC.setRGB(0.16, 0.19, 0.27), 1 - day).lerp(tmpC.setRGB(0.56, 0.6, 0.66), wx.overcast * 0.85 * day);
+    hemi.intensity *= (1 - 0.3 * wx.overcast) * (1 - 0.2 * wx.rain); hemi.intensity += flash * 3;
     // fog takes the colour of the horizon
-    scene.fog.color.set(S.nightHor).lerp(tmpC.set(S.dayHor), day).lerp(tmpC.set(S.setHor), setK * 0.45);
+    scene.fog.color.set(S.nightHor).lerp(tmpC.set(S.dayHor), day).lerp(tmpC.set(S.setHor), setK * 0.45 * (1 - wx.overcast));
+    { const f = scene.fog.color, l = f.r * 0.3 + f.g * 0.55 + f.b * 0.15; // grey under cloud, pale in mist, brown in dust
+      f.lerp(tmpC.setScalar(l * 0.85), wx.overcast * 0.65).lerp(tmpC.setRGB(0.74, 0.74, 0.72).multiplyScalar(0.12 + 0.88 * day), wx.mist * 0.55).lerp(tmpC.copy(dustCol).multiplyScalar(0.08 + 0.92 * day), wx.dust * 0.85); }
+    scene.fog.density = W.fog * wx.fog;
     // the air: sun glow in the haze, and how fast it thins with height
     ATMO.sun.x = sunDir.x; ATMO.sun.y = sunDir.y; ATMO.sun.z = sunDir.z;
-    const glow = (S.haze ?? 1) * ss(-0.1, 0.05, e) * (0.35 + 0.65 * day + setK);
+    const glow = (S.haze ?? 1) * ss(-0.1, 0.05, e) * (0.35 + 0.65 * day + setK) * (1 - 0.85 * wx.overcast);
     ATMO.sunCol.x = sun.color.r * glow * 0.55; ATMO.sunCol.y = sun.color.g * glow * 0.55; ATMO.sunCol.z = sun.color.b * glow * 0.55;
-    ATMO.p.x = 1 / (W.airH || 450); ATMO.p.y = W.airY ?? 0; ATMO.p.z = 6;
-    scene.environmentIntensity = (0.12 + 0.55 * day) * (1 - 0.7 * indoor);
+    ATMO.p.x = 1 / ((W.airH || 450) * wx.low); ATMO.p.y = W.airY ?? 0; ATMO.p.z = 6;
+    scene.environmentIntensity = (0.12 + 0.55 * day) * (1 - 0.7 * indoor) * (1 - 0.45 * wx.overcast) * (1 - 0.25 * wx.rain);
     hemi.intensity *= 1 - 0.6 * indoor;
-    renderer.toneMappingExposure = W.expo * (1 + 0.55 * night);
+    renderer.toneMappingExposure = W.expo * (1 + 0.55 * night) * (1 - 0.3 * wx.overcast); // a grey day is a dim one
     for (const l of lamps) { if (l.light) l.light.intensity = l.night !== undefined ? (l.day ?? 0) + ((l.night) - (l.day ?? 0)) * night : l.light.intensity; else if (l.mat) l.mat.emissiveIntensity = l.day + (l.night - l.day) * night; }
     for (const sp of lights) sp.intensity = night * 2600;
     astro.spot.intensity = night * 60; astro.lampM.color.setScalar(0.3 + night * 5);
     for (const lm of lander.userData.lamps) lm.material.color.setScalar(0.3 + night * 6);
-    if (!envDir || envDir.angleTo(sunDir) > 0.06) {
-      envDir = sunDir.clone(); const old = envTex; envTex = pm.fromScene(envScene, 0.04).texture; scene.environment = envTex; if (old) old.dispose();
+    skyU.uCover.value = wx.cover; skyU.uOvercast.value = wx.overcast; skyU.uDust.value = wx.dust; skyU.uFlash.value = flash;
+    skyU.uClouds.value = S.clouds > 0 ? S.clouds + (1 - S.clouds) * wx.overcast : 0;
+    // the light reflected in things follows the sky: redrawn as the sun moves or the weather changes
+    if (!envDir || envDir.angleTo(sunDir) > 0.06 || Math.abs(wx.overcast + wx.dust - envW) > 0.08) {
+      envDir = sunDir.clone(); envW = wx.overcast + wx.dust; const fl = skyU.uFlash.value; skyU.uFlash.value = 0; const old = envTex; envTex = pm.fromScene(envScene, 0.04).texture; scene.environment = envTex; if (old) old.dispose(); skyU.uFlash.value = fl;
     }
   }
   applySun();
@@ -627,7 +657,7 @@ export function createSurface(renderer, key, opts = {}) {
     const f = new THREE.Vector3(sim.s.pos.x, 0, sim.s.pos.z), t0 = performance.now();
     const tr = terrain.ready(f, 1);
     while (performance.now() - t0 < 6000) { terrain.update(f); scatter.update(f); if (!terrain.busy && !scatter.busy) break; await new Promise((r) => setTimeout(r, 30)); }
-    await tr;
+    await tr; await built;
     camera.position.set(f.x, at(f.x, f.z) + 40, f.z + 30); camera.lookAt(f.x, at(f.x, f.z), f.z);
     try { await renderer.compileAsync(scene, camera); } catch (e) { /* older browsers compile on first draw */ }
     isReady = true;
@@ -647,6 +677,10 @@ export function createSurface(renderer, key, opts = {}) {
     get gravity() { return W.g; },
     get sunElev() { return Math.asin(THREE.MathUtils.clamp(sunDir.y, -1, 1)); },
     get night() { return night; },
+    // the weather now, and a nudge on to the next kind
+    get weather() { return weather.name; },
+    nextWeather() { return weather.next(); },
+    setWeather(k, secs) { weather.set(k, secs); },
     landerPos: () => sim.s.pos,
     thrust: () => sim.s.thrust,
     setSun(v) { sunDir.copy(v).normalize(); },
@@ -671,8 +705,8 @@ export function createSurface(renderer, key, opts = {}) {
     listen() {
       const p = st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : sim.s.pos;
       const near = {}; for (const o of pois) near[o.name] = Math.max(0, Math.hypot(p.x - o.x, p.z - o.z) - o.r);
-      return { key, phase: st.phase, day, night, wind: windNow.length(), near,
-        river: key === 'ekatva' ? Math.abs(p.x - RIVER(p.z)) : Infinity, riverX: key === 'ekatva' ? RIVER(p.z) : 0, windK: W.wind, wet: Math.max(0, waterAt - groundAt(p.x, p.z)),
+      return { key, phase: st.phase, day, night, wind: windNow.length(), near, rain: wx.rain, dust: wx.dust, thunder, indoor,
+        river: key === 'ekatva' ? Math.abs(p.x - RIVER(p.z)) : Infinity, riverX: key === 'ekatva' ? RIVER(p.z) : 0, windK: W.wind * wx.wind, wet: Math.max(0, waterAt - groundAt(p.x, p.z)),
         speed: st.phase === 'drive' ? Math.abs(rv.s.speed) : 0, splash: st.phase === 'drive' ? rv.s.splash : 0, float: st.phase === 'drive' && rv.s.float,
         walking: st.phase === 'walk' && Math.hypot(st.vel.x, st.vel.z) > 0.5, camYaw: st.camYaw, x: p.x, z: p.z, pois };
     },
@@ -722,9 +756,14 @@ export function createSurface(renderer, key, opts = {}) {
       if (!isReady) return;
       terrain.time.value += dt; skyU.uTime.value = terrain.time.value;
       const t = terrain.time.value;
+      weather.update(dt);
+      // lightning in heavy rain: a flash (sometimes a double one) every half minute or so, thunder after it
+      if (wx.rain > 0.7) { flashNext -= dt; if (flashNext <= 0) { flash = 1; thunder++; flashNext = Math.random() < 0.3 ? 0.25 : 15 + Math.random() * 35; } }
+      flash = Math.max(0, flash - dt * 7);
       applySun();
       const gust = 0.6 + 0.4 * Math.sin(t * 0.37) * Math.sin(t * 0.13 + 1);
-      windNow.set(windDir.x, 0, windDir.y).multiplyScalar(W.wind * 14 * gust);
+      windNow.set(windDir.x, 0, windDir.y).multiplyScalar(W.wind * wx.wind * 14 * gust * (1 + 0.3 * wx.dust * Math.sin(t * 1.3)));
+      wind.amount.value = W.wind * (0.6 + 0.4 * wx.wind);
       // ---- the lander ----
       const L = sim.s;
       if (st.phase === 'descent') {
@@ -844,7 +883,7 @@ export function createSurface(renderer, key, opts = {}) {
           _look.set(-Math.sin(ly) * Math.cos(lpp), -Math.sin(lpp), -Math.cos(ly) * Math.cos(lpp)).applyQuaternion(_q).add(camera.position);
           camera.up.set(0, 1, 0).applyQuaternion(_q); camera.lookAt(_look);
         }
-        const minY = groundAt(camera.position.x, camera.position.z) + 0.3; if (camera.position.y < minY) camera.position.y = minY;
+        const minY = groundAt(camera.position.x, camera.position.z, focus.y - 1) + 0.3; if (camera.position.y < minY) camera.position.y = minY; // the floor you are on, not one above you
       } else {
         const room = st.phase === 'walk' ? zoneAt(st.pos.x, st.pos.z, st.pos.y) : null;
         if (room) dist = Math.min(dist, room.cam || 3.6); // indoors the camera comes in close
@@ -856,7 +895,7 @@ export function createSurface(renderer, key, opts = {}) {
           camera.position.x = room.x + lx * c + lz * s; camera.position.z = room.z - lx * s + lz * c;
           camera.position.y = Math.min(camera.position.y, room.ceil - 0.35);
         }
-        const minY = groundAt(camera.position.x, camera.position.z) + 0.8; if (camera.position.y < minY) camera.position.y = minY;
+        const minY = groundAt(camera.position.x, camera.position.z, focus.y - 1) + 0.8; if (camera.position.y < minY) camera.position.y = minY;
         camera.up.set(0, 1, 0); camera.lookAt(focus);
       }
       { const inside = st.phase === 'walk' && zoneAt(st.pos.x, st.pos.z, st.pos.y) ? 1 : 0; indoor += (inside - indoor) * (1 - Math.exp(-dt * 2.5)); }
@@ -864,7 +903,11 @@ export function createSurface(renderer, key, opts = {}) {
       sun.position.copy(focus).addScaledVector(sunDir.y > 0 ? sunDir : new THREE.Vector3(sunDir.x, 0.05, sunDir.z).normalize(), 400); sun.target.position.copy(focus);
       // stream the land, the plants and the rocks around you
       terrain.update(focus); scatter.update(focus); for (const c of covers) c.update(camera.position);
-      if (motes) { motes.position.set(focus.x, focus.y - 8, focus.z); const a = motes.geometry.attributes.position; for (let i = 0; i < a.count; i++) { let x = a.getX(i) + windNow.x * dt * 0.4, z = a.getZ(i) + windNow.z * dt * 0.4; if (x > 60) x -= 120; if (x < -60) x += 120; if (z > 60) z -= 120; if (z < -60) z += 120; a.setX(i, x); a.setZ(i, z); a.setY(i, a.getY(i) + Math.sin(t + i) * dt * 0.2); } a.needsUpdate = true; }
+      if (rain) { // the rain falls round the eye, and not indoors
+        rain.u.uTime.value = t; rain.u.uCam.value.copy(camera.position); rain.u.uWind.value.set(windNow.x, windNow.z);
+        rain.u.uAmt.value = wx.rain * (1 - indoor); rain.u.uCol.value.setScalar(0.18 + 0.6 * day + flash);
+      }
+      if (motes) { motes.material.opacity = (0.55 + 0.4 * wx.dust) * (1 - wx.rain); motes.material.size = 0.06 + 0.22 * wx.dust; motes.position.set(focus.x, focus.y - 8, focus.z); const a = motes.geometry.attributes.position; for (let i = 0; i < a.count; i++) { let x = a.getX(i) + windNow.x * dt * 0.4, z = a.getZ(i) + windNow.z * dt * 0.4; if (x > 60) x -= 120; if (x < -60) x += 120; if (z > 60) z -= 120; if (z < -60) z += 120; a.setX(i, x); a.setZ(i, z); a.setY(i, a.getY(i) + Math.sin(t + i) * dt * 0.2); } a.needsUpdate = true; }
       const here = st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : L.pos;
       st.poi = pois.find((q) => Math.hypot(here.x - q.x, here.z - q.z) < q.r) || null;
       st.nearLander = st.phase === 'walk' && st.pos.distanceTo(L.pos) < 7;
@@ -872,7 +915,7 @@ export function createSurface(renderer, key, opts = {}) {
       st.roverFar = st.phase === 'walk' && (!roverOut || st.pos.distanceTo(rv.s.pos) > 30);
     },
     dispose() {
-      terrain.dispose(); scatter.dispose(); covers.forEach((c) => c.dispose()); pool.dispose(); if (water) water.dispose();
+      terrain.dispose(); scatter.dispose(); if (rain) rain.dispose(); covers.forEach((c) => c.dispose()); pool.dispose(); if (water) water.dispose();
       scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
       if (envTex) envTex.dispose(); pm.dispose(); renderer.toneMappingExposure = 1.0;
     },

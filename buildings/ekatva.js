@@ -129,25 +129,58 @@ function spandrel(B, w, h, pier, d, mat, px, y0, pz, ry = 0, type = 'cusped') {
 
 const MERLON = merlonGeo(1.6, 1.4, 0.7), MERLON_S = merlonGeo(1.0, 0.8, 0.4);
 
-// a ring of merlons round (x, z) at radius r
-function ringMerlons(B, x, y0, z, r, every, geo, mat) {
-  const n = Math.max(6, Math.round(2 * PI * r / every));
-  for (let k = 0; k < n; k++) { const p = k / n * 2 * PI; B.add(geo, mat, x + r * Math.sin(p), y0, z + r * Math.cos(p), p); }
+// a ring of merlons round (x, z) at radius r; skip(x, z) leaves a gap (where a wall walk runs in). Returns the
+// merlons placed ([x, z, angle]) and their spacing
+function ringMerlons(B, x, y0, z, r, every, geo, mat, skip) {
+  const n = Math.max(6, Math.round(2 * PI * r / every)), kept = [];
+  for (let k = 0; k < n; k++) { const p = k / n * 2 * PI, px = x + r * Math.sin(p), pz = z + r * Math.cos(p);
+    if (skip && skip(px, pz)) continue; B.add(geo, mat, px, y0, pz, p); kept.push([px, pz, p]); }
+  return { kept, w: 2 * PI * r / n };
 }
 
-// a round bastion (burj): a battered drum from yb to yt, moulded bands, a corbelled gallery, merlons; a chhatri on top
-function burj(B, M, x, z, r, yt, { yb = -10, chhatri = 0 } = {}) {
+// [0, len] less the holes [a, b], as a list of spans
+function cutSpans(len, holes) {
+  const hs = holes.map(([a, b]) => [Math.max(0, a), Math.min(len, b)]).filter(([a, b]) => b > a).sort((p, q) => p[0] - q[0]);
+  const out = []; let s0 = 0; for (const [a, b] of hs) { if (a > s0 + 0.05) out.push([s0, a]); s0 = Math.max(s0, b); } if (len > s0 + 0.05) out.push([s0, len]); return out;
+}
+// the stretch [t0, t1] of the line p + u t that lies within R of c (or null)
+function within(p, u, c, R) { const rx = c[0] - p[0], rz = c[1] - p[1], tc = rx * u[0] + rz * u[1], d2 = rx * rx + rz * rz - tc * tc; if (d2 >= R * R) return null; const s = Math.sqrt(R * R - d2); return [tc - s, tc + s]; }
+// a disc you can stand on, as overlapping rectangles inscribed in it (top yTop, solid t below)
+function discFloor(B, x, z, R, yTop, t = 1e4) { for (let k = 1; k < 8; k++) { const a = k / 16 * PI; B.floor(x, z, 2 * R * Math.cos(a), 2 * R * Math.sin(a), 0, yTop, t); } }
+// a flight of steps like the kit's stairs, but each step solid only 'below' metres under its tread (stairs on an upper
+// floor, so people can walk in the room underneath); rail: -1 / 1 puts a stepped low wall on its left / right side
+function flight(B, mat, w, run, rise, n, px, y0, pz, ry2, { below = rise + 0.3, rail = 0, railMat = mat } = {}) {
+  const c = Math.cos(ry2), s = Math.sin(ry2);
+  for (let i = 0; i < n; i++) { const lz = (i + 0.5) * run, hx = px + lz * s, hz = pz + lz * c, top = y0 + (i + 1) * rise;
+    B.box(w, top - y0, run, mat, hx, y0, hz, ry2); B.floor(hx, hz, w, run, ry2, top, Math.min(below + i * rise, 1e4));
+    if (rail) { const rx = hx + rail * (w / 2 - 0.1) * c, rz = hz - rail * (w / 2 - 0.1) * s;
+      B.box(0.2, 0.9, run + 0.02, railMat, rx, top, rz, ry2); B.solid(rx, rz, 0.25, run, ry2, top + 1.0, top - 0.2); } }
+}
+// a low wall (0.9 m) from (x0, z0) to (x1, z1) on a floor at y, that stops you falling (people below walk on)
+function rail(B, mat, x0, z0, x1, z1, y, t = 0.3) {
+  const len = Math.hypot(x1 - x0, z1 - z0), ang = Math.atan2(-(z1 - z0), x1 - x0), mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+  B.box(len, 0.9, t, mat, mx, y, mz, ang); B.box(len + 0.1, 0.1, t + 0.1, mat, mx, y + 0.9, mz, ang); B.solid(mx, mz, len, t + 0.05, ang, y + 1.05, y - 0.2);
+}
+
+// a round bastion (burj): a battered drum from yb to yt, moulded bands, a corbelled gallery, merlons; a chhatri on top.
+// Its top is a floor you can walk on (from the wall walks: onWalk(x, z) leaves gaps in the merlon ring where they run in)
+function burj(B, M, x, z, r, yt, { yb = -10, chhatri = 0, onWalk } = {}) {
   B.cyl(r * 1.15, r, yt - yb, M.sand, x, yb, z, 36);
   B.cyl(r + 0.08, r + 0.08, 0.5, M.sandFine, x, yt - 4.2, z, 36);
   B.cyl(r, r + 0.55, 0.9, M.sandFine, x, yt - 1.2, z, 36); // corbelled ring under the gallery
   B.cyl(r + 0.55, r + 0.55, 0.35, M.sandFine, x, yt - 0.3, z, 36);
-  ringMerlons(B, x, yt, z, r + 0.25, 1.6, MERLON, M.sand);
-  if (chhatri) { B.cyl(chhatri * 1.25, chhatri * 1.25, 0.6, M.sandFine, x, yt, z, 16); B.chhatri(chhatri, chhatri * 1.35, M.sandFine, x, yt + 0.6, z, { cols: 8 }); }
-  const s = r * 2 * 1.1 * 0.83; B.solid(x, z, s, s, 0, yt + 2); B.solid(x, z, s, s, PI / 4, yt + 2); // an octagon of two boxes
+  const ring = ringMerlons(B, x, yt, z, r + 0.25, 1.6, MERLON, M.sand, onWalk);
+  for (const [px, pz, p] of ring.kept) B.solid(px, pz, ring.w + 0.05, 0.75, p, yt + 1.5, yt - 0.2);
+  discFloor(B, x, z, r + 0.3, yt); // the top, and the drum below it
+  if (chhatri) { const pr = chhatri * 1.25; B.cyl(pr, pr, 0.45, M.sandFine, x, yt, z, 16); discFloor(B, x, z, pr, yt + 0.45, 1); // a plinth you step up onto
+    B.chhatri(chhatri, chhatri * 1.35, M.sandFine, x, yt + 0.45, z, { cols: 8 }); }
 }
 
-// a battered curtain wall along the inner-face line p0 -> p1, its outer face sloping out toward the foot
-function curtain(B, M, p0, p1, { yb = -10, yt = 14, tTop = 3, tBot = 6, windows = 0 } = {}) {
+// a battered curtain wall along the inner-face line p0 -> p1, its outer face sloping out toward the foot. Its top is a
+// wall walk between the merlons (outside) and a low parapet (on the courtyard side); where it runs into a bastion
+// (burjs: [x, z, r, top]) steps climb to the bastion's top. gaps: [x, z, half-length] openings in the inner parapet
+// (where stairs come up from the courtyard, or a roof joins)
+function curtain(B, M, p0, p1, { yb = -10, yt = 14, tTop = 3, tBot = 6, windows = 0, burjs = [], gaps = [] } = {}) {
   const dx = p1[0] - p0[0], dz = p1[1] - p0[1], len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len;
   let nx = uz, nz = -ux; const mx = (p0[0] + p1[0]) / 2, mz = (p0[1] + p1[1]) / 2; if (nx * mx + nz * mz < 0) { nx = -nx; nz = -nz; } // outward
   const at = (p, off, y) => [p[0] + nx * off, y, p[1] + nz * off];
@@ -159,15 +192,37 @@ function curtain(B, M, p0, p1, { yb = -10, yt = 14, tTop = 3, tBot = 6, windows 
   B.add(S.geo(), M.sand);
   const ang = Math.atan2(-dz, dx), off = (y) => tTop + (tBot - tTop) * (yt - y) / (yt - yb);
   for (const [y, h] of [[yt - 3.2, 0.4], [yt - 0.6, 0.6]]) { const o = off(y) + 0.12; B.box(len, h, 0.4, M.sandFine, mx + nx * o, y, mz + nz * o, ang); } // string course, coping
-  B.parapet(p0[0] + nx * (tTop - 0.4), p0[1] + nz * (tTop - 0.4), p1[0] + nx * (tTop - 0.4), p1[1] + nz * (tTop - 0.4), yt, 0.7, M.sand, { h: 1.4, every: 1.6 });
-  B.box(len, 0.9, 0.4, M.sand, mx + nx * 0.2, yt, mz + nz * 0.2, ang); // low inner parapet on the wall walk
-  const d = off(0) + 0.3; B.solid(mx + nx * d / 2, mz + nz * d / 2, len, d, ang, yt + 1);
+  // a point at distance t along the wall, o out from its inner face
+  const P = (t, o) => [p0[0] + ux * t + nx * o, p0[1] + uz * t + nz * o];
+  const L = (o) => P(0, o), u = [ux, uz];
+  const holes = (o, grow) => burjs.map(([bx, bz, r]) => within(L(o), u, [bx, bz], r + grow)).filter(Boolean);
+  const gapT = gaps.map(([gx, gz, h]) => { const rx = gx - p0[0], rz = gz - p0[1], t = rx * ux + rz * uz, o = rx * nx + rz * nz; return o > -4 && o < 5 ? [t - h, t + h] : null; }).filter(Boolean);
+  // the merlons outside, and the low parapet inside: not across the bastions' tops
+  for (const [a, b] of cutSpans(len, holes(tTop - 0.4, 0.4))) { const [x0, z0] = P(a, tTop - 0.4), [x1, z1] = P(b, tTop - 0.4), [cx, cz] = P((a + b) / 2, 2.72);
+    B.parapet(x0, z0, x1, z1, yt, 0.7, M.sand, { h: 1.4, every: 1.6 }); B.solid(cx, cz, b - a, 0.95, ang, yt + 1.6, yt - 0.2); }
+  for (const [a, b] of cutSpans(len, [...holes(0.2, 0.3), ...gapT])) { const [cx, cz] = P((a + b) / 2, 0.2);
+    B.box(b - a, 0.9, 0.4, M.sand, cx, yt, cz, ang); B.solid(cx, cz, b - a, 0.5, ang, yt + 1.0, yt - 0.2); }
+  // the wall itself, its top the walk
+  const d = off(0) + 0.3, [fx, fz] = P(len / 2, d / 2); B.floor(fx, fz, len, d, ang, yt);
+  // steps up onto each bastion's top where the walk runs into it
+  const WC = 1.33, WW = 1.85;
+  for (const [bx, bz, r, byt] of burjs) {
+    const H = byt - yt, iv = within(L(WC), u, [bx, bz], r + 0.35); if (!iv || H < 0.05) continue;
+    const n = Math.ceil(H / 0.42), rise = H / n, run = 0.5;
+    for (const [t0, dir] of [[iv[0], -1], [iv[1], 1]]) { if (t0 < 0 || t0 > len) continue;
+      const [lx, lz] = P(t0 - dir * 0.6, WC); B.box(1.2, H, WW, M.sand, lx, yt, lz, ang); B.floor(lx, lz, 1.2, WW, ang, byt);
+      for (let i = 1; i < n; i++) { const top = byt - i * rise, tm = t0 + dir * (i - 0.5) * run, [sx, sz] = P(tm, WC);
+        B.box(run, top - yt, WW, M.sandFine, sx, yt, sz, ang); B.floor(sx, sz, run, WW, ang, top);
+        for (const o of [0.2, 2.72]) { const [rx, rz] = P(tm, o); B.solid(rx, rz, run, 0.5, ang, top + 1.0, top - 0.2); if (top > yt + 0.85 && o < 1) B.box(run, 0.9, 0.4, M.sand, rx, top, rz, ang); } }
+    }
+  }
   for (let i = 0; i < windows; i++) { const u = (i + 1) / (windows + 1), o = off(9.5);
     jharokha(frame(B, p0[0] + dx * u + nx * o, 0, p0[1] + dz * u + nz * o, Math.atan2(nx, nz)), M, 0, 8.6, 2.0, 1.0, { roof: 'dome' }); }
 }
 
 // a projecting balcony (jharokha) on a wall face: F is a frame whose +z points out of the wall, its origin on the face
-function jharokha(F, M, x, y, w, d = 1.3, { roof = 'bangla', mat = M.sandFine } = {}) {
+// open: you step out into it from a room behind (no lit backdrop across its opening)
+function jharokha(F, M, x, y, w, d = 1.3, { roof = 'bangla', mat = M.sandFine, open = false } = {}) {
   for (let k = 0; k < 4; k++) F.box(w * (0.45 + 0.15 * k), 0.3, d * (0.35 + 0.2 * k), mat, x, y - 1.2 + k * 0.3, d * (0.35 + 0.2 * k) / 2); // corbelled base
   F.lathe([[0.001, 0], [0.12, 0.15], [0.2, 0.5], [0.25, 0.6]], mat, x, y - 1.8, d * 0.25, 8); // pendant
   F.box(w + 0.2, 0.22, d + 0.1, mat, x, y, (d + 0.1) / 2);
@@ -177,7 +232,7 @@ function jharokha(F, M, x, y, w, d = 1.3, { roof = 'bangla', mat = M.sandFine } 
   for (let i = 0; i <= n; i++) F.column(0.075, ch, mat, x - (w - 0.2) / 2 + i * bay, y + 0.22, d - 0.1, { seg: 8 });
   for (let i = 0; i < n; i++) F.arch(bay - 0.16, ch - 0.1, 0.08, 0.1, mat, x - (w - 0.2) / 2 + (i + 0.5) * bay, y + 0.22, d - 0.1);
   for (const s of [-1, 1]) F.arch(d - 0.3, ch - 0.1, 0.08, 0.1, mat, x + s * (w / 2 - 0.1), y + 0.22, d / 2, PI / 2);
-  F.box(w - 0.4, ch, 0.06, M.warm, x, y + 0.22, 0.04); // a lit room behind
+  if (!open) F.box(w - 0.4, ch, 0.06, M.warm, x, y + 0.22, 0.04); // a lit room behind
   const top = y + 0.22 + ch + 0.08;
   F.add(new THREE.BoxGeometry(w + 0.9, 0.1, d + 0.7), mat, x, top + 0.12, (d + 0.7) / 2 - 0.15, 0, 0.22); // chhajja
   if (roof === 'bangla') { F.add(banglaGeo(w + 0.5, d + 0.4, 0.9), mat, x, top + 0.2, d / 2); F.lathe([[0.1, 0], [0.16, 0.12], [0.06, 0.26], [0.1, 0.36], [0.001, 0.55]], M.brass, x, top + 1.05, d / 2, 8); }
@@ -206,16 +261,17 @@ function buildFort(kit, lightsLeft) {
   // ----- curtain walls and bastions -----
   // the inner faces: front (gate) at z = 36, sides at x = +-38, chamfered to the back at z = -38
   const outline = [[34, 36], [38, 32], [38, -20], [22, -38], [-22, -38], [-38, -20], [-38, 32], [-34, 36]];
-  curtain(B, M, [-34, 36], [-9, 36], { windows: 1 }); curtain(B, M, [9, 36], [34, 36], { windows: 1 });
-  for (let i = 0; i + 1 < outline.length; i++) curtain(B, M, outline[i], outline[i + 1], { windows: [0, 2, 1, 0, 1, 2, 0][i] });
-  for (const s of [-1, 1]) {
-    burj(B, M, s * 38.6, 36.6, 8, WT + 2, { chhatri: 2.4 }); // front corners
-    burj(B, M, s * 41, 6, 6, WT + 1); // mid sides
-    burj(B, M, s * 41.2, -21.6, 7, WT + 1.5, { chhatri: 2 }); // rear corners
-    burj(B, M, s * 23.4, -41.2, 7, WT + 1.5);
-    burj(B, M, s * 13.8, 41.5, 5.8, WT + 3, { chhatri: 2.0 }); // the gate's bastions
-  }
-  burj(B, M, 0, -41.5, 5.5, WT + 1);
+  const BURJ = []; // [x, z, r, top, chhatri]
+  for (const s of [-1, 1]) BURJ.push([s * 38.6, 36.6, 8, WT + 2, 2.4], [s * 41, 6, 6, WT + 1, 0], [s * 41.2, -21.6, 7, WT + 1.5, 2], [s * 23.4, -41.2, 7, WT + 1.5, 0], [s * 13.8, 41.5, 5.8, WT + 3, 2.0]); // front corners, mid sides, rear corners, rear, the gate's
+  BURJ.push([0, -41.5, 5.5, WT + 1, 0]);
+  // the wall walks: up from the courtyard by stairs over the side arcades' roofs (at z ~ 18.5), and joined to the palace
+  // wings' roofs where the rear chamfers pass behind them
+  const gaps = []; for (const s of [-1, 1]) gaps.push([s * 38, 18.5, 1.1], [s * 29.86, -29.16, 3.5]);
+  const walls = [[[-34, 36], [-9, 36], 1], [[9, 36], [34, 36], 1]]; for (let i = 0; i + 1 < outline.length; i++) walls.push([outline[i], outline[i + 1], [0, 2, 1, 0, 1, 2, 0][i]]);
+  for (const [p0, p1, windows] of walls) curtain(B, M, p0, p1, { windows, burjs: BURJ, gaps });
+  const onWalk = (x, z) => walls.some(([p0, p1]) => { const dx = p1[0] - p0[0], dz = p1[1] - p0[1], len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len; let nx = uz, nz = -ux; if (nx * (p0[0] + p1[0]) + nz * (p0[1] + p1[1]) < 0) { nx = -nx; nz = -nz; }
+    const t = (x - p0[0]) * ux + (z - p0[1]) * uz, o = (x - p0[0]) * nx + (z - p0[1]) * nz; return t > 0 && t < len && o > -0.3 && o < 3.3; });
+  for (const [x, z, r, yt, chhatri] of BURJ) burj(B, M, x, z, r, yt, { chhatri, onWalk });
 
   // ----- the gate (pol) -----
   const GZ0 = 34.5, GZ1 = 46, GW = 9, GH = 23, GM = (GZ0 + GZ1) / 2, PW = 3.25, AH = 11.5; // PW: half the passage's width
@@ -274,8 +330,21 @@ function buildFort(kit, lightsLeft) {
     for (let i = 0; i < n; i++) B.arch(bay - 1.0, 4.6, 0.5, 0.8, M.sandFine, X, YC, Z0 + (i + 0.5) * bay, PI / 2);
     for (let i = 0; i <= n; i++) { B.solid(X, Z0 + i * bay, 0.8, 1.0, 0, YC + 5.1); B.box(1.3, 0.5, 1.3, M.sandFine, X, YC, Z0 + i * bay); }
     B.box(0.8, 0.5, Z1 - Z0 + 1, M.sandFine, X, YC + 5.1, (Z0 + Z1) / 2); B.box(5.6, 0.35, Z1 - Z0 + 1, M.sand, X + s * 2.7, YC + 5.6, (Z0 + Z1) / 2);
-    B.add(new THREE.BoxGeometry(1.3, 0.1, Z1 - Z0 + 1.4), M.sandFine, X - s * 0.6, YC + 5.45, (Z0 + Z1) / 2, 0, 0, s * 0.25);
-    B.parapet(X - s * 0.2, Z0 - 0.5, X - s * 0.2, Z1 + 0.5, YC + 5.95, 0.3, M.sandFine, { h: 0.7, every: 0.9 });
+    for (const [a, b] of [[Z0 - 0.7, 12.3], [22.8, Z1 + 0.7]]) B.add(new THREE.BoxGeometry(1.3, 0.1, b - a), M.sandFine, X - s * 0.6, YC + 5.45, (a + b) / 2, 0, 0, s * 0.25); // the eave, cut where the stairs climb past
+    // the arcade's roof is a terrace: a stair up to it from the courtyard, and a second stair on it, against the curtain
+    // wall, up to the wall walk
+    const YR = YC + 5.95, XR = X + s * 2.5; // roof top, its middle (it runs from the arcade's front to the wall at 38)
+    B.floor(X + s * 2.3, (Z0 + Z1) / 2, 5.4, Z1 - Z0 + 1, 0, YR, 0.85);
+    for (const [a, b] of [[Z0 - 0.5, 20.1], [22.3, Z1 + 0.5]]) { B.parapet(X - s * 0.2, a, X - s * 0.2, b, YR, 0.3, M.sandFine, { h: 0.7, every: 0.9 }); B.solid(X - s * 0.2, (a + b) / 2, 0.4, b - a, 0, YR + 1.0, YR - 0.2); }
+    for (const z of [Z0 - 0.35, Z1 + 0.35]) rail(B, M.sandFine, X - s * 0.4, z, s * 38, z, YR);
+    const n1 = 15, r1 = (YR - YC) / n1; B.stairs(1.6, 0.5, r1, n1, M.sandFine, s * 31.7, YC, 12.8, 0); // up from the courtyard, beside the arcade
+    for (let i = 0; i < n1; i++) for (const x of [31.0, 32.4]) { const top = YC + (i + 1) * r1, z = 12.8 + (i + 0.5) * 0.5; B.box(0.2, 0.9, 0.52, M.sandFine, s * x, top, z); B.solid(s * x, z, 0.25, 0.5, 0, top + 1.0, top - 0.2); }
+    B.box(2.7, YR - YC, 2.2, M.sandFine, s * 32.25, YC, 21.2); B.floor(s * 32.25, 21.2, 2.7, 2.2, 0, YR); // its landing, onto the roof
+    rail(B, M.sandFine, s * 31.0, 20.1, s * 31.0, 22.3, YR, 0.2); rail(B, M.sandFine, s * 30.9, 22.2, s * 32.7, 22.2, YR, 0.2);
+    const n2 = 17, r2 = (WT - YR) / n2; // on the roof, rising toward the back (-z) to the wall walk
+    flight(B, M.sandFine, 2.0, 0.45, r2, n2, s * 36.95, YR, 27.0, PI, { rail: s, below: r2 + 0.2 });
+    B.box(2.45, WT - YR, 2.2, M.sandFine, s * 37.175, YR, 18.5); B.floor(s * 37.175, 18.5, 2.45, 2.2, 0, WT, WT - YR + 0.1);
+    rail(B, M.sand, s * 36.05, 17.5, s * 36.05, 19.6, WT, 0.25); rail(B, M.sand, s * 35.95, 17.5, s * 38, 17.5, WT, 0.25);
     B.box(0.2, 4, Z1 - Z0, M.dark, s * 37.8, YC, (Z0 + Z1) / 2); // shade on the back wall
     for (let i = 0; i < n; i++) B.box(0.3, 2.4, 1.4, M.warm, s * 37.75, YC + 1.2, Z0 + (i + 0.5) * bay); // doorways lit within
   }
@@ -343,7 +412,7 @@ function buildFort(kit, lightsLeft) {
   if (lightsLeft.n-- > 0) B.light(ECX, YE - 2.4, -22, 0xffb878, 30, 12, 18, 0);
   B.zone(ECX, (EZ0 + EZ1) / 2, EX1 - EX0 - 0.5, EZ0 - EZ1 - 0.9, YE - 0.4, 0, 'The east chamber');
   // the west wing: the same front, closed behind
-  B.box(EX1 - EX0 + 1, YE - YP, EZ0 - EZ1, M.plaster, -ECX, YP, (EZ0 + EZ1) / 2); B.solid(-ECX, (EZ0 + EZ1) / 2, EX1 - EX0 + 1, EZ0 - EZ1, 0, YE + 6);
+  B.box(EX1 - EX0 + 1, YE - YP, EZ0 - EZ1, M.plaster, -ECX, YP, (EZ0 + EZ1) / 2); 
   for (const x of [-2.5, 2.5]) { B.box(1.5, 2.5, 0.02, M.warm, -ECX + x, YP + 1.2, EZ0 + 0.03); B.box(1.6, 2.6, 0.04, M.jali, -ECX + x, YP + 1.2, EZ0 + 0.08); B.arch(1.6, 2.6, 0.22, 0.2, M.sandFine, -ECX + x, YP + 1.2, EZ0 + 0.1); B.box(2.4, 0.15, 0.7, M.sandFine, -ECX + x, YP + 1.05, EZ0 + 0.35); }
   // the wings' upper storey: a jharokha each, flat roofs with a parapet and a chhatri
   for (const s of [-1, 1]) {
@@ -353,27 +422,71 @@ function buildFort(kit, lightsLeft) {
     for (const x of [-4, 4]) { WF.box(1.1, 2.1, 0.05, M.warm, x, YE + 1.4, -0.17); WF.arch(1.2, 2.2, 0.2, 0.2, M.sandFine, x, YE + 1.4, -0.1); }
     B.box(w + 0.6, 0.35, d + 0.6, M.sandFine, cx, YE + 5.1, zc);
     const yp = YE + 5.45, x0 = cx - w / 2, x1 = cx + w / 2;
-    B.parapet(x0, EZ0 + 0.1, x1, EZ0 + 0.1, yp, 0.35, M.sandFine, { h: 0.8, every: 1.0 }); B.parapet(cx + s * w / 2, EZ0, cx + s * w / 2, EZ1, yp, 0.35, M.sandFine, { h: 0.8, every: 1.0 });
+    B.parapet(x0, EZ0 + 0.1, x1, EZ0 + 0.1, yp, 0.35, M.sandFine, { h: 0.8, every: 1.0 }); B.parapet(cx + s * w / 2, EZ0, cx + s * w / 2, -25, yp, 0.35, M.sandFine, { h: 0.8, every: 1.0 });
     B.chhatri(2.0, 2.6, M.sandFine, cx + s * 2.5, yp, -24, { cols: 6 });
+    // the roof is walkable: it meets the wall walk where the rear chamfer passes behind it (no parapet there), and
+    // leads to the palace's upper gallery and terrace. Under it: the east chamber (the west wing is closed)
+    B.floor(cx, zc, w + 0.6, d + 0.6, 0, yp, s > 0 ? yp - YE : 1e4);
+    B.solid((x0 + x1) / 2, EZ0 + 0.1, w + 0.6, 0.45, 0, yp + 1.2, yp - 0.2); B.solid(cx + s * w / 2, (EZ0 - 25) / 2, 0.45, EZ0 + 25 + 0.3, 0, yp + 1.2, yp - 0.2);
+    rail(B, M.sandFine, s * 18.5, EZ0 + 0.3, s * 18.5, HZ0 + 0.4, yp, 0.25); // over the hall's arcade
+    rail(B, M.sandFine, s * 24, EZ1 - 0.15, s * 27.6, EZ1 - 0.15, yp, 0.3); // over the palace's back court
   }
 
   // ----- the palace's upper storeys -----
-  B.box(48, Y2 - YH, 23, M.sand, 0, YH, -26.5); // the mass over the hall
-  B.box(49.6, 0.5, 1.6, M.sandFine, 0, YH, HZ0 - 0.2); // floor band
-  const upOps = [];
-  for (const x of [-18, -6, 6, 18]) upOps.push({ u: 24 + x, w: 1.7, h: 2.9, y0: 1.1, type: 'cusped' });
-  for (const x of [-12, 0, 12]) upOps.push({ u: 24 + x, w: x ? 2.6 : 3.6, h: 3.0, y0: 0.7, type: 'cusped' });
-  B.wall(-24, HZ0, 24, HZ0, Y2 - YH, 0.8, M.sand, YH, upOps, { solid: false });
-  B.box(47, Y2 - YH - 0.6, 0.06, M.warm, 0, YH + 0.3, HZ0 - 0.95);
-  { const UF = frame(B, 0, 0, HZ0 + 0.4, 0);
-    for (const x of [-18, -6, 6, 18]) { UF.box(1.7, 2.9, 0.05, M.jali, x, YH + 1.1, -0.4); UF.arch(1.7, 2.9, 0.22, 0.2, M.sandFine, x, YH + 1.1, 0.0); UF.box(2.5, 0.16, 0.6, M.sandFine, x, YH + 0.95, 0.2); }
-    jharokha(UF, M, 0, YH + 0.85, 4.4, 1.6); jharokha(UF, M, -12, YH + 0.85, 3.0, 1.3); jharokha(UF, M, 12, YH + 0.85, 3.0, 1.3);
+  // the second storey: a long gallery over the audience hall (x +-18.2, z -14.4 .. -37.2), its floor UY. Its three
+  // jharokhas on the front open from it over the courtyard. It is reached from the wings' roofs (YW), through a short
+  // passage in each of the solid side blocks (x 18.2 .. 24) and down a few steps
+  const UY = YH + 0.7, YW = YE + 5.45, GZC = -25.8, YPT = YW + 2.6; // gallery floor, wing roofs, the gallery's middle, passage top
+  B.box(36.4, UY - YH, 22.8, M.sand, 0, YH, GZC); B.box(36.4, 0.04, 22.8, M.marble, 0, UY - 0.03, GZC);
+  B.floor(0, -25.4, 36.4, 23.6, 0, UY, UY - YH + 0.2); // reaches out through the jharokhas' doorways
+  B.box(36.4, Y2 - YH, 0.8, M.sand, 0, YH, -37.6); B.solid(0, -37.6, 36.4, 0.8, 0, Y2); // back wall
+  for (const s of [-1, 1]) { const bx = s * 21.1; // the side blocks, a passage through each
+    B.box(5.8, Y2 - YH, 12.4, M.sand, bx, YH, -20.6); B.solid(bx, -20.6, 5.8, 12.4, 0, Y2);
+    B.box(5.8, Y2 - YH, 8.8, M.sand, bx, YH, -33.6); B.solid(bx, -33.6, 5.8, 8.8, 0, Y2);
+    B.box(5.8, YW - YH, 2.4, M.sand, bx, YH, -28); B.floor(bx + s * 0.15, -28, 6.1, 2.4, 0, YW, YW - YH);
+    B.box(5.8, Y2 - YPT, 2.4, M.sand, bx, YPT, -28);
+    for (const x of [s * 18.3, s * 23.9]) B.arch(1.8, YPT - YW - 0.05, 0.3, 0.2, M.sandFine, x, YW, -28, PI / 2);
+    B.box(6.0, 0.03, 1.4, M.fabric, bx, YW, -28); // a runner
+    // inside: a landing at the passage, steps down along the side wall to the gallery floor
+    B.box(2.6, YW - UY, 2.8, M.sandFine, s * 16.9, UY, -27.8); B.floor(s * 16.9, -27.8, 2.6, 2.8, 0, YW, YW - UY + 0.1);
+    flight(B, M.sandFine, 1.8, 0.5, (YW - UY) / 6, 6, s * 17.3, UY, -23.6, PI, { rail: s, below: 0.6 });
+    rail(B, M.sandFine, s * 15.7, -26.4, s * 15.7, -29.15, YW, 0.2); rail(B, M.sandFine, s * 15.6, -29.1, s * 18.2, -29.1, YW, 0.2); rail(B, M.sandFine, s * 15.6, -26.5, s * 16.4, -26.5, YW, 0.2);
+    B.zone(bx, -28, 5.8, 2.4, YPT - 0.1, 0, 'The upper gallery', 2.5, YW - 0.3);
   }
+  B.box(49.6, 0.5, 1.6, M.sandFine, 0, YH, HZ0 - 0.2); // floor band
+  const upOps = [], upWin = [-15.5, -6, 6, 15.5];
+  for (const x of upWin) upOps.push({ u: 24 + x, w: 1.7, h: 2.9, y0: 1.1, type: 'cusped' });
+  for (const x of [-12, 0, 12]) upOps.push({ u: 24 + x, w: x ? 2.6 : 3.6, h: 3.0, y0: 0.7, type: 'cusped', door: true });
+  B.wall(-24, HZ0, 24, HZ0, Y2 - YH, 0.8, M.sand, YH, upOps, { solid: false });
+  for (const [a, b] of cutSpans(48, [[22.7, 25.3], [10.7, 13.3], [34.7, 37.3]])) B.solid(-24 + (a + b) / 2, HZ0, b - a, 0.8, 0, Y2, YH); // the front wall, its jharokha doorways open (from the gallery's floor up)
+  { const UF = frame(B, 0, 0, HZ0 + 0.4, 0);
+    for (const x of upWin) { UF.box(1.7, 2.9, 0.05, M.jali, x, YH + 1.1, -0.4); UF.arch(1.7, 2.9, 0.22, 0.2, M.sandFine, x, YH + 1.1, 0.0); UF.box(2.5, 0.16, 0.6, M.sandFine, x, YH + 0.95, 0.2); }
+    for (const [x, w, d] of [[0, 4.4, 1.6], [-12, 3.0, 1.3], [12, 3.0, 1.3]]) { jharokha(UF, M, x, YH + 0.85, w, d, { open: true });
+      const zf = HZ0 + 0.4, yj = YH + 1.07; B.floor(x, zf + d / 2, w + 0.2, d + 0.1, 0, yj, 1.5); // step out into it: a jali screen round it
+      B.solid(x, zf + d - 0.08, w, 0.25, 0, yj + 1.1, yj - 0.2); for (const s of [-1, 1]) B.solid(x + s * (w / 2 - 0.08), zf + d / 2, 0.25, d, 0, yj + 1.1, yj - 0.2); }
+  }
+  // inside the gallery: a wooden ceiling on beams, blind arches round the walls, lanterns, a long carpet
+  B.box(36.4, 0.15, 22.8, M.darkWood, 0, Y2 - 0.15, GZC); for (let i = 0; i <= 12; i++) B.box(0.22, 0.28, 22.8, M.wood, -18 + i * 3, Y2 - 0.43, GZC);
+  for (let i = 0; i < 6; i++) B.arch(3.6, 3.8, 0.3, 0.12, M.marbleWhite, -15 + i * 6, UY, -37.14);
+  for (const s of [-1, 1]) for (const z of [-17.5, -33.5]) B.arch(3.2, 3.6, 0.3, 0.12, M.marbleWhite, s * 18.14, UY, z, PI / 2);
+  B.box(4, 0.03, 18, M.fabric, 0, UY, -24.5);
+  for (const x of [-12, 0, 12]) for (const z of [-19, -31]) lantern(F, M, x, Y2 - 0.43, z, 1.2);
+  B.zone(0, GZC, 36.2, 22.6, Y2 - 0.3, 0, 'The upper gallery', 4, UY - 0.3);
   B.add(new THREE.BoxGeometry(50, 0.16, 1.8), M.sandFine, 0, Y2 - 0.05, HZ0 + 0.7, 0, 0.18);
   for (let i = 0; i < 25; i++) B.box(0.18, 0.5, 1.1, M.sandFine, -24 + i * 2, Y2 - 0.55, HZ0 + 0.55);
   B.box(48.6, 0.35, 23.6, M.sandFine, 0, Y2, -26.3);
-  B.parapet(-24, HZ0 + 0.1, 24, HZ0 + 0.1, Y2 + 0.35, 0.4, M.sandFine, { h: 0.9, every: 1.1 });
-  for (const s of [-1, 1]) B.parapet(s * 24.1, HZ0, s * 24.1, -38, Y2 + 0.35, 0.4, M.sandFine, { h: 0.9, every: 1.1 });
+  // the terrace on the gallery's roof: in front of and beside the third storey, up a stair from each wing's roof
+  const YT2 = Y2 + 0.35;
+  B.floor(0, -25.85, 48.6, 24.5, 0, YT2, 0.45);
+  B.parapet(-24, HZ0 + 0.1, 24, HZ0 + 0.1, YT2, 0.4, M.sandFine, { h: 0.9, every: 1.1 }); B.solid(0, HZ0 + 0.1, 48.4, 0.5, 0, YT2 + 1.2, YT2 - 0.2);
+  for (const s of [-1, 1]) {
+    for (const [a, b] of [[HZ0, -17.4], [-20.9, -38]]) { B.parapet(s * 24.1, a, s * 24.1, b, YT2, 0.4, M.sandFine, { h: 0.9, every: 1.1 }); B.solid(s * 24.1, (a + b) / 2, 0.5, a - b, 0, YT2 + 1.2, YT2 - 0.2); }
+    B.parapet(s * 19.5, -37.95, s * 24.1, -37.95, YT2, 0.3, M.sandFine, { h: 0.9, every: 1.1 }); B.solid(s * 21.8, -37.95, 4.8, 0.5, 0, YT2 + 1.2, YT2 - 0.2);
+    // the stair on the wing's roof, against the side block, rising toward the back, and its landing
+    flight(B, M.sandFine, 1.8, 0.5, (YT2 - YW) / 9, 9, s * 25.0, YW, -12.8, PI, { rail: -s, below: 0.6 });
+    B.box(1.9, YT2 - YW, 3.9, M.sandFine, s * 24.95, YW, -19.05); B.floor(s * 24.95, -19.05, 2.1, 3.9, 0, YT2, YT2 - YW + 0.1);
+    rail(B, M.sandFine, s * 25.8, -17.1, s * 25.8, -21.0, YT2, 0.2); rail(B, M.sandFine, s * 24.0, -20.9, s * 25.9, -20.9, YT2, 0.2);
+  }
   // the back of the palace, over the rear wall: lit windows and jharokhas looking out over the land
   { const BF = frame(B, 0, 0, -41.55, PI); // +z: out of the rear wall
     for (const x of [-15, -9, 9, 15]) { BF.box(1.2, 2.2, 0.1, M.warm, x, WT - 2.8, 0.05); BF.arch(1.3, 2.3, 0.2, 0.2, M.sandFine, x, WT - 2.8, 0.15); }
@@ -381,10 +494,11 @@ function buildFort(kit, lightsLeft) {
     for (const x of [-18, -12, -6, 0, 6, 12, 18]) { BF.box(1.1, 1.4, 0.05, M.warm, x, WT + 0.6, -3.5); BF.arch(1.2, 1.5, 0.15, 0.2, M.sandFine, x, WT + 0.6, -3.45); }
   }
   // corner chhatris on the terrace
-  for (const s of [-1, 1]) { B.box(3.8, 0.5, 3.8, M.sandFine, s * 22, Y2 + 0.35, -16.2); B.chhatri(1.7, 2.6, M.sandFine, s * 22, Y2 + 0.85, -16.2, { cols: 6 }); }
+  for (const s of [-1, 1]) { B.box(3.8, 0.5, 3.8, M.sandFine, s * 22, Y2 + 0.35, -16.2); B.floor(s * 22, -16.2, 3.8, 3.8, 0, Y2 + 0.85, 0.7); B.chhatri(1.7, 2.6, M.sandFine, s * 22, Y2 + 0.85, -16.2, { cols: 6 }); }
   // third storey, set back behind the terrace: a row of lit windows and three jharokhas
   const T0 = -17.5, TX = 19.5, Y3 = Y2 + 0.35, Y3T = Y3 + 5.6;
-  B.box(2 * TX, Y3T - Y3, 37.6 + T0, M.sand, 0, Y3, (T0 - 37.6) / 2 - 0.4);
+  B.box(2 * TX, Y3T - Y3, 37.6 + T0, M.sand, 0, Y3, (T0 - 37.6) / 2 - 0.4); B.solid(0, -27.6, 2 * TX, 20.9, 0, Y3T + 1, Y3 - 0.15);
+  B.solid(0, T0 + 1.05, 4.0, 1.4, 0, Y3 + 4, Y3 - 0.15); for (const s of [-1, 1]) B.solid(s * 18.2, T0 + 0.85, 2.0, 1.0, 0, Y3 + 4, Y3 - 0.15); // its jharokhas' corbels
   { const ops = []; for (const x of [-15, -10, -4.5, 4.5, 10, 15]) ops.push({ u: TX + x, w: 1.5, h: 2.6, y0: 1.0, type: 'cusped' });
     B.wall(-TX, T0, TX, T0, Y3T - Y3, 0.7, M.sand, Y3, ops, { solid: false });
     B.box(2 * TX - 1, 3.2, 0.06, M.warm, 0, Y3 + 0.8, T0 - 0.5);
@@ -527,9 +641,11 @@ function buildAmphi(kit, lightsLeft) {
   return { x: ax, z: az };
 }
 
-export default function build(ctx, kit) {
+// tick: lets the page draw a frame between the big pieces, so building the world never freezes the view for long
+export default async function build(ctx, kit, tick = async () => {}) {
   const lightsLeft = { n: 4 }; // the whole world's point lights
   const f = buildFort(kit, lightsLeft);
+  await tick();
   const a = buildAmphi(kit, lightsLeft);
   return [{ name: 'The Fort', x: f.x, z: f.z, r: 75, text: 'History, heritage, and the forts and architecture of Rajasthan. [CONTENT — you supply]' },
     { name: 'The river', x: RIVER(-60), z: -60, r: 40, text: 'Books, read and reading, along the slow water. [CONTENT — you supply]' },

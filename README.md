@@ -49,7 +49,7 @@ Flying the lander on a surface:
 | M | Place labels on/off |
 
 On foot: W A S D walk, Shift run (on Cosmos you lope), Space jump, drag to look, scroll to zoom, E board the lander,
-B back to the lander from anywhere, T straight back to orbit. The same actions are buttons under the readouts.
+B back to the lander from anywhere, T straight back to orbit, Y on to the next weather. The same actions are buttons under the readouts.
 
 The rover: unloaded beside the lander when you first step out. E next to it to drive, E again to get out (once slow).
 W / S drive and reverse, A D (or ← →) steer, Shift fast (72 km/h), Space brake. F calls it to you if you have left
@@ -156,11 +156,27 @@ What changed to make it smooth:
 - Mission Control has an inside: the Great Chart room, with an orrery and windows onto the real station.
 - **Air and light:** distant land fades into haze that is thick near the ground and thins with height, glowing toward the sun (atmosphere.js). The sky brightens at the horizon, scatters light round the sun, and its clouds are lit from the sun's side. Airless Cosmos has no haze.
 - **Trees are grown:** a trunk with a root flare, limbs curving up, smaller branches, and leaf clusters that glow when the sun is behind them and flutter in the wind. Ekatva has rounded autumn broadleaves, the Arena spreading umbrella trees. Three levels of detail. Grass blades are rounded and vary in height and colour; fields have colour patches and clumps.
+- **Weather** (weather.js): every world with air drifts from one kind of weather to the next, each lasting a few
+  minutes and changing over about a minute. The readout names it ("Overcast", "Rain coming in"); Y moves it on.
+  - **Ekatva:** clear, scattered cloud, cloudy, overcast, rain, and mist lying in the low ground (likelier at dawn).
+  - **The Arena:** clear, scattered cloud, cloudy, overcast, rain.
+  - **Technova:** clear, hazy, and dust storms: rust-brown air, the sun dimmed, the hills gone, grit driving past.
+  - **Cosmos:** none; there is almost no air.
+  - Cloud closes over the sky and turns it grey, the sun and its shadows fade, colours flatten and the distance greys.
+    Rain falls in streaks slanted by the wind (not indoors), with its hiss and patter; heavy rain brings lightning in
+    the clouds and thunder a few seconds later. Rain only comes out of cloud, and mist clears to a fair sky.
+- **Landing:** the ground is prepared while the lander separates and falls (buildings are put up a piece at a time
+  between frames), so arriving takes a short fade through the colour of the planet's sky instead of a dark wait.
 - **Buildings you can walk into** (buildings/, one file per world, built with buildings/kit.js):
   - **Ekatva:** a golden-sandstone hill fort: battered walls, round bastions, a great cusped gate, a courtyard with a pool, and a three-storey palace with jharokhas, jali screens and chhatris. Inside: the pillared audience hall with its dais, and a side chamber. The amphitheatre has aisled tiers, a stage with an arched backdrop and an arcade round the rim.
   - **Technova:** the landing pad with blast deflector and service tower; the Workshop hangar with six project bays, a gantry crane and a mezzanine catwalk; habitat modules, tank farm, solar field and antenna mast; the Foundry's launch gantry, assembly hall and cooling tower.
   - **The Arena:** a red-brick pavilion with a clock tower, balcony and members' seats, and inside it the Long Room (panelling, honours boards, fireplace, chandeliers); the cricket ground with scoreboard, sightscreens and stands; the Grand Arena stadium.
   - **Cosmos:** the Observatory (airlock, lab, control room, and the telescope room under the open dome, with a balcony), the five Array dishes, and the Great Telescope in its crater.
+  - **Upper floors you can climb to:**
+    - Ekatva fort: courtyard stairs to the arcade roofs and the wall walk all round, every bastion top, the palace wing roofs, the upper gallery over the audience hall with its three jharokha balconies, and the roof terrace.
+    - Technova: the Workshop mezzanine and catwalks, the control tower (a stair inside up to the glazed cab), the habitat modules, the Foundry gantry (a stair in every storey up to a viewing deck at 100 m), a spiral stair round a fuel tank to its crown, and the antenna mast's first platform.
+    - The Arena: the pavilion's stair hall, Upper Room and balcony; in the Grand Arena, stairs into the lower stand up to the club walkway, and a stair core to the upper tier and its top rows (one sector, facing the Ground).
+    - Cosmos: the Observatory balcony and a new observing gallery at the foot of the dome, a service platform on each Array dish, and a viewing deck off the crater wall at the Great Telescope.
   - Walls block you (oriented boxes), floors and steps carry you (only within a step of your feet, so you can walk under balconies), and inside a room the camera stays under the ceiling and the daylight dims. Windows and lanterns glow at night.
   - Boards and screens inside show placeholders ("[CONTENT — you supply]") until real content is added.
 
@@ -173,4 +189,5 @@ Real content in the places you visit, real music, Spotify. Not yet measured on r
 `?shot=surface-arena&landed&sun=-12` (sun height in degrees; `&walk` to step out, `&fly=30` to hover), `system`, `starclose`, `undock`, `approach`, `rcs`, `inspect-arena`, `planet-ekatva`, `planet-arena`, `night-arena`, `planet-technova`, `planet-cosmos`, `cockpit`, `warp`, `design-0` … `design-2`, `mc`.
 
 Test parameters: `&q=low|medium|high` forces a graphics level; `&bake=64` uses small planet maps (fast in software
-rendering); `&touch` shows the touch controls; `&errors` shows script errors on the page; `&at=x,z` (with `&walk`) puts the astronaut at a point on the surface.
+rendering); `&touch` shows the touch controls; `&errors` shows script errors on the page; `&at=x,z` (with `&walk`) puts the astronaut at a point on the surface; `&weather=rain` (clear, fair, cloudy, overcast,
+rain, mist, hazy, dust) starts in that weather.

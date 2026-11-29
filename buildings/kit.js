@@ -266,7 +266,9 @@ export function createKit(ctx) {
       floor(lx, lz, w, d, ang, yTop, t = 1e4) { const [wx, wz] = toWorld(lx, lz); ctx.floors.push({ x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, y: y + yTop, t }); return B; },
       // an indoor room: inside it the camera stays under 'ceil' (metres above the base) and within the walls
       // cam: how far the third-person camera may stand back in this room (default 3.6 m)
-      zone(lx, lz, w, d, ceil, ang = 0, name = '', cam) { const [wx, wz] = toWorld(lx, lz); ctx.zones.push({ x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, y0: y, ceil: y + ceil, name, cam }); return B; },
+      // base: the room's floor (metres above the building's base), for rooms on upper storeys: you are in the room
+      // only between its floor and its ceiling, so the hall below and the room above are told apart
+      zone(lx, lz, w, d, ceil, ang = 0, name = '', cam, base = 0) { const [wx, wz] = toWorld(lx, lz); ctx.zones.push({ x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, y0: y + base, ceil: y + ceil, name, cam }); return B; },
       // a lamp: a point light (night, day intensities) and its glowing bulb
       light(lx, ly, lz, color = 0xffc080, night = 40, day = 4, dist = 30, bulb = 0.2) {
         const l = new THREE.PointLight(color, day, dist, 2); l.position.set(lx, ly, lz); group.add(l); ctx.lamps.push({ light: l, night, day });

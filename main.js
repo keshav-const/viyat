@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { PLANET_VERT, PLANET_FRAG, BAKE_VERT, BAKE_FRAG, ATMO_FRAG, CLOUD_FRAG, AURORA_FRAG, STAR_FRAG, CORONA_FRAG, PROM_VERT, PROM_FRAG, RING_VERT, RING_FRAG } from './shaders.js';
-import { createSurface, buildLander } from './surface.js';
+import { createSurface, buildLander, WORLDS } from './surface.js';
 import { createInterior } from './interior.js';
 import { DESIGNS, animateVessel } from './vessels.js';
 import { buildStation } from './station.js';
@@ -343,6 +343,7 @@ addEventListener('keydown', (e) => {
     }
     if (e.code === 'KeyF' && !e.repeat) summonRover();
     if (e.code === 'KeyC' && !e.repeat) s.setView();
+    if (e.code === 'KeyY' && !e.repeat) s.nextWeather();
     if (e.code === 'KeyT') recallToLander(true);
     if (e.code === 'KeyB') recallToLander(false);
     if (e.code === 'KeyN') cycleSound(); if (e.code === 'KeyL') cycleLuna(); if (e.code === 'KeyM') { WORLD.labels = !WORLD.labels; }
@@ -605,6 +606,23 @@ function startLanding() {
   L.position.copy(ship.pos).addScaledVector(out, -0.8); L.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), out);
   WORLD.sepVel = out.clone().multiplyScalar(-1.5);
   setSite(b, out); // you land under the vessel, so it is day or night there as it is on the planet below
+  // the ground below is made ready while the lander separates and falls, so the screen is not left dark
+  setTimeout(() => prepareSurface(b), 60);
+}
+function prepareSurface(b) {
+  if (WORLD.next && WORLD.next.body === b) return WORLD.next.surface;
+  if (WORLD.next) { WORLD.next.surface.dispose(); WORLD.next = null; }
+  if (!ground) { ground = makePipeline(makeRenderer(canvas2, false), new THREE.Scene(), camera); sizePipeline(ground); }
+  const surface = createSurface(ground.r, b.key, { sun: siteSun(), q: GFX.t, weather: Q.get('weather') || undefined });
+  WORLD.next = { body: b, surface };
+  return surface;
+}
+// the colour of the descent: the planet's air at this hour (black where there is none)
+function airColour(b) {
+  const W = WORLDS[b.key], S = W && W.sky; if (!S || (S.haze === 0 && !S.clouds)) return '#000';
+  const e = WORLD.site ? siteSun().y : 0.5, day = THREE.MathUtils.smoothstep(e, -0.08, 0.3);
+  const c = new THREE.Color(S.nightHor).lerp(new THREE.Color(S.dayHor), day).multiplyScalar(0.85);
+  return '#' + c.getHexString();
 }
 // the landing site, fixed to the turning planet; the sun's place in its sky follows from the spin and the orbit
 function setSite(b, worldUp) { WORLD.site = { body: b, local: worldUp.clone().normalize().applyQuaternion(b.group.quaternion.clone().invert()) }; }
@@ -665,16 +683,21 @@ function updateSeparation(dt) {
 }
 async function enterSurface(b) {
   WORLD.busy = true;
-  await fade(1, 700);
-  scene.remove(WORLD.lander); WORLD.lander = null;
   if (!WORLD.site || WORLD.site.body !== b) setSite(b, ship.pos.clone().sub(b.pos));
-  if (!ground) { ground = makePipeline(makeRenderer(canvas2, false), new THREE.Scene(), camera); sizePipeline(ground); }
-  showLoading(`Landing on ${b.name} · preparing the ground`);
-  WORLD.surface = createSurface(ground.r, b.key, { sun: siteSun(), q: GFX.t });
-  WORLD.mode = 'surface'; document.body.dataset.world = 'surface'; ground.pass.scene = WORLD.surface.scene; ground.pass.camera = WORLD.surface.camera; WORLD.surface.resize();
-  await Promise.race([WORLD.surface.ready, new Promise((r) => setTimeout(r, 12000))]);
-  showLoading(null); WORLD.sun = null;
-  await fade(0, 1000); WORLD.busy = false;
+  // into the air: the screen fills with the colour of the sky below, not black
+  fadeEl.style.background = airColour(b);
+  await fade(1, 450);
+  scene.remove(WORLD.lander); WORLD.lander = null;
+  const surface = prepareSurface(b); WORLD.next = null;
+  WORLD.surface = surface;
+  WORLD.mode = 'surface'; document.body.dataset.world = 'surface'; ground.pass.scene = surface.scene; ground.pass.camera = surface.camera; surface.resize();
+  // usually ready by now; on a slower machine say what is happening
+  const slow = setTimeout(() => showLoading(`Descending to ${b.name} · the ground is coming into view`), 400);
+  await Promise.race([surface.ready, new Promise((r) => setTimeout(r, 12000))]);
+  clearTimeout(slow); showLoading(null); WORLD.sun = null;
+  // the first frames of the surface do one-off work (shadows, the grass round you): let them pass under the cover
+  for (let i = 0; i < 3; i++) await new Promise((r) => requestAnimationFrame(() => r()));
+  await fade(0, 800); fadeEl.style.background = ''; WORLD.busy = false;
 }
 // back to the lander from anywhere on foot; with leave, straight on up to orbit
 async function recallToLander(leave) {
@@ -725,7 +748,7 @@ function updateWorldHUD() {
     const el = THREE.MathUtils.radToDeg(s.sunElev); const rising = el > (WORLD.lastElev ?? el); WORLD.lastElev = el;
     const tod = el > 20 ? (rising ? 'Morning' : 'Afternoon') : el > 4 ? (rising ? 'Early morning' : 'Evening') : el > -6 ? (rising ? 'Dawn' : 'Dusk') : 'Night';
     setText(worldEls.t, W.name);
-    setText(worldEls.s, `Gravity ${W.g} g · Wind ${W.wind > 0.5 ? 'strong' : W.wind > 0.1 ? 'light' : W.wind > 0 ? 'faint' : 'none, almost no air'} · ${tod}, sun ${el.toFixed(0)}°`);
+    setText(worldEls.s, `Gravity ${W.g} g · Wind ${W.wind > 0.5 ? 'strong' : W.wind > 0.1 ? 'light' : W.wind > 0 ? 'faint' : 'none, almost no air'} · ${tod}, sun ${el.toFixed(0)}° · ${s.weather}`);
     const rs = s.rover, msg = st.phase === 'drive' ? (rs.msgT > 0 ? rs.msg : '') : L.msgT > 0 ? L.msg : '';
     const T = document.body.classList.contains('touch'); // on a touch screen the prompts name buttons, not keys
     setText(worldEls.p, msg || (st.phase === 'descent' ? (T ? 'Descending · move the stick to take over' : 'Descending · any flight key to take over')
@@ -735,7 +758,7 @@ function updateWorldHUD() {
       : T ? (st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
       : st.nearRover ? 'E · Drive the rover' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet'));
     setText(worldEls.h, st.phase === 'drive' ? 'W S drive / reverse · A D steer · Shift fast · Space brake · E get out · B lander · C first / third person · drag to look'
-      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump · drag to look · C first / third person · F rover · B lander · T leave · M labels · P graphics'
+      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump · drag to look · C first / third person · F rover · B lander · T leave · Y weather · M labels · P graphics'
       : st.phase === 'pilot' ? 'W S forward/back · A D turn · ← → sideways · Space up · Shift down · R boost · C first / third person · drag to look · M labels · P graphics' : 'Drag to look around');
     updateSunPanel(el);
     updateActions(st, L);
@@ -1172,7 +1195,7 @@ function touchContext() {
     if (st.phase === 'walk') return { ...none, stick: 'Move', holds: [{ label: 'Jump', code: 'Space' }, { label: 'Sprint', code: 'ShiftLeft', toggle: true }],
       actions: [st.nearRover && { label: 'Get in', code: 'KeyE', primary: true }, st.nearLander && !st.nearRover && { label: 'Board the lander', code: 'KeyE', primary: true },
         view, s.roverOut && st.roverFar && { label: 'Call the rover', code: 'KeyF' }, !st.nearLander && { label: 'To the lander', code: 'KeyB' }].filter(Boolean),
-      more: [leave, labels, ...common] };
+      more: [leave, { label: 'Weather', code: 'KeyY' }, labels, ...common] };
     if (st.phase === 'drive') return { ...none, stick: 'Drive', holds: [{ label: 'Brake', code: 'Space' }, { label: 'Boost', code: 'ShiftLeft', toggle: true }],
       actions: [{ label: 'Get out', code: 'KeyE', primary: true }, view, { label: 'To the lander', code: 'KeyB' }], more: [leave, labels, ...common] };
     return none;
@@ -1196,6 +1219,8 @@ for (const b of BODIES) { b.group.visible = false; b.atmo.visible = false; if (b
 const baked = bakeAll([...BODIES, ...BODIES.filter((b) => b.moonGroup).map((b) => b.moon)], (k, what) => { if (loadEl) loadEl.textContent = `Preparing the worlds · ${Math.round(k * 100)}%` + (Q.has('shot') ? ' ' + what : ''); }).then(() => {
   for (const b of BODIES) { b.group.visible = true; b.atmo.visible = true; if (b.ringMesh) b.ringMesh.visible = true; if (b.moonGroup) b.moonGroup.visible = true; }
   if (loadEl) loadEl.hidden = true; document.body.classList.add('baked');
+  // the buildings' stone, wood and metal are drawn now, while nothing else is happening, rather than during a landing
+  setTimeout(() => import('./buildings/kit.js').then((m) => m.materials()), 1500);
 });
 if (Q.has('shot')) baked.then(() => preset(Q.get('shot')));
 if (Q.has('hold')) baked.then(() => setTimeout(() => Q.get('hold').split(',').forEach((k) => keys.add(k)), +(Q.get('after') || 2500)));

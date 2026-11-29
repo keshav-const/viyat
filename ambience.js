@@ -84,6 +84,17 @@ export function createAmbience(ctx, out, key) {
   const crunch = layer([loop(brown), filt('bandpass', 380, 0.8)], 0.05);
   const slosh = layer([loop(white), filt('lowpass', 1300, 0.6)], 0.2);
   const air = key === 'cosmos' ? 0.35 : key === 'technova' ? 0.6 : 1; // thin air carries less
+  // ---- weather: rain hissing on everything round you, drops pattering close by, thunder rolling in after a flash ----
+  const rainHiss = layer([loop(white), filt('highpass', 700, 0.5), filt('lowpass', 7000, 0.5)], 0.25);
+  const rainPat = layer([loop(crackle), filt('bandpass', 2600, 0.7)], 0.15);
+  let thunderSeen = null;
+  function thunder(dist) { // a crack if close, then the long low roll
+    const t = ctx.currentTime + dist, s = ctx.createBufferSource(); s.buffer = brown; sources.push(s);
+    const f = filt('lowpass', 160 + Math.random() * 120, 0.7), v = voice(bus, (Math.random() - 0.5) * 1.2, 0.6);
+    s.connect(f).connect(v); v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(0.5 / (1 + dist * 0.4), t + 0.08 + dist * 0.05);
+    v.gain.setTargetAtTime(0.25 / (1 + dist * 0.4), t + 0.5, 0.4); v.gain.setTargetAtTime(0, t + 1.6, 1.1);
+    s.loop = true; s.start(t, Math.random() * brown.duration); s.stop(t + 7);
+  }
 
   // ---- per world ----
   // wind that rises and falls in gusts: a noise band whose loudness and pitch follow the gust,
@@ -210,6 +221,10 @@ export function createAmbience(ctx, out, key) {
       crunch.set(drv && !i.float ? 0.12 * air * Math.min(1, i.speed / 10) : 0, 0.2);
       slosh.set(drv ? Math.min(0.15, i.splash * 0.05 + (i.float ? 0.04 : 0)) : i.wet > 0.2 && i.walking ? 0.05 : 0, 0.2);
       const wk = i.windK * gust;
+      const roof = i.indoor > 0.5 ? 0.45 : 1; // under a roof the rain is a muffled drumming
+      rainHiss.set(0.11 * (i.rain || 0) * roof); rainPat.set(0.05 * (i.rain || 0) * roof);
+      if (thunderSeen === null) thunderSeen = i.thunder || 0;
+      else if ((i.thunder || 0) !== thunderSeen) { thunderSeen = i.thunder; if (level > 0.01) thunder(0.8 + Math.random() * 3.5); }
       if (key === 'technova') {
         const fo = near(i.near['The Foundry'] ?? 1e9, 300), wo = near(i.near['The Workshop'] ?? 1e9, 150);
         W.wind.set(0.05, gust, t); W.low.set(0.04 * gust); W.grit.set(0.04 * gust * gust);
