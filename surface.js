@@ -248,7 +248,9 @@ function lattice(g, x, y, z, w, h, m, step = 8) {
 // ---------- features per world. Returns places you can visit, with placeholder content ----------
 function features(key, W, root, colliders, lamps, at, use, tick) {
   makeMaterials();
-  if (BUILD[key]) { const ctx = { root, at, colliders, lamps, ...use }; const kit = createKit(ctx); return tick().then(() => BUILD[key](ctx, kit, tick)); }
+  if (BUILD[key]) { const ctx = { root, at, colliders, lamps, ...use }; const kit = createKit(ctx);
+    if (key === 'technova' && location.search.includes('stairtest')) import('./buildings/stairtest.js').then((m) => m.default(ctx, kit)); // a test yard of staircases
+    return tick().then(() => BUILD[key](ctx, kit, tick)); }
   if (key === 'technova') {
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(16, 16.5, 0.4, 64), std({ color: 0x2b2c2e, roughness: 0.8 })); pad.position.y = 0.05; pad.receiveShadow = true; root.add(pad);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(14, 0.25, 6, 64), std({ color: 0xd8d4c8 })); ring.rotation.x = Math.PI / 2; ring.position.y = 0.27; root.add(ring);
@@ -504,7 +506,20 @@ export function createSurface(renderer, key, opts = {}) {
   const inBox = (b, x, z, m = 0) => { const dx = x - b.x, dz = z - b.z, c = Math.cos(b.a), s = Math.sin(b.a); const lx = dx * c - dz * s, lz = dx * s + dz * c; return Math.abs(lx) < b.hw + m && Math.abs(lz) < b.hd + m; };
   // floors count only up to a step above your feet (y), so you can walk under a balcony without being lifted onto it
   const STEP = 0.55;
-  const groundAt = (x, z, y = Infinity) => { let h = at(x, z) + (key === 'technova' && Math.hypot(x, z) < 16 && !BUILD[key] ? 0.25 : 0); for (const f of floors) if (f.y > h && f.y <= y + STEP && inBox(f, x, z)) h = f.y; return h; };
+  // the height of a floor at x, z (-Infinity if not over it): flat, a slope (stairs) or a helix (a spiral stair,
+  // where of the turns above one another the highest within a step of your feet y is the one under you)
+  const floorAt = (f, x, z, y = Infinity) => {
+    if (f.helix) {
+      const dx = x - f.x, dz = z - f.z, r = Math.hypot(dx, dz); if (r < f.r0 || r > f.r1) return -Infinity;
+      let d = f.dir * (Math.atan2(dz, dx) - f.a0); d -= Math.floor(d / (2 * Math.PI)) * 2 * Math.PI;
+      let best = -Infinity; for (let th = d; th <= f.S + 0.05; th += 2 * Math.PI) { const h = f.y0 + Math.min(1, th / f.S) * (f.y1 - f.y0); if (h <= y + STEP && h > best) best = h; }
+      return best;
+    }
+    const dx = x - f.x, dz = z - f.z, c = Math.cos(f.a), s = Math.sin(f.a), lx = dx * c - dz * s, lz = dx * s + dz * c;
+    if (Math.abs(lx) >= f.hw || Math.abs(lz) >= f.hd) return -Infinity;
+    return f.ramp ? f.y0 + (lz + f.hd) / (2 * f.hd) * (f.y1 - f.y0) : f.y;
+  };
+  const groundAt = (x, z, y = Infinity) => { let h = at(x, z) + (key === 'technova' && Math.hypot(x, z) < 16 && !BUILD[key] ? 0.25 : 0); for (const f of floors) { if (f.y <= h) continue; const fy = floorAt(f, x, z, y); if (fy > h && fy <= y + STEP) h = fy; } return h; };
   // push a body of radius rad out of the walls below its feet height y
   function pushOutOfBoxes(p, rad, y) {
     for (const b of boxes) {
@@ -517,10 +532,14 @@ export function createSurface(renderer, key, opts = {}) {
     }
     // a floor higher than a step, whose solid part overlaps your body, stops you like a wall (stages, plinths, tiers)
     for (const f of floors) {
-      if (f.y <= y + STEP || f.y - (f.t ?? 1e4) > y + 1.7) continue;
+      if (f.helix || f.y <= y + STEP || Math.min(f.y, f.y0 ?? f.y) - (f.t ?? 1e4) > y + 1.7) continue; // a spiral stair has its own cage
       const dx = p.x - f.x, dz = p.z - f.z; if (Math.abs(dx) > f.hw + f.hd + rad + 1 && Math.abs(dz) > f.hw + f.hd + rad + 1) continue;
       const c = Math.cos(f.a), s = Math.sin(f.a); let lx = dx * c - dz * s, lz = dx * s + dz * c;
       const ox = f.hw + rad - Math.abs(lx), oz = f.hd + rad - Math.abs(lz); if (ox <= 0 || oz <= 0) continue;
+      if (f.ramp) { // a stair stops you only where its slope, beside you, is out of a step's reach and not over your head
+        const hy = f.y0 + (Math.max(-f.hd, Math.min(f.hd, lz)) + f.hd) / (2 * f.hd) * (f.y1 - f.y0);
+        if (hy <= y + STEP || hy - f.t > y + 1.7) continue;
+      }
       if (ox < oz) lx = Math.sign(lx || 1) * (f.hw + rad); else lz = Math.sign(lz || 1) * (f.hd + rad);
       p.x = f.x + lx * c + lz * s; p.z = f.z - lx * s + lz * c;
     }
@@ -820,7 +839,8 @@ export function createSurface(renderer, key, opts = {}) {
         // uphill is slower, downhill a little faster
         let grade = 0; if (moving) grade = (groundAt(st.pos.x + mv.x * 0.6, st.pos.z + mv.z * 0.6, st.pos.y) - groundAt(st.pos.x, st.pos.z, st.pos.y)) / 0.6;
         const wdepth = waterAt - groundAt(st.pos.x, st.pos.z), swim = wdepth > 1.35;
-        const top = (input.run ? 5.4 : 2.1) * THREE.MathUtils.clamp(1 - grade * 1.1, 0.25, 1.25) * (swim ? 0.45 : wdepth > 0.2 ? 1 - Math.min(0.6, wdepth * 0.45) : 1);
+        // stairs and slopes: slower up, not faster down a stair (a stair's slope is about 0.6)
+        const top = (input.run ? 5.4 : 2.1) * THREE.MathUtils.clamp(1 - grade * (grade > 0.4 ? 0.8 : 1.1), 0.45, grade < -0.35 ? 0.95 : 1.25) * (swim ? 0.45 : wdepth > 0.2 ? 1 - Math.min(0.6, wdepth * 0.45) : 1);
         if (moving) st.yaw = Math.atan2(-mv.x, -mv.z);
         // grip depends on gravity: low gravity means less traction, so you slide and drift
         const grip = st.onGround ? THREE.MathUtils.clamp(W.g * 9, 1.6, 10) : 0.4;
@@ -844,14 +864,18 @@ export function createSurface(renderer, key, opts = {}) {
         }
         if (wdepth > 0.2 && (st.vel.x * st.vel.x + st.vel.z * st.vel.z) > 1 && Math.random() < 0.3) spawnSplash(1, st.pos.x, st.pos.z, st.yaw, 1.2);
         const gy = swim ? st.pos.y : groundAt(st.pos.x, st.pos.z, Math.max(st.pos.y, yBefore));
-        if (st.pos.y <= gy) { if (!st.onGround && st.vel.y < -4) st.land = 0.25; st.pos.y = gy; st.vel.y = 0; st.onGround = true; } else if (st.pos.y > gy + 0.06) st.onGround = false;
-        astro.root.position.copy(st.pos); astro.root.rotation.x = astro.root.rotation.z = 0;
+        if (st.pos.y <= gy) { if (!st.onGround && st.vel.y < -4) st.land = 0.25; st.pos.y = gy; st.vel.y = 0; st.onGround = true; }
+        else if (st.onGround && st.vel.y <= 0 && st.pos.y - gy < 0.45) { st.pos.y = gy; st.vel.y = 0; } // walking down a stair or off a step: keep your feet on it
+        else if (st.pos.y > gy + 0.06) st.onGround = false;
+        // what you see eases over a step up or down (the body stays exact): no jolt at each tread or kerb
+        st.visY = st.visY === undefined || Math.abs(st.pos.y - st.visY) > 0.8 ? st.pos.y : st.visY + (st.pos.y - st.visY) * (1 - Math.exp(-dt * 14));
+        astro.root.position.copy(st.pos); astro.root.position.y = st.visY; astro.root.rotation.x = astro.root.rotation.z = 0;
         astro.root.rotation.y += wrapAngle(st.yaw - astro.root.rotation.y) * (1 - Math.exp(-dt * 10));
         const hs = Math.hypot(st.vel.x, st.vel.z); st.walk += dt * hs * (lowG ? 1.5 : 2.3);
         poseAstronaut(astro, { phase: st.walk, speed: hs, air: !st.onGround && st.vel.y > -0.5 && !lowG, lowG, lean: Math.min(0.12, hs * 0.02), dt, t });
       }
       // ---- camera ----
-      focus.copy(st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : L.pos).add(new THREE.Vector3(0, st.phase === 'walk' ? 1.5 : st.phase === 'drive' ? 1.8 : 3, 0));
+      focus.copy(st.phase === 'walk' ? _eye.set(st.pos.x, st.visY ?? st.pos.y, st.pos.z) : st.phase === 'drive' ? rv.s.pos : L.pos).add(new THREE.Vector3(0, st.phase === 'walk' ? 1.5 : st.phase === 'drive' ? 1.8 : 3, 0));
       let yaw, dist;
       if (st.phase === 'walk') { yaw = st.camYaw; dist = st.camDist; }
       else if (st.phase === 'drive') { // a chase camera that swings round behind the rover as it turns
@@ -870,7 +894,7 @@ export function createSurface(renderer, key, opts = {}) {
         const lp = st.camPitch - 0.22; // level when the pitch is at its default
         if (st.phase === 'walk') { // in the helmet, with a little bob as you walk
           const bob = st.onGround ? Math.sin(st.walk * 2) * Math.min(0.035, Math.hypot(st.vel.x, st.vel.z) * 0.008) : 0;
-          camera.position.set(st.pos.x, st.pos.y + EYE_WALK + bob, st.pos.z);
+          camera.position.set(st.pos.x, (st.visY ?? st.pos.y) + EYE_WALK + bob, st.pos.z);
           if (waterAt - groundAt(st.pos.x, st.pos.z) > 1.35) camera.position.y = Math.max(camera.position.y, waterAt + 0.25);
           _look.set(-Math.sin(st.camYaw) * Math.cos(lp), -Math.sin(lp), -Math.cos(st.camYaw) * Math.cos(lp)).add(camera.position);
           camera.up.set(0, 1, 0); camera.lookAt(_look);

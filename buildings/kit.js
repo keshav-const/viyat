@@ -15,6 +15,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { MAT, makeMaterials } from '../parts.js';
+import { staircase, deck, levelRail } from './stairs.js';
 
 const R = (() => { let s = 424242; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
 
@@ -281,6 +282,15 @@ export function createKit(ctx) {
       },
       // a coarse circle for the rover and the lander (the astronaut uses the boxes)
       vehicleCircle(r, top, wall = false) { ctx.colliders.push({ x, z, r, top: y + top, wall, walk: false }); return B; },
+      // a sloping floor (a flight of stairs, a ramp): w across, d along its local +z, rising from yA to yB along it
+      ramp(lx, lz, w, d, ang, yA, yB, t = 1e4) { const [wx, wz] = toWorld(lx, lz); ctx.floors.push({ ramp: true, x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, y0: y + yA, y1: y + yB, y: y + Math.max(yA, yB), t }); return B; },
+      // a helical floor (a spiral stair) round (lx, lz) between radii r0 and r1: from angle a0 (atan2(z, x) in the
+      // building's frame), turning dir (+1 / -1) through S radians while rising from yA to yB
+      helix(lx, lz, r0, r1, a0, dir, S, yA, yB, t = 0.4) { const [wx, wz] = toWorld(lx, lz); ctx.floors.push({ helix: true, x: wx, z: wz, r0, r1, a0: a0 - ry, dir, S, y0: y + yA, y1: y + yB, y: y + yB, t, hw: r1, hd: r1, a: 0 }); return B; },
+      // designed staircases, slabs with stairwells and railings (stairs.js)
+      staircase(o) { return staircase(B, o); },
+      deck(w, d, t, mat, px, yTop, pz, ang = 0, holes = []) { deck(B, w, d, t, mat, px, yTop, pz, ang, holes); return B; },
+      rail(o, x0, z0, x1, z1, yy) { levelRail(B, { x: 0, z: 0, r: 0 }, { style: 'timber', mat: M.darkWood, rail: M.darkWood, trim: M.wood, ...o }, x0, z0, x1, z1, yy); return B; },
       plain(mesh) { group.add(mesh); plain.push(mesh); return mesh; },
       done() {
         for (const [mat, geos] of parts) {

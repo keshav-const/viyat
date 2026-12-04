@@ -147,14 +147,22 @@ function cutSpans(len, holes) {
 function within(p, u, c, R) { const rx = c[0] - p[0], rz = c[1] - p[1], tc = rx * u[0] + rz * u[1], d2 = rx * rx + rz * rz - tc * tc; if (d2 >= R * R) return null; const s = Math.sqrt(R * R - d2); return [tc - s, tc + s]; }
 // a disc you can stand on, as overlapping rectangles inscribed in it (top yTop, solid t below)
 function discFloor(B, x, z, R, yTop, t = 1e4) { for (let k = 1; k < 8; k++) { const a = k / 16 * PI; B.floor(x, z, 2 * R * Math.cos(a), 2 * R * Math.sin(a), 0, yTop, t); } }
-// a flight of steps like the kit's stairs, but each step solid only 'below' metres under its tread (stairs on an upper
-// floor, so people can walk in the room underneath); rail: -1 / 1 puts a stepped low wall on its left / right side
-function flight(B, mat, w, run, rise, n, px, y0, pz, ry2, { below = rise + 0.3, rail = 0, railMat = mat } = {}) {
-  const c = Math.cos(ry2), s = Math.sin(ry2);
-  for (let i = 0; i < n; i++) { const lz = (i + 0.5) * run, hx = px + lz * s, hz = pz + lz * c, top = y0 + (i + 1) * rise;
-    B.box(w, top - y0, run, mat, hx, y0, hz, ry2); B.floor(hx, hz, w, run, ry2, top, Math.min(below + i * rise, 1e4));
-    if (rail) { const rx = hx + rail * (w / 2 - 0.1) * c, rz = hz - rail * (w / 2 - 0.1) * s;
-      B.box(0.2, 0.9, run + 0.02, railMat, rx, top, rz, ry2); B.solid(rx, rz, 0.25, run, ry2, top + 1.0, top - 0.2); } }
+// a slab with rectangular openings (stairwells), its top at yTop, centred on (px, pz): holes [{ cx, cz, w, d }] relative
+// to its centre. floorT > 0 also makes it walkable (round the holes), solid floorT below its top
+function holeSlab(B, mat, w, d, t, px, yTop, pz, holes, floorT = 0) {
+  const shape = new THREE.Shape([new THREE.Vector2(-w / 2, -d / 2), new THREE.Vector2(w / 2, -d / 2), new THREE.Vector2(w / 2, d / 2), new THREE.Vector2(-w / 2, d / 2)]);
+  for (const h of holes) shape.holes.push(new THREE.Path([new THREE.Vector2(h.cx - h.w / 2, -(h.cz - h.d / 2)), new THREE.Vector2(h.cx - h.w / 2, -(h.cz + h.d / 2)), new THREE.Vector2(h.cx + h.w / 2, -(h.cz + h.d / 2)), new THREE.Vector2(h.cx + h.w / 2, -(h.cz - h.d / 2))]));
+  B.add(new THREE.ExtrudeGeometry(shape, { depth: t, bevelEnabled: false }), mat, px, yTop - t, pz, 0, -PI / 2);
+  if (!floorT) return;
+  // walkable: the slab cut into strips round the holes
+  const xs = [...new Set([-w / 2, w / 2, ...holes.flatMap((h) => [h.cx - h.w / 2, h.cx + h.w / 2])])].sort((a, b) => a - b);
+  const zs = [...new Set([-d / 2, d / 2, ...holes.flatMap((h) => [h.cz - h.d / 2, h.cz + h.d / 2])])].sort((a, b) => a - b);
+  for (let i = 0; i + 1 < xs.length; i++) { let j0 = null;
+    for (let j = 0; j < zs.length; j++) {
+      const mx = (xs[i] + xs[i + 1]) / 2, mz = j + 1 < zs.length ? (zs[j] + zs[j + 1]) / 2 : 0;
+      const ok = j + 1 < zs.length && !holes.some((h) => Math.abs(mx - h.cx) < h.w / 2 && Math.abs(mz - h.cz) < h.d / 2);
+      if (ok && j0 === null) j0 = j;
+      if (!ok && j0 !== null) { B.floor(px + mx, pz + (zs[j0] + zs[j]) / 2, xs[i + 1] - xs[i], zs[j] - zs[j0], 0, yTop, floorT); j0 = null; } } }
 }
 // a low wall (0.9 m) from (x0, z0) to (x1, z1) on a floor at y, that stops you falling (people below walk on)
 function rail(B, mat, x0, z0, x1, z1, y, t = 0.3) {
@@ -204,16 +212,16 @@ function curtain(B, M, p0, p1, { yb = -10, yt = 14, tTop = 3, tBot = 6, windows 
     B.box(b - a, 0.9, 0.4, M.sand, cx, yt, cz, ang); B.solid(cx, cz, b - a, 0.5, ang, yt + 1.0, yt - 0.2); }
   // the wall itself, its top the walk
   const d = off(0) + 0.3, [fx, fz] = P(len / 2, d / 2); B.floor(fx, fz, len, d, ang, yt);
-  // steps up onto each bastion's top where the walk runs into it
+  // a straight masonry flight up onto each bastion's top where the walk runs into it, on the walk's centre line,
+  // parapets both sides, arriving at a landing just inside the bastion's rim
   const WC = 1.33, WW = 1.85;
   for (const [bx, bz, r, byt] of burjs) {
     const H = byt - yt, iv = within(L(WC), u, [bx, bz], r + 0.35); if (!iv || H < 0.05) continue;
-    const n = Math.ceil(H / 0.42), rise = H / n, run = 0.5;
-    for (const [t0, dir] of [[iv[0], -1], [iv[1], 1]]) { if (t0 < 0 || t0 > len) continue;
+    const Ls = Math.max(2, Math.round(H / 0.18)) * 0.29;
+    for (const [t0, dir] of [[iv[0], -1], [iv[1], 1]]) { const tf = t0 + dir * Ls; if (t0 < 0 || t0 > len || tf < -0.3 || tf > len + 0.3) continue; // (not where the walk runs straight into the gatehouse)
       const [lx, lz] = P(t0 - dir * 0.6, WC); B.box(1.2, H, WW, M.sand, lx, yt, lz, ang); B.floor(lx, lz, 1.2, WW, ang, byt);
-      for (let i = 1; i < n; i++) { const top = byt - i * rise, tm = t0 + dir * (i - 0.5) * run, [sx, sz] = P(tm, WC);
-        B.box(run, top - yt, WW, M.sandFine, sx, yt, sz, ang); B.floor(sx, sz, run, WW, ang, top);
-        for (const o of [0.2, 2.72]) { const [rx, rz] = P(tm, o); B.solid(rx, rz, run, 0.5, ang, top + 1.0, top - 0.2); if (top > yt + 0.85 && o < 1) B.box(run, 0.9, 0.4, M.sand, rx, top, rz, ang); } }
+      const [fx, fz] = P(tf, WC);
+      B.staircase({ plan: 'straight', style: 'masonry', mat: M.sand, trim: M.sandFine, x: fx, z: fz, ry: Math.atan2(-dir * ux, -dir * uz), y0: yt, y1: byt, w: 1.6, sides: ['rail', 'rail'], base: yt });
     }
   }
   for (let i = 0; i < windows; i++) { const u = (i + 1) / (windows + 1), o = off(9.5);
@@ -264,9 +272,9 @@ function buildFort(kit, lightsLeft) {
   const BURJ = []; // [x, z, r, top, chhatri]
   for (const s of [-1, 1]) BURJ.push([s * 38.6, 36.6, 8, WT + 2, 2.4], [s * 41, 6, 6, WT + 1, 0], [s * 41.2, -21.6, 7, WT + 1.5, 2], [s * 23.4, -41.2, 7, WT + 1.5, 0], [s * 13.8, 41.5, 5.8, WT + 3, 2.0]); // front corners, mid sides, rear corners, rear, the gate's
   BURJ.push([0, -41.5, 5.5, WT + 1, 0]);
-  // the wall walks: up from the courtyard by stairs over the side arcades' roofs (at z ~ 18.5), and joined to the palace
-  // wings' roofs where the rear chamfers pass behind them
-  const gaps = []; for (const s of [-1, 1]) gaps.push([s * 38, 18.5, 1.1], [s * 29.86, -29.16, 3.5]);
+  // the wall walks: up from the courtyard by a stair on each side arcade's roof, against the curtain wall (arriving at
+  // z ~ 23.2), and joined to the palace wings' roofs where the rear chamfers pass behind them
+  const gaps = []; for (const s of [-1, 1]) gaps.push([s * 38, 23.24, 0.85], [s * 29.86, -29.16, 3.5]);
   const walls = [[[-34, 36], [-9, 36], 1], [[9, 36], [34, 36], 1]]; for (let i = 0; i + 1 < outline.length; i++) walls.push([outline[i], outline[i + 1], [0, 2, 1, 0, 1, 2, 0][i]]);
   for (const [p0, p1, windows] of walls) curtain(B, M, p0, p1, { windows, burjs: BURJ, gaps });
   const onWalk = (x, z) => walls.some(([p0, p1]) => { const dx = p1[0] - p0[0], dz = p1[1] - p0[1], len = Math.hypot(dx, dz), ux = dx / len, uz = dz / len; let nx = uz, nz = -ux; if (nx * (p0[0] + p1[0]) + nz * (p0[1] + p1[1]) < 0) { nx = -nx; nz = -nz; }
@@ -299,7 +307,7 @@ function buildFort(kit, lightsLeft) {
   for (const s of [-1, 1]) { B.box(3.2, 0.5, 3.2, M.sandFine, s * (GW - 1.8), GH, GZ1 - 1.8); B.chhatri(1.4, 2.2, M.sandFine, s * (GW - 1.8), GH + 0.5, GZ1 - 1.8, { cols: 6 }); }
   for (const s of [-1, 1]) { lantern(F, M, s * (PW + 1.0), YC + AH - 1.2, GZ1 + 0.95, 0.4); B.box(0.12, 0.12, 1.0, M.dark, s * (PW + 1.0), YC + AH - 1.2, GZ1 + 0.5); }
   // the approach: broad steps up to the gate, between low walls
-  B.stairs(11, 1.0, YC / 6, 6, M.sandFine, 0, 0, GZ1 + 6, PI);
+  B.staircase({ plan: 'straight', style: 'masonry', mat: M.sandFine, trim: M.sandFine, x: 0, z: GZ1 + 6, ry: PI, y0: 0, y1: YC, w: 11, riseT: 0.25, going: 1.0, sides: ['open', 'open'], base: -1.5 });
   for (const s of [-1, 1]) { B.box(0.8, 1.6, 6.2, M.sand, s * 5.9, 0, GZ1 + 3); B.solid(s * 5.9, GZ1 + 3, 0.8, 6.2, 0, 2.2); B.cyl(0.35, 0.35, 0.6, M.sandFine, s * 5.9, 1.6, GZ1 + 5.8, 12); }
 
   // ----- the courtyard -----
@@ -324,29 +332,30 @@ function buildFort(kit, lightsLeft) {
   for (const [x, z] of [[-2.6, 31], [2.6, 31], [-2.6, 22], [2.6, 22], [-2.6, -1], [2.6, -1], [-14, PZ - 2.6], [-14, PZ + 2.6], [14, PZ - 2.6], [14, PZ + 2.6]]) {
     B.box(0.5, 1.6, 0.5, M.sandFine, x, YC, z); B.box(0.36, 0.5, 0.36, M.warm, x, YC + 1.6, z); B.box(0.6, 0.12, 0.6, M.sandFine, x, YC + 2.1, z); B.dome(0.28, M.sandFine, x, YC + 2.22, z, { finial: M.brass, seg: 8 });
   }
-  // side arcades (dalans) along the walls
+  // side arcades (dalans) along the walls: seven bays, the middle one on the courtyard's cross axis (z = PZ) closed by a
+  // wall, against which a broad masonry stair climbs from the cross path to the dalan's roof terrace; on the terrace a
+  // second flight rises against the curtain wall to the wall walk. Mirrored on the two sides
   for (const s of [-1, 1]) {
-    const X = s * 33, Z0 = -10, Z1 = 32, n = 7, bay = (Z1 - Z0) / n;
-    for (let i = 0; i < n; i++) B.arch(bay - 1.0, 4.6, 0.5, 0.8, M.sandFine, X, YC, Z0 + (i + 0.5) * bay, PI / 2);
+    const X = s * 33, Z0 = PZ - 21, Z1 = PZ + 21, n = 7, bay = (Z1 - Z0) / n, mid = 3;
+    for (let i = 0; i < n; i++) if (i !== mid) B.arch(bay - 1.0, 4.6, 0.5, 0.8, M.sandFine, X, YC, Z0 + (i + 0.5) * bay, PI / 2);
+    B.box(0.8, 5.1, bay, M.sand, X, YC, PZ); B.solid(X, PZ, 0.8, bay, 0, YC + 5.1); // the middle bay, walled
     for (let i = 0; i <= n; i++) { B.solid(X, Z0 + i * bay, 0.8, 1.0, 0, YC + 5.1); B.box(1.3, 0.5, 1.3, M.sandFine, X, YC, Z0 + i * bay); }
     B.box(0.8, 0.5, Z1 - Z0 + 1, M.sandFine, X, YC + 5.1, (Z0 + Z1) / 2); B.box(5.6, 0.35, Z1 - Z0 + 1, M.sand, X + s * 2.7, YC + 5.6, (Z0 + Z1) / 2);
-    for (const [a, b] of [[Z0 - 0.7, 12.3], [22.8, Z1 + 0.7]]) B.add(new THREE.BoxGeometry(1.3, 0.1, b - a), M.sandFine, X - s * 0.6, YC + 5.45, (a + b) / 2, 0, 0, s * 0.25); // the eave, cut where the stairs climb past
-    // the arcade's roof is a terrace: a stair up to it from the courtyard, and a second stair on it, against the curtain
-    // wall, up to the wall walk
-    const YR = YC + 5.95, XR = X + s * 2.5; // roof top, its middle (it runs from the arcade's front to the wall at 38)
+    const SW1 = 3.0, sa = PZ - SW1 / 2 - 0.4, sb = PZ + SW1 / 2 + 0.4; // the stair's width, and the stretch of the front it covers
+    for (const [a, b] of [[Z0 - 0.7, sa], [sb, Z1 + 0.7]]) B.add(new THREE.BoxGeometry(1.3, 0.1, b - a), M.sandFine, X - s * 0.6, YC + 5.45, (a + b) / 2, 0, 0, s * 0.25); // the eave
+    const YR = YC + 5.95; // the roof terrace (it runs from the arcade's front to the wall at 38)
     B.floor(X + s * 2.3, (Z0 + Z1) / 2, 5.4, Z1 - Z0 + 1, 0, YR, 0.85);
-    for (const [a, b] of [[Z0 - 0.5, 20.1], [22.3, Z1 + 0.5]]) { B.parapet(X - s * 0.2, a, X - s * 0.2, b, YR, 0.3, M.sandFine, { h: 0.7, every: 0.9 }); B.solid(X - s * 0.2, (a + b) / 2, 0.4, b - a, 0, YR + 1.0, YR - 0.2); }
+    for (const [a, b] of [[Z0 - 0.5, sa], [sb, Z1 + 0.5]]) { B.parapet(X - s * 0.2, a, X - s * 0.2, b, YR, 0.3, M.sandFine, { h: 0.7, every: 0.9 }); B.solid(X - s * 0.2, (a + b) / 2, 0.4, b - a, 0, YR + 1.0, YR - 0.2); }
     for (const z of [Z0 - 0.35, Z1 + 0.35]) rail(B, M.sandFine, X - s * 0.4, z, s * 38, z, YR);
-    const n1 = 15, r1 = (YR - YC) / n1; B.stairs(1.6, 0.5, r1, n1, M.sandFine, s * 31.7, YC, 12.8, 0); // up from the courtyard, beside the arcade
-    for (let i = 0; i < n1; i++) for (const x of [31.0, 32.4]) { const top = YC + (i + 1) * r1, z = 12.8 + (i + 0.5) * 0.5; B.box(0.2, 0.9, 0.52, M.sandFine, s * x, top, z); B.solid(s * x, z, 0.25, 0.5, 0, top + 1.0, top - 0.2); }
-    B.box(2.7, YR - YC, 2.2, M.sandFine, s * 32.25, YC, 21.2); B.floor(s * 32.25, 21.2, 2.7, 2.2, 0, YR); // its landing, onto the roof
-    rail(B, M.sandFine, s * 31.0, 20.1, s * 31.0, 22.3, YR, 0.2); rail(B, M.sandFine, s * 30.9, 22.2, s * 32.7, 22.2, YR, 0.2);
-    const n2 = 17, r2 = (WT - YR) / n2; // on the roof, rising toward the back (-z) to the wall walk
-    flight(B, M.sandFine, 2.0, 0.45, r2, n2, s * 36.95, YR, 27.0, PI, { rail: s, below: r2 + 0.2 });
-    B.box(2.45, WT - YR, 2.2, M.sandFine, s * 37.175, YR, 18.5); B.floor(s * 37.175, 18.5, 2.45, 2.2, 0, WT, WT - YR + 0.1);
-    rail(B, M.sand, s * 36.05, 17.5, s * 36.05, 19.6, WT, 0.25); rail(B, M.sand, s * 35.95, 17.5, s * 38, 17.5, WT, 0.25);
+    // up from the courtyard: on the cross axis, rising toward the wall, arriving at the roof's front edge
+    const n1 = Math.round((YR - YC) / 0.18), L1 = n1 * 0.29, xf = X - s * 0.4; // xf: the arcade's front face
+    B.staircase({ plan: 'straight', style: 'masonry', mat: M.sand, trim: M.sandFine, x: xf - s * L1, z: PZ, ry: s * PI / 2, y0: YC, y1: YR, w: SW1, sides: ['rail', 'rail'], base: YC });
+    // on the roof: against the curtain wall, rising toward the front, to a landing beside the wall walk
+    const ZS = PZ + 2.0, WS = 1.6, XS = s * (38 - 0.05 - WS / 2);
+    const st = B.staircase({ plan: 'straight', style: 'masonry', mat: M.sand, trim: M.sandFine, x: XS, z: ZS, ry: 0, y0: YR, y1: WT, w: WS, sides: s > 0 ? ['rail', 'wall'] : ['wall', 'rail'], base: YR, topLanding: 1.6 });
+    const ze = ZS + st.L + 1.6 + 0.14; B.rail({ style: 'masonry', mat: M.sand, trim: M.sandFine }, XS - s * (WS / 2 + 0.28), ze, s * 38, ze, WT); // across the landing's end
     B.box(0.2, 4, Z1 - Z0, M.dark, s * 37.8, YC, (Z0 + Z1) / 2); // shade on the back wall
-    for (let i = 0; i < n; i++) B.box(0.3, 2.4, 1.4, M.warm, s * 37.75, YC + 1.2, Z0 + (i + 0.5) * bay); // doorways lit within
+    for (let i = 0; i < n; i++) if (i !== mid) B.box(0.3, 2.4, 1.4, M.warm, s * 37.75, YC + 1.2, Z0 + (i + 0.5) * bay); // doorways lit within
   }
 
   // ----- the palace (mahal) -----
@@ -354,7 +363,8 @@ function buildFort(kit, lightsLeft) {
   const AW = 5.1, AH2 = 7.6, AT = AH2 + 0.45, SP = AH2 - AW / 2 * 1.25; // the hall's arches: width, height, top, springing
   const HZ0 = -14, HZ1 = -36, HX = 18; // the hall: front arcade at z = -14, back wall at -36, sides at +-18
   B.slab(64, 26.1, YP + 1, M.sand, 0, YP, -24.95);
-  B.stairs(36, 0.6, (YP - YC) / 3, 3, M.sandFine, 0, YC, -10.1, PI);
+  B.staircase({ plan: 'straight', style: 'masonry', mat: M.sandFine, trim: M.sandFine, x: 0, z: -10.1, ry: PI, y0: YC, y1: YP, w: 36, going: 0.36, sides: ['open', 'open'], base: YC });
+  for (const s of [-1, 1]) { B.box(0.8, 1.1, 0.8, M.sandFine, s * 18.4, YC, -10.5); B.box(0.95, 0.12, 0.95, M.sandFine, s * 18.4, YC + 1.1, -10.5); B.dome(0.3, M.sandFine, s * 18.4, YC + 1.22, -10.5, { seg: 10 }); B.solid(s * 18.4, -10.5, 0.8, 0.8, 0, YC + 1.5); } // pedestals
   // hall walls
   B.wall(-HX - 0.6, HZ1 - 0.6, HX + 0.6, HZ1 - 0.6, YH - YP, 1.2, M.plaster, YP);
   B.wall(-HX - 0.6, HZ0, -HX - 0.6, HZ1 - 1.2, YH - YP, 1.2, M.plaster, YP);
@@ -376,14 +386,36 @@ function buildFort(kit, lightsLeft) {
   for (const s of [-1, 1]) for (const z of rows) B.box(0.5, YH - YP, 1.0, M.plaster, s * (HX - 0.2), YP, z); // pilasters where the arches meet the walls
   // marble floor, coffered wooden ceiling
   B.box(36, 0.04, 22, M.marble, 0, YP, (HZ0 + HZ1) / 2);
-  B.box(37.2, 0.14, 23.2, M.darkWood, 0, YH - 0.14, (HZ0 + HZ1) / 2 - 0.6);
-  for (let i = 0; i <= 12; i++) B.box(0.22, 0.3, 22, M.wood, -18 + i * 3, YH - 0.44, (HZ0 + HZ1) / 2);
-  for (let j = 0; j <= 7; j++) B.box(36, 0.3, 0.22, M.wood, 0, YH - 0.44, HZ0 - j * 3.14);
+  // the palace stair: a mirrored pair of marble dog-leg stairs in the hall's two back corners (the end bays behind the
+  // second row of arches), from the hall up to the upper gallery. The first flight rises along the bay toward the back
+  // wall, a half landing turns it, the second climbs back against the side wall between it and a spine wall and comes
+  // up through a stairwell in the gallery's floor. UY: the gallery's floor (above the hall's ceiling)
+  const UY = YH + 0.7, PSW = 1.6, PSG = 0.4, PSZ = -36 + PSW; // flight width, spine, the half landing's front
+  const psN = Math.round((UY - YP) / 0.18), psN1 = Math.ceil(psN / 2), psRise = (UY - YP) / psN, psM = YP + psN1 * psRise, psL = psN1 * 0.29, PSF = PSZ + psL; // PSF: the foot line
+  const PSH = { z0: -32.4, z1: PSF + 0.05, x0: HX - PSW - PSG, x1: HX + 0.15 }; // the stairwell, over the upper flight (x for the east side)
+  const psHoles = (cx0, cz0) => [-1, 1].map((s) => ({ cx: s * (PSH.x0 + PSH.x1) / 2 - cx0, cz: (PSH.z0 + PSH.z1) / 2 - cz0, w: PSH.x1 - PSH.x0, d: PSH.z1 - PSH.z0 }));
+  for (const s of [-1, 1]) {
+    const x1 = s * (HX - PSW - PSG - PSW / 2), x2 = s * (HX - PSW / 2), xs = s * (HX - PSW - PSG / 2), G = { style: 'grand', mat: M.marble, trim: M.marbleWhite };
+    B.staircase({ plan: 'straight', ...G, x: x1, z: PSF, ry: PI, y0: YP, y1: psM, w: PSW, sides: s > 0 ? ['wall', 'rail'] : ['rail', 'wall'], base: YP });
+    B.box(2 * PSW + PSG, psM - YP, PSW, M.marble, s * (HX - PSW - PSG / 2), YP, PSZ - PSW / 2); B.floor(s * (HX - PSW - PSG / 2), PSZ - PSW / 2, 2 * PSW + PSG, PSW, 0, psM); // the half landing
+    B.box(2 * PSW + PSG + 0.1, 0.08, PSW + 0.05, M.marbleWhite, s * (HX - PSW - PSG / 2), psM - 0.08, PSZ - PSW / 2);
+    B.rail(G, s * (HX - 2 * PSW - PSG - 0.14), PSZ, s * (HX - 2 * PSW - PSG - 0.14), -36, psM);
+    B.staircase({ plan: 'straight', ...G, x: x2, z: PSZ, ry: 0, y0: psM, y1: UY, w: PSW, sides: ['wall', 'wall'], base: YP });
+    // the spine wall between the flights: up to a parapet beside the stairwell, behind it only to the hall's ceiling
+    B.box(PSG, UY + 1.0 - YP, PSF - PSH.z0, M.marbleWhite, xs, YP, (PSF + PSH.z0) / 2); B.box(PSG, YH - YP, PSH.z0 - PSZ, M.marbleWhite, xs, YP, (PSH.z0 + PSZ) / 2);
+    B.box(PSG + 0.16, 0.1, PSF - PSH.z0, M.marbleWhite, xs, UY + 1.0, (PSF + PSH.z0) / 2); B.solid(xs, (PSF + PSH.z0) / 2, PSG, PSF - PSH.z0, 0, UY + 1.1); B.solid(xs, (PSH.z0 + PSZ) / 2, PSG, PSH.z0 - PSZ, 0, YH);
+    B.rail(G, xs + s * PSG / 2, PSH.z0 - 0.14, s * (HX + 0.2), PSH.z0 - 0.14, UY); // across the stairwell's back
+  }
+  holeSlab(B, M.darkWood, 37.2, 23.2, 0.14, 0, YH, (HZ0 + HZ1) / 2 - 0.6, psHoles(0, (HZ0 + HZ1) / 2 - 0.6));
+  for (let i = 0; i <= 12; i++) { const x = -18 + i * 3;
+    for (const [a, b] of Math.abs(x) > PSH.x0 ? [[HZ0, PSH.z1], [PSH.z0, HZ1]] : [[HZ0, HZ1]]) B.box(0.22, 0.3, a - b, M.wood, x, YH - 0.44, (a + b) / 2); }
+  for (let j = 0; j <= 7; j++) { const z = HZ0 - j * 3.14, cut = z > PSH.z0 - 0.15 && z < PSH.z1 + 0.15;
+    B.box(cut ? 2 * PSH.x0 : 36, 0.3, 0.22, M.wood, 0, YH - 0.44, z); }
   // blind cusped arches round the inner walls
-  for (let i = 0; i < 6; i++) if (i !== 2 && i !== 3) B.arch(4.0, 5.4, 0.3, 0.12, M.marbleWhite, -15 + i * 6, YP, HZ1 + 0.06);
-  for (const s of [-1, 1]) for (const z of [-17, -30.5]) B.arch(3.6, 5.0, 0.3, 0.12, M.marbleWhite, s * (HX - 0.06), YP, z, PI / 2);
+  for (let i = 0; i < 6; i++) if (i === 1 || i === 4) B.arch(4.0, 5.4, 0.3, 0.12, M.marbleWhite, -15 + i * 6, YP, HZ1 + 0.06);
+  for (const s of [-1, 1]) for (const z of [-17]) B.arch(3.6, 5.0, 0.3, 0.12, M.marbleWhite, s * (HX - 0.06), YP, z, PI / 2);
   // the dais at the back, with a marble baldachin under a gilded bangla roof
-  B.stairs(9, 0.4, 0.3, 4, M.marble, 0, YP, -29.9, PI);
+  B.staircase({ plan: 'straight', style: 'grand', mat: M.marble, trim: M.marbleWhite, x: 0, z: -29.9, ry: PI, y0: YP, y1: YP + 1.2, w: 9, going: 0.23, sides: ['open', 'open'], base: YP });
   B.slab(12, 4.5, 1.25, M.marble, 0, YP + 1.2, -33.75); B.solid(0, -33.75, 12, 4.4, 0, YP + 1.2);
   for (const s of [-1, 1]) B.box(1.5, 1.2, 4.5, M.marbleWhite, s * 6.75, YP, -33.75);
   { const yd = YP + 1.2; for (const [x, z] of [[-2.2, -32], [2.2, -32], [-2.2, -35.2], [2.2, -35.2]]) B.column(0.14, 3.0, M.marbleWhite, x, yd, z, { seg: 10 });
@@ -417,41 +449,59 @@ function buildFort(kit, lightsLeft) {
   // the wings' upper storey: a jharokha each, flat roofs with a parapet and a chhatri
   for (const s of [-1, 1]) {
     const cx = s * ECX, w = EX1 - EX0 + 1, d = EZ0 - EZ1, zc = (EZ0 + EZ1) / 2;
-    B.box(w + 0.4, 0.5, d + 0.4, M.sandFine, cx, YE, zc); B.box(w, 4.6, d, M.sand, cx, YE + 0.5, zc);
+    B.box(w + 0.4, 0.5, d + 0.4, M.sandFine, cx, YE, zc);
+    // the upper storey: solid, but under the palace's side block (x < XB) only up to the hall's ceiling, where the side
+    // block's stair hall begins. The roof likewise stops at the side block, but for a strip in front of it
+    const XB = 24, xi = s * EX0 - s * 0.5, xo = s * EX1 + s * 0.5, SZF = HZ0 - 0.4;
+    B.box(Math.abs(xo - s * XB), 4.6, d, M.sand, (xo + s * XB) / 2, YE + 0.5, zc);
+    B.box(XB - Math.abs(xi), 4.6, EZ0 - SZF, M.sand, (xi + s * XB) / 2, YE + 0.5, (EZ0 + SZF) / 2);
+    B.box(XB - Math.abs(xi), YH - YE - 0.5, SZF - EZ1, M.sand, (xi + s * XB) / 2, YE + 0.5, (SZF + EZ1) / 2);
     const WF = frame(B, cx, 0, EZ0 + 0.2, 0); jharokha(WF, M, 0, YE + 1.4, 3.0, 1.2);
     for (const x of [-4, 4]) { WF.box(1.1, 2.1, 0.05, M.warm, x, YE + 1.4, -0.17); WF.arch(1.2, 2.2, 0.2, 0.2, M.sandFine, x, YE + 1.4, -0.1); }
-    B.box(w + 0.6, 0.35, d + 0.6, M.sandFine, cx, YE + 5.1, zc);
-    const yp = YE + 5.45, x0 = cx - w / 2, x1 = cx + w / 2;
+    const yp = YE + 5.45, x0 = cx - w / 2, x1 = cx + w / 2, ro = xo + s * 0.3, ri = xi - s * 0.3, rz0 = EZ0 + 0.3, rz1 = EZ1 - 0.3;
+    const roofs = [[(ro + s * XB) / 2, zc, Math.abs(ro - s * XB), rz0 - rz1], [(ri + s * XB) / 2, (rz0 + SZF) / 2, XB - Math.abs(ri), rz0 - SZF]];
+    for (const [rx, rz, rw, rd] of roofs) B.box(rw, 0.35, rd, M.sandFine, rx, YE + 5.1, rz);
     B.parapet(x0, EZ0 + 0.1, x1, EZ0 + 0.1, yp, 0.35, M.sandFine, { h: 0.8, every: 1.0 }); B.parapet(cx + s * w / 2, EZ0, cx + s * w / 2, -25, yp, 0.35, M.sandFine, { h: 0.8, every: 1.0 });
     B.chhatri(2.0, 2.6, M.sandFine, cx + s * 2.5, yp, -24, { cols: 6 });
     // the roof is walkable: it meets the wall walk where the rear chamfer passes behind it (no parapet there), and
     // leads to the palace's upper gallery and terrace. Under it: the east chamber (the west wing is closed)
-    B.floor(cx, zc, w + 0.6, d + 0.6, 0, yp, s > 0 ? yp - YE : 1e4);
+    for (const [rx, rz, rw, rd] of roofs) B.floor(rx, rz, rw, rd, 0, yp, s > 0 ? yp - YE : 1e4);
     B.solid((x0 + x1) / 2, EZ0 + 0.1, w + 0.6, 0.45, 0, yp + 1.2, yp - 0.2); B.solid(cx + s * w / 2, (EZ0 - 25) / 2, 0.45, EZ0 + 25 + 0.3, 0, yp + 1.2, yp - 0.2);
     rail(B, M.sandFine, s * 18.5, EZ0 + 0.3, s * 18.5, HZ0 + 0.4, yp, 0.25); // over the hall's arcade
     rail(B, M.sandFine, s * 24, EZ1 - 0.15, s * 27.6, EZ1 - 0.15, yp, 0.3); // over the palace's back court
   }
 
   // ----- the palace's upper storeys -----
-  // the second storey: a long gallery over the audience hall (x +-18.2, z -14.4 .. -37.2), its floor UY. Its three
-  // jharokhas on the front open from it over the courtyard. It is reached from the wings' roofs (YW), through a short
-  // passage in each of the solid side blocks (x 18.2 .. 24) and down a few steps
-  const UY = YH + 0.7, YW = YE + 5.45, GZC = -25.8, YPT = YW + 2.6; // gallery floor, wing roofs, the gallery's middle, passage top
-  B.box(36.4, UY - YH, 22.8, M.sand, 0, YH, GZC); B.box(36.4, 0.04, 22.8, M.marble, 0, UY - 0.03, GZC);
-  B.floor(0, -25.4, 36.4, 23.6, 0, UY, UY - YH + 0.2); // reaches out through the jharokhas' doorways
+  // the second storey: a long gallery over the audience hall (x +-18.2, z -14.4 .. -37.2), its floor UY, reached by the
+  // palace stair from the hall (its stairwells in the back corners). Its three jharokhas on the front open from it over
+  // the courtyard. Each side block (x 18.2 .. 24) holds a stair hall: from a doorway off the gallery a masonry stair
+  // climbs against the outer wall to a landing at the wing's roof (YW: a door out onto it, and so to the wall walks)
+  // and on up through the roof to the terrace (YT2)
+  const YW = YE + 5.45, GZC = -25.8, YT2 = Y2 + 0.35;
+  holeSlab(B, M.sand, 36.4, 22.8, UY - YH - 0.04, 0, UY - 0.04, GZC, psHoles(0, GZC));
+  holeSlab(B, M.marble, 36.4, 22.8, 0.04, 0, UY, GZC, psHoles(0, GZC), UY - YH + 0.2);
+  B.floor(0, HZ0 - 0.2, 36.4, 0.8, 0, UY, UY - YH + 0.2); // out to the jharokhas' doorways
   B.box(36.4, Y2 - YH, 0.8, M.sand, 0, YH, -37.6); B.solid(0, -37.6, 36.4, 0.8, 0, Y2); // back wall
-  for (const s of [-1, 1]) { const bx = s * 21.1; // the side blocks, a passage through each
-    B.box(5.8, Y2 - YH, 12.4, M.sand, bx, YH, -20.6); B.solid(bx, -20.6, 5.8, 12.4, 0, Y2);
-    B.box(5.8, Y2 - YH, 8.8, M.sand, bx, YH, -33.6); B.solid(bx, -33.6, 5.8, 8.8, 0, Y2);
-    B.box(5.8, YW - YH, 2.4, M.sand, bx, YH, -28); B.floor(bx + s * 0.15, -28, 6.1, 2.4, 0, YW, YW - YH);
-    B.box(5.8, Y2 - YPT, 2.4, M.sand, bx, YPT, -28);
-    for (const x of [s * 18.3, s * 23.9]) B.arch(1.8, YPT - YW - 0.05, 0.3, 0.2, M.sandFine, x, YW, -28, PI / 2);
-    B.box(6.0, 0.03, 1.4, M.fabric, bx, YW, -28); // a runner
-    // inside: a landing at the passage, steps down along the side wall to the gallery floor
-    B.box(2.6, YW - UY, 2.8, M.sandFine, s * 16.9, UY, -27.8); B.floor(s * 16.9, -27.8, 2.6, 2.8, 0, YW, YW - UY + 0.1);
-    flight(B, M.sandFine, 1.8, 0.5, (YW - UY) / 6, 6, s * 17.3, UY, -23.6, PI, { rail: s, below: 0.6 });
-    rail(B, M.sandFine, s * 15.7, -26.4, s * 15.7, -29.15, YW, 0.2); rail(B, M.sandFine, s * 15.6, -29.1, s * 18.2, -29.1, YW, 0.2); rail(B, M.sandFine, s * 15.6, -26.5, s * 16.4, -26.5, YW, 0.2);
-    B.zone(bx, -28, 5.8, 2.4, YPT - 0.1, 0, 'The upper gallery', 2.5, YW - 0.3);
+  const SH = []; // the stair halls' terrace openings
+  for (const s of [-1, 1]) {
+    const XI = s * 18.4, XO = s * 23.8, xc = s * 21.1, SZF = HZ0 - 0.4, SZB = -31.0, szc = (SZF + SZB) / 2, SWd = 1.5, sx = s * (23.6 - SWd / 2);
+    const sides = s > 0 ? ['wall', 'rail'] : ['rail', 'wall'], MS = { plan: 'straight', style: 'masonry', mat: M.sand, trim: M.sandFine, ry: PI, w: SWd, sides, base: UY };
+    const zA = -19.0, nA = Math.round((YW - UY) / 0.18), zL = zA - nA * 0.29, zB = zL - 2.0; // the first flight's foot, its top, the landing's end
+    B.wall(XI, SZF, XI, -37.2, Y2 - YH, 0.4, M.sand, YH, [{ u: SZF + 17.5, w: 1.8, h: 3.0, y0: UY - YH, type: 'cusped', door: true }]);
+    B.wall(XO, SZF, XO, -37.2, Y2 - YH, 0.4, M.sand, YH, [{ u: SZF - (zL + zB) / 2, w: 1.5, h: 2.6, y0: YW - YH, type: 'cusped', door: true }]);
+    B.box(5.8, Y2 - YH, SZB + 37.2, M.sand, xc, YH, (SZB - 37.2) / 2); B.solid(xc, (SZB - 37.2) / 2, 5.8, SZB + 37.2, 0, Y2); // solid behind
+    B.box(5.0, UY - YH, SZF - SZB, ST.pave, xc, YH, szc); B.floor(xc, szc, 5.0, SZF - SZB, 0, UY);
+    for (const x of [XI + s * 0.21, XO - s * 0.21]) B.box(0.04, 0.12, SZF - SZB, M.sandFine, x, UY, szc); // skirtings
+    B.box(0.3, 0.3, SZF - SZB, M.sandFine, XI + s * 0.35, Y2 - 0.3, szc); B.box(0.3, 0.3, SZF - zB + 1.2, M.sandFine, XO - s * 0.35, Y2 - 0.3, (SZF + zB - 1.2) / 2); // cornices (not over the stairwell)
+    B.floor(XI, -17.5, 0.6, 1.8, 0, UY); B.floor(XO, (zL + zB) / 2, 0.6, 1.5, 0, YW); // thresholds
+    B.staircase({ ...MS, x: sx, z: zA, y0: UY, y1: YW, topLanding: zL - zB });
+    const stB = B.staircase({ ...MS, x: sx, z: zB, y0: YW, y1: YT2 });
+    B.arch(1.8, 3.0, 0.2, 0.08, M.sandFine, s * 18.64, UY, -17.5, PI / 2); // door frames
+    for (const x of [s * 23.56, s * 24.04]) B.arch(1.5, 2.6, 0.2, 0.08, M.sandFine, x, YW, (zL + zB) / 2, PI / 2);
+    B.arch(1.8, 3.0, 0.25, 0.12, M.marbleWhite, s * 18.14, UY, -17.5, PI / 2); // the doorway's frame on the gallery's side
+    lantern(F, M, s * 20.0, Y2 - 0.3, -17.0, 0.9); lantern(F, M, s * 20.0, Y2 - 0.3, -25.5, 0.9);
+    B.zone(xc, szc, 5.0, SZF - SZB, Y2 - 0.1, 0, 'The palace stair', 2.5, UY - 0.3);
+    SH.push({ s, x0: s * (sx - s * (SWd / 2 + 0.28)) , x1: 23.65, z0: zB - 1.3, z1: zB - stB.L - 0.03 }); // x0, x1 unsigned
   }
   B.box(49.6, 0.5, 1.6, M.sandFine, 0, YH, HZ0 - 0.2); // floor band
   const upOps = [], upWin = [-15.5, -6, 6, 15.5];
@@ -468,24 +518,21 @@ function buildFort(kit, lightsLeft) {
   // inside the gallery: a wooden ceiling on beams, blind arches round the walls, lanterns, a long carpet
   B.box(36.4, 0.15, 22.8, M.darkWood, 0, Y2 - 0.15, GZC); for (let i = 0; i <= 12; i++) B.box(0.22, 0.28, 22.8, M.wood, -18 + i * 3, Y2 - 0.43, GZC);
   for (let i = 0; i < 6; i++) B.arch(3.6, 3.8, 0.3, 0.12, M.marbleWhite, -15 + i * 6, UY, -37.14);
-  for (const s of [-1, 1]) for (const z of [-17.5, -33.5]) B.arch(3.2, 3.6, 0.3, 0.12, M.marbleWhite, s * 18.14, UY, z, PI / 2);
+  for (const s of [-1, 1]) for (const z of [-34.3]) B.arch(3.2, 3.6, 0.3, 0.12, M.marbleWhite, s * 18.14, UY, z, PI / 2);
   B.box(4, 0.03, 18, M.fabric, 0, UY, -24.5);
   for (const x of [-12, 0, 12]) for (const z of [-19, -31]) lantern(F, M, x, Y2 - 0.43, z, 1.2);
   B.zone(0, GZC, 36.2, 22.6, Y2 - 0.3, 0, 'The upper gallery', 4, UY - 0.3);
   B.add(new THREE.BoxGeometry(50, 0.16, 1.8), M.sandFine, 0, Y2 - 0.05, HZ0 + 0.7, 0, 0.18);
   for (let i = 0; i < 25; i++) B.box(0.18, 0.5, 1.1, M.sandFine, -24 + i * 2, Y2 - 0.55, HZ0 + 0.55);
-  B.box(48.6, 0.35, 23.6, M.sandFine, 0, Y2, -26.3);
-  // the terrace on the gallery's roof: in front of and beside the third storey, up a stair from each wing's roof
-  const YT2 = Y2 + 0.35;
-  B.floor(0, -25.85, 48.6, 24.5, 0, YT2, 0.45);
+  // the terrace on the gallery's roof: in front of and beside the third storey, up the stair halls in the side blocks
+  holeSlab(B, M.sandFine, 48.6, 23.6, 0.35, 0, YT2, -26.3, SH.map((h) => ({ cx: h.s * (h.x0 + h.x1) / 2, cz: (h.z0 + h.z1) / 2 + 26.3, w: h.x1 - h.x0, d: h.z0 - h.z1 })), 0.45);
+  B.floor(0, HZ0 - 0.05, 48.6, 0.9, 0, YT2, 0.45);
+  for (const h of SH) { const R = { style: 'masonry', mat: M.sand, trim: M.sandFine }; // a parapet round each stairwell
+    B.rail(R, h.s * (h.x0 - 0.14), h.z0 + 0.28, h.s * (h.x0 - 0.14), h.z1, YT2); B.rail(R, h.s * (h.x0 - 0.28), h.z0 + 0.14, h.s * 23.9, h.z0 + 0.14, YT2); }
   B.parapet(-24, HZ0 + 0.1, 24, HZ0 + 0.1, YT2, 0.4, M.sandFine, { h: 0.9, every: 1.1 }); B.solid(0, HZ0 + 0.1, 48.4, 0.5, 0, YT2 + 1.2, YT2 - 0.2);
   for (const s of [-1, 1]) {
-    for (const [a, b] of [[HZ0, -17.4], [-20.9, -38]]) { B.parapet(s * 24.1, a, s * 24.1, b, YT2, 0.4, M.sandFine, { h: 0.9, every: 1.1 }); B.solid(s * 24.1, (a + b) / 2, 0.5, a - b, 0, YT2 + 1.2, YT2 - 0.2); }
+    for (const [a, b] of [[HZ0, -38]]) { B.parapet(s * 24.1, a, s * 24.1, b, YT2, 0.4, M.sandFine, { h: 0.9, every: 1.1 }); B.solid(s * 24.1, (a + b) / 2, 0.5, a - b, 0, YT2 + 1.2, YT2 - 0.2); }
     B.parapet(s * 19.5, -37.95, s * 24.1, -37.95, YT2, 0.3, M.sandFine, { h: 0.9, every: 1.1 }); B.solid(s * 21.8, -37.95, 4.8, 0.5, 0, YT2 + 1.2, YT2 - 0.2);
-    // the stair on the wing's roof, against the side block, rising toward the back, and its landing
-    flight(B, M.sandFine, 1.8, 0.5, (YT2 - YW) / 9, 9, s * 25.0, YW, -12.8, PI, { rail: -s, below: 0.6 });
-    B.box(1.9, YT2 - YW, 3.9, M.sandFine, s * 24.95, YW, -19.05); B.floor(s * 24.95, -19.05, 2.1, 3.9, 0, YT2, YT2 - YW + 0.1);
-    rail(B, M.sandFine, s * 25.8, -17.1, s * 25.8, -21.0, YT2, 0.2); rail(B, M.sandFine, s * 24.0, -20.9, s * 25.9, -20.9, YT2, 0.2);
   }
   // the back of the palace, over the rear wall: lit windows and jharokhas looking out over the land
   { const BF = frame(B, 0, 0, -41.55, PI); // +z: out of the rear wall
@@ -587,7 +634,7 @@ function buildAmphi(kit, lightsLeft) {
   B.slab(2 * SW, SZ0 - SZ1, YS + 0.2, M.sandFine, 0, YS, (SZ0 + SZ1) / 2);
   B.box(2 * SW - 0.4, 0.04, SZ0 - SZ1 - 0.4, M.darkWood, 0, YS, (SZ0 + SZ1) / 2);
   for (let i = 0; i < 9; i++) B.arch(1.5, 1.0, 0.3, 0.12, M.red, -18 + i * 4.5, 0.1, SZ0 + 0.05);
-  for (const s of [-1, 1]) B.stairs(3, 0.5, YS / 4, 4, M.sandFine, s * (SW + 2), 0, (SZ0 + SZ1) / 2, -s * PI / 2);
+  for (const s of [-1, 1]) B.staircase({ plan: 'straight', style: 'masonry', mat: M.sand, trim: M.sandFine, x: s * (SW + Math.round(YS / 0.18) * 0.29), z: (SZ0 + SZ1) / 2, ry: -s * PI / 2, y0: 0, y1: YS, w: 3, sides: ['rail', 'rail'], base: 0 }); // up onto the stage at its ends
   B.solid(0, SZ0 - 0.1, 2 * SW, 0.3, 0, YS - 0.05); // the stage front: climb by the side steps
   const BZ = SZ1 - 0.75, BH = 13, niches = [-16, -9, 9, 16], GY = YS + 6.9; // GY: the balcony and the backstage upper floor
   // the backdrop wall: three doors at stage level into the backstage hall, two doors above onto the balcony
@@ -614,19 +661,23 @@ function buildAmphi(kit, lightsLeft) {
     B.wall(-X, Z1, X, Z1, H, 0.5, M.sand, 0); B.wall(-X, Z0, -X, Z1, H, 0.5, M.sand, 0); B.wall(X, Z1, X, Z0, H, 0.5, M.sand, 0);
     B.slab(2 * X - 0.5, Z0 - Z1 - 0.25, YS, M.sandFine, 0, YS, ZM); B.box(2 * X - 0.6, 0.03, Z0 - Z1 - 0.4, M.darkWood, 0, YS, ZM);
     B.box(2 * X + 0.5, 0.5, 2.6, M.sand, 0, H, Z0 - 1.3); B.box(2 * X + 0.5, 0.5, 3.6, M.sand, 0, H, Z1 + 1.8); // roof, leaving a slot of sky
-    // the upper floor along the backdrop, on beams; railing on its open side
-    const UD = 2.6; B.slab(43.2, UD, 0.3, M.darkWood, -1.15, GY, Z0 - UD / 2); // reaches the top of the stairs
-    for (const x of [-18, -9, 0, 9, 16]) B.box(0.35, GY - YS - 0.3, 0.35, M.darkWood, x, YS, Z0 - UD + 0.2);
-    B.box(43.2, 0.08, 0.08, M.brass, -1.15, GY + 1.0, Z0 - UD); for (let i = 0; i <= 20; i++) B.box(0.05, 1.0, 0.05, M.brass, -22.75 + i * 43.2 / 20, GY, Z0 - UD);
-    B.solid(-1.15, Z0 - UD, 43.2, 0.2, 0, GY + 1.1, GY - 0.2);
-    // the stairs: along the east wall, rising toward the backdrop, arriving beside the upper floor
-    const n = 15, rise = (GY - YS) / n, run = 0.4; B.stairs(2.2, run, rise, n, M.sandFine, X - 1.45, YS, Z1 + 0.35, 0);
-    B.slab(2.4, Z0 - (Z1 + 0.35 + n * run), 0.3, M.darkWood, X - 1.45, GY, (Z0 + Z1 + 0.35 + n * run) / 2); // a landing at the top of the stairs
-    B.solid(X - 2.65, (Z1 + 0.35 + Z0 - UD) / 2, 0.15, Z0 - UD - Z1 - 0.35, 0, GY + 1.1); // a rail on the stairs' open side, up to the upper floor
-    // lanterns and a long table of props, for the players
-    for (const x of [-16, -6, 6]) { B.lathe([[0.05, 0], [0.3, 0.14], [0.32, 0.26], [0.001, 0.26]], M.brass, x, YS + 4.2, Z1 + 0.35, 10); B.lathe([[0.2, 0], [0.14, 0.28], [0.001, 0.6]], M.warm, x, YS + 3.7, Z1 + 0.35, 8); }
-    B.box(8, 0.9, 1.2, M.darkWood, -8, YS, Z1 + 1.4); B.solid(-8, Z1 + 1.4, 8, 1.2, 0, YS + 0.9);
-    for (const x of [-11, -5]) B.box(1.4, 1.9, 0.6, M.fabric, x, YS + 0.9, Z1 + 1.4); // costume chests and hangings
+    // the stair: two masonry flights against the back wall, mirrored, rising from the hall's ends toward its middle to a
+    // landing on the axis; from it a bridge crosses the hall to the upper floor, a timber gallery along the backdrop on
+    // posts, whose two doors open onto the balcony
+    const UD = 2.6, ZU = Z0 - UD, SWb = 1.5, zs = Z1 + 0.25 + SWb / 2, XL = 1.6; // upper floor depth and edge; flight width, its line; landing half-width
+    const nB = Math.round((GY - YS) / 0.18), LB = nB * 0.29, R = { style: 'masonry', mat: M.sand, trim: M.sandFine }, T = { style: 'timber', mat: M.darkWood, rail: M.darkWood, trim: M.wood };
+    for (const s of [-1, 1]) B.staircase({ plan: 'straight', ...R, x: s * (XL + LB), z: zs, ry: -s * PI / 2, y0: YS, y1: GY, w: SWb, sides: s > 0 ? ['wall', 'rail'] : ['rail', 'wall'], base: YS });
+    B.box(2 * XL, GY - YS, SWb, M.sand, 0, YS, zs); B.floor(0, zs, 2 * XL, SWb, 0, GY); B.box(2 * XL + 0.1, 0.08, SWb + 0.05, M.sandFine, 0, GY - 0.08, zs); // the landing
+    const zb0 = zs + SWb / 2, zbc = (zb0 + ZU) / 2; B.slab(2 * XL, ZU - zb0, 0.3, M.darkWood, 0, GY, zbc); // the bridge
+    for (const s of [-1, 1]) { B.box(0.3, 0.45, ZU - zb0 + 0.2, M.darkWood, s * (XL - 0.15), GY - 0.75, zbc); B.rail(T, s * XL, zb0, s * XL, ZU, GY); }
+    B.slab(2 * X - 0.5, UD, 0.3, M.darkWood, 0, GY, Z0 - UD / 2); // the upper floor, on beams and posts
+    B.box(2 * X - 0.5, 0.35, 0.3, M.darkWood, 0, GY - 0.65, ZU + 0.15);
+    for (const x of [-19, -11.5, -4, 4, 11.5, 19]) { B.box(0.35, GY - YS - 0.65, 0.35, M.darkWood, x, YS, ZU + 0.2); B.solid(x, ZU + 0.2, 0.35, 0.35, 0, GY - 0.3); }
+    for (const s of [-1, 1]) B.rail(T, s * XL, ZU, s * (X - 0.25), ZU, GY);
+    // lanterns on the walls, symmetric, lighting the flights; a long table of props and costume chests at the ends
+    for (const s of [-1, 1]) { for (const [x, z] of [[s * 17, Z1 + 0.45], [s * 5.2, Z0 - 0.45]]) { B.box(0.08, 0.08, 0.5, M.dark, x, YS + 4.5, z + (z > ZM ? 0.2 : -0.2)); B.lathe([[0.05, 0], [0.3, 0.14], [0.32, 0.26], [0.001, 0.26]], M.brass, x, YS + 4.2, z, 10); B.lathe([[0.2, 0], [0.14, 0.28], [0.001, 0.6]], M.warm, x, YS + 3.7, z, 8); } }
+    B.box(6, 0.9, 1.2, M.darkWood, -18.5, YS, Z1 + 1.2); B.solid(-18.5, Z1 + 1.2, 6, 1.2, 0, YS + 0.9);
+    for (const x of [17.5, 20.5]) { B.box(1.4, 1.9, 0.6, M.fabric, x, YS, Z1 + 0.65); B.solid(x, Z1 + 0.65, 1.4, 0.6, 0, YS + 1.9); } // costume chests and hangings
     B.zone(0, ZM, 2 * X - 0.5, Z0 - Z1 - 0.3, H - 0.1, 0, 'Backstage', 5);
   }
   for (const s of [-1, 1]) { const x = s * (SW + 3.5), z = BZ - 1;

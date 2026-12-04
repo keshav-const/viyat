@@ -125,33 +125,19 @@ function lattice(B, mat, cx, cz, y0, h, w0, w1, step, leg, brace) {
     if (i < n) { const c2 = C(y0 + h * (i + 1) / n); for (let k = 0; k < 4; k++) { const k2 = (k + 1) % 4; beam(B, mat, c[k], c2[k2], brace * 0.7); beam(B, mat, c[k2], c2[k], brace * 0.7); } }
   }
 }
-// a guard rail along a polyline [[x, z], ...] at floor height y; optionally a wall for walking
-function railing(B, mat, pts, y, { h = 1.1, post = 1.5, solid = false } = {}) {
-  for (let i = 0; i < pts.length - 1; i++) {
-    const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], len = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.ceil(len / post));
-    for (let k = i ? 1 : 0; k <= n; k++) { const t = k / n; B.box(0.06, h, 0.06, mat, x0 + (x1 - x0) * t, y, z0 + (z1 - z0) * t); }
-    rod(B, mat, [x0, y + h, z0], [x1, y + h, z1], 0.03, 6); rod(B, mat, [x0, y + h * 0.5, z0], [x1, y + h * 0.5, z1], 0.022, 5);
-    if (solid) B.solid((x0 + x1) / 2, (z0 + z1) / 2, len, 0.12, Math.atan2(-(z1 - z0), x1 - x0), y + h, y - 0.2); // people walk under it
-  }
-}
-// an open steel stair rising along +z (turned by ry2) from y0: treads are floors you stand on
-// t: how deep each tread is solid (default: down to the ground; pass the tread depth for a stair you can pass under)
-function stair(B, M, X, px, y0, pz, ry2, { w = 1.4, n = 20, run = 0.3, rise = 0.25, rails = [true, true], t = 1e4 } = {}) {
-  const c = Math.cos(ry2), s = Math.sin(ry2), P = (lx, lz) => [px + lx * c + lz * s, pz - lx * s + lz * c];
-  for (let i = 0; i < n; i++) {
-    const [hx, hz] = P(0, (i + 0.5) * run), yt = y0 + (i + 1) * rise;
-    B.box(w, 0.05, run + 0.03, X.grate, hx, yt - 0.05, hz, ry2);
-    const [nx, nz] = P(0, (i + 1) * run - 0.03); B.box(w, 0.012, 0.05, X.markY, nx, yt, nz, ry2);
-    B.floor(hx, hz, w, run, ry2, yt, t);
-  }
-  const L = Math.hypot(n * run, n * rise), ang = Math.atan2(rise, run);
-  [-1, 1].forEach((sx, k) => {
-    const [cx, cz] = P(sx * (w / 2 + 0.04), n * run / 2);
-    B.add(new THREE.BoxGeometry(0.06, 0.3, L + 0.2), M.steel, cx, y0 + n * rise / 2 - 0.1, cz, ry2, -ang);
-    if (!rails[k]) return;
-    B.add(new THREE.BoxGeometry(0.05, 0.05, L), M.paint, cx, y0 + n * rise / 2 + 1.0, cz, ry2, -ang);
-    for (const f of [0, 0.5, 1]) { const [qx, qz] = P(sx * (w / 2 + 0.04), Math.min(n - 0.5, Math.max(0.5, f * n)) * run); B.box(0.05, 1.0, 0.05, M.steel, qx, y0 + Math.max(1, Math.round(f * n)) * rise, qz); }
-  });
+// the stairs of this world are steel (kit staircases): grating treads, channel stringers, painted tube rails
+const steel = (M, X, o = {}) => ({ style: 'steel', mat: M.steel, tread: X.grate, rail: M.paint, trim: M.steel, ...o });
+// a steel guard rail along a polyline [[x, z], ...] at floor height y (the kit's balustrade, with its collision)
+function rails(B, S, pts, y) { for (let i = 0; i < pts.length - 1; i++) B.rail(S, pts[i][0], pts[i][1], pts[i + 1][0], pts[i + 1][1], y); }
+// a long straight rise as two equal flights in line with a half landing between them
+const inLineLen = (y0, y1, land = 1.3) => { const n = Math.max(2, Math.round((y1 - y0) / 0.18)); return n * 0.29 + land; };
+// (x, z): where it arrives (the top nosing, in the building's frame); ry: the direction it climbs. Returns the foot.
+function inLine(B, S, { x, z, ry = 0, y0, y1, w, land = 1.3, sides = ['rail', 'rail'] }) {
+  const n = Math.max(2, Math.round((y1 - y0) / 0.18)), n1 = Math.ceil(n / 2), r = (y1 - y0) / n, ym = y0 + n1 * r;
+  const total = inLineLen(y0, y1, land), dx = Math.sin(ry), dz = Math.cos(ry), fx = x - dx * total, fz = z - dz * total;
+  const a = B.staircase({ ...S, plan: 'straight', x: fx, z: fz, ry, y0, y1: ym, w, riseT: r, sides, topLanding: land });
+  B.staircase({ ...S, plan: 'straight', x: fx + dx * (a.L + land), z: fz + dz * (a.L + land), ry, y0: ym, y1, w, riseT: r, sides });
+  return [fx, fz];
 }
 // an I-section column (depth along x)
 function ibeam(B, mat, x, z, y0, h, D = 0.7, F = 0.45) {
@@ -352,16 +338,18 @@ function workshop(ctx, kit, X) {
   B.slab(2 * HW - 0.4, ZF - ZB, 0.3, X.grate, 0, MZ, (ZF + ZB) / 2);
   B.box(2 * HW - 0.4, 0.32, 0.06, X.copper, 0, MZ - 0.32, ZF - 0.02);
   B.solid(0, (ZF + ZB) / 2, 2 * HW - 0.4, ZF - ZB, 0, MZ - 0.45);
-  for (let x = -21; x <= 21; x += 7) B.box(0.3, MZ - 0.3 - FL, 0.3, M.steel, x, FL, ZF - 0.25);
-  // office fronts: glazed panels and doors
+  // the mezzanine's columns on the 7 m grid of the office fronts, a beam along its edge
+  for (let x = -21; x <= 21; x += 7) ibeam(B, M.steel, x, ZF - 0.3, FL, MZ - 0.6 - FL, 0.3, 0.3);
+  B.box(2 * HW - 0.4, 0.3, 0.3, M.steel, 0, MZ - 0.6, ZF - 0.3);
+  // office fronts: eight offices on the grid, mirrored about the axis, each door on the side toward the middle
   for (let k = 0; k < 8; k++) {
-    const x0 = -HW + 0.2 + k * 7, cx = x0 + 3.5;
-    B.box(4.2, 2.3, 0.06, M.cool, cx + 0.9, FL + 1.0, -15.98);
-    for (let m = 0; m <= 3; m++) B.box(0.08, 2.3, 0.1, M.darkAlu, cx - 1.2 + m * 1.4, FL + 1.0, -15.97);
-    B.box(1.0, 2.2, 0.08, M.darkAlu, cx - 2.3, FL, -15.97);
-    B.box(0.1, MZ - 0.3 - FL, 0.12, M.darkAlu, x0, FL, -15.96);
+    const x0 = -HW + k * 7, cx = x0 + 3.5, sg = Math.sign(cx);
+    B.box(4.2, 2.3, 0.06, M.cool, cx - sg * 0.9, FL + 1.0, -15.98);
+    for (let m = 0; m <= 3; m++) B.box(0.08, 2.3, 0.1, M.darkAlu, cx - sg * (-1.2 + m * 1.4), FL + 1.0, -15.97);
+    B.box(1.0, 2.2, 0.08, M.darkAlu, cx + sg * 2.3, FL, -15.97); B.box(0.6, 0.18, 0.04, X.strip, cx + sg * 2.3, FL + 2.35, -15.95);
+    if (k) B.box(0.1, MZ - 0.3 - FL, 0.12, M.darkAlu, x0, FL, -15.96);
   }
-  const RK = HW - 2.4; // rack / catwalk inner edge
+  const RK = HW - 2.4, SXM = RK - 0.75, S = steel(M, X); // rack / catwalk inner edge, the mezzanine stairs' axis
   for (const sx of [-1, 1]) {
     const wk = HW - 0.15 - RK, cxk = sx * (RK + wk / 2), z0 = ZF, z1 = 14;
     B.slab(wk, z1 - z0, 0.25, X.grate, cxk, MZ, (z0 + z1) / 2);
@@ -374,12 +362,13 @@ function workshop(ctx, kit, X) {
       if (r < 0.55) B.box(wk - 0.6, 0.9 + rnd() * 0.4, 2.0, r < 0.35 ? M.wood : M.white, sx * (RK + wk / 2), y, z);
       else for (const dz of [-0.6, 0.6]) B.cyl(0.38, 0.38, 1.1, r < 0.8 ? M.red2 : M.steel, sx * (RK + wk / 2), y, z + dz, 12);
     }
-    railing(B, M.paint, [[sx * RK, ZF], [sx * RK, z1], [sx * (HW - 0.15), z1]], MZ, { solid: true });
-    // stairs from the hall floor up to the mezzanine, beside the racks
-    stair(B, M, X, sx * (RK - 0.75), FL, ZF + 6, Math.PI, { w: 1.4, n: 20, run: 0.3, rise: 0.25, rails: sx > 0 ? [true, false] : [false, true] });
-    B.solid(sx * (RK - 1.5), ZF + 3, 0.1, 6, 0);
+    rails(B, S, [[sx * RK, ZF], [sx * RK, z1], [sx * (HW - 0.15), z1]], MZ);
+    // a mirrored pair of steel stairs up to the mezzanine, one each side, against the racks: two flights in line with
+    // a half landing, arriving at the mezzanine's front edge beside the catwalk
+    inLine(B, S, { x: sx * SXM, z: ZF, ry: Math.PI, y0: FL, y1: MZ, w: 1.3 });
+    B.box(0.12, 0.08, 9.4, X.strip, sx * (RK + 0.25), MZ - 0.33, ZF + 4.7); // a light strip under the catwalk's edge, over the stair
   }
-  railing(B, M.paint, [[-(RK - 1.5), ZF], [RK - 1.5, ZF]], MZ, { solid: true });
+  rails(B, S, [[-(SXM - 0.7), ZF - 0.05], [SXM - 0.7, ZF - 0.05]], MZ);
   // ---- the overhead gantry crane on runway beams along both walls ----
   const CY = 10.8, CZ = 2.5;
   for (const sx of [-1, 1]) {
@@ -409,8 +398,9 @@ function workshop(ctx, kit, X) {
 
   // ---- outside: a control tower on the right front corner, an external stair to it, pipes, plant ----
   const TWX = HW + 5.6, TWZ = 13;
-  // a hollow concrete shaft: the door from the external stair's landing at 5 m opens on a stair that climbs round a
-  // core, five flights, to the glazed cab at 18.5 m
+  // a concrete stair core: the door from the external stair's landing at 5 m opens on a lobby along the south wall;
+  // a steel dog-leg stair fills the east half of the shaft, four storeys of two flights, with a cable riser (a
+  // concrete shaft with an access door on every landing) beside it in the west half, up to the glazed cab at 18.5 m
   const TF = 5.0, CAB = 18.5, TWS = 2.7; // the door level, the cab floor, the inner half-width of the shaft
   B.wall(TWX - 3, TWZ - 2.85, TWX + 3, TWZ - 2.85, 18, 0.3, M.concrete); B.wall(TWX - 3, TWZ + 2.85, TWX + 3, TWZ + 2.85, 18, 0.3, M.concrete);
   B.wall(TWX + 2.85, TWZ - TWS, TWX + 2.85, TWZ + TWS, 18, 0.3, M.concrete);
@@ -419,27 +409,33 @@ function workshop(ctx, kit, X) {
   for (const dz of [-0.6, 0.6]) B.box(0.4, 2.4, 0.1, M.darkAlu, TWX - 2.95, TF, 10.9 + dz); B.box(0.4, 0.12, 1.3, M.darkAlu, TWX - 2.95, TF + 2.3, 10.9);
   B.box(0.06, 2.3, 0.5, M.darkAlu, TWX - 3.2, TF, 10.35 - 0.3); // the door leaf, standing open against the wall
   B.floor(TWX - 2.85, 10.9, 0.7, 1.1, 0, TF, 0.3); // the threshold
-  for (const y of [3, 7, 11, 15]) B.box(0.1, 2.2, 1.6, M.cool, TWX + 3.02, y, TWZ);
   B.box(2 * TWS, 0.2, 2 * TWS, M.concrete, TWX, TF - 0.2, TWZ); B.floor(TWX, TWZ, 2 * TWS, 2 * TWS, 0, TF);
-  B.box(3.0, CAB - TF, 3.0, M.concrete, TWX, TF, TWZ); B.solid(TWX, TWZ, 3.0, 3.0, 0, CAB); // the core
-  { // the flights: west (rising +z), north (+x), east (-z), south (-x), west again; landings in the corners
-    const rise = (CAB - TF) / 50, fl = [[-2.1, -1.5, 0], [-1.5, 2.1, Math.PI / 2], [2.1, 1.5, Math.PI], [1.5, -2.1, -Math.PI / 2]], cn = [[-2.1, 2.1], [2.1, 2.1], [2.1, -2.1], [-2.1, -2.1]];
-    for (let k = 0; k < 5; k++) {
-      const [u, v, a] = fl[k % 4], y0 = TF + k * 10 * rise;
-      stair(B, M, X, TWX + u, y0, TWZ + v, a, { w: 1.2, n: 10, run: 0.3, rise, rails: [false, false], t: 0.3 });
-      if (k < 4) { const [cu, cv] = cn[k]; B.slab(1.2, 1.2, 0.2, X.grate, TWX + cu, y0 + 10 * rise, TWZ + cv); B.box(0.5, 0.06, 0.06, X.strip, TWX + cu * 0.75, y0 + 10 * rise + 2.3, TWZ + cv * 0.75); }
-    }
+  const NS = 4, SH = (CAB - TF) / NS, FW = 1.2, FG = 0.3, FWW = 2 * FW + FG; // storeys, storey height, flight width, well gap
+  const VL = TWS - (9 * 0.29 + FW), LZ0 = -TWS; // where each dog-leg starts (v); the landing strip from the south wall
+  const SC = steel(M, X, { outer: 'wall', well: 'rail', topRail: false, gap: FG });
+  let well = null;
+  for (let k = 0; k < NS; k++) {
+    const y = TF + k * SH;
+    const d = B.staircase({ ...SC, plan: 'dogleg', x: TWX + TWS - FWW / 2, z: TWZ + VL, ry: 0, y0: y, y1: y + SH, w: FW, riseT: SH / 18 });
+    if (k === NS - 1) well = d.well;
+    if (k > 0) { B.slab(2 * TWS, VL - LZ0, 0.2, M.concrete, TWX, y, TWZ + (VL + LZ0) / 2); B.box(2 * TWS, 0.06, 0.02, X.markY, TWX, y, TWZ + VL - 0.02); }
+    B.box(1.6, 0.06, 0.3, X.strip, TWX, (k === NS - 1 ? CAB - 0.5 : y + SH - 0.2) - 0.07, TWZ + (VL + LZ0) / 2); // a light under the landing above
+    B.box(0.3, 0.06, 1.0, X.strip, TWX + TWS - FWW / 2, y + SH / 2 + 2.4, TWZ + TWS - 0.25); // and over the half landing
+    B.box(0.9, 2.1, 0.06, M.darkAlu, TWX - TWS / 2, y, TWZ + VL - 0.03); B.box(0.5, 0.15, 0.03, X.markY, TWX - TWS / 2, y + 2.2, TWZ + VL - 0.04); // the riser door
+    B.box(0.1, 1.6, 1.6, M.cool, TWX + TWS + 0.32, y + SH / 2 + 0.6, TWZ + VL + 1.4); // a window over the first flight
   }
-  // the cab: a floor with the stairwell open in its west side, glass all round you can see out of
-  const T2 = (u0, u1, v0, v1, f = true) => { B.box(u1 - u0, 0.5, v1 - v0, M.darkAlu, TWX + (u0 + u1) / 2, CAB - 0.5, TWZ + (v0 + v1) / 2); if (f) B.floor(TWX + (u0 + u1) / 2, TWZ + (v0 + v1) / 2, u1 - u0, v1 - v0, 0, CAB, 0.5); };
-  T2(-4.2, 4.2, 1.5, 4.2); T2(-1.5, 4.2, -4.2, 1.5); T2(-4.2, -3.0, -4.2, 1.5); T2(-3.0, -1.5, -4.2, -TWS); T2(-3.0, -TWS, -TWS, 1.5, false);
-  B.box(0.3, 1.0, 4.2, M.concrete, TWX - 2.85, CAB, TWZ - 0.6); B.solid(TWX - 2.85, TWZ - 0.6, 0.3, 4.2, 0, CAB + 1.0, 17.9); // a parapet on the shaft wall
-  railing(B, M.paint, [[TWX - TWS - 0.1, TWZ - TWS], [TWX - 1.5, TWZ - TWS], [TWX - 1.5, TWZ + 1.5]], CAB, { solid: true });
+  // the cable riser: a concrete shaft beside the stair, from the lobby to the cab floor
+  B.box(TWS - 0.15, CAB - 0.5 - TF, TWS - VL, M.concrete, TWX - (TWS + 0.15) / 2, TF, TWZ + (VL + TWS) / 2);
+  B.solid(TWX - (TWS + 0.15) / 2, TWZ + (VL + TWS) / 2, TWS - 0.15, TWS - VL, 0, CAB - 0.5);
+  // the cab: a floor with the stairwell cut in it, a rail round the well, glass all round you can see out of
+  B.deck(8.4, 8.4, 0.5, M.darkAlu, TWX, CAB, TWZ, 0, [{ cx: well.cx - TWX, cz: well.cz - TWZ, w: well.w, d: well.d }]);
+  { const x0 = well.cx - well.w / 2 - 0.05, x1 = well.cx + well.w / 2 + 0.05, z0 = well.cz - well.d / 2 - 0.05, z1 = well.cz + well.d / 2 + 0.05;
+    rails(B, SC, [[x1 - FW - 0.05, z0], [x1, z0], [x1, z1], [x0, z1], [x0, z0]], CAB); }
   for (const sx of [-1, 1]) { B.box(7.8, 3.4, 0.04, X.glazing, TWX, CAB, TWZ + sx * 3.9); B.box(0.04, 3.4, 7.8, X.glazing, TWX + sx * 3.9, CAB, TWZ);
     B.solid(TWX, TWZ + sx * 3.85, 8, 0.2, 0, 21.9, CAB - 0.2); B.solid(TWX + sx * 3.85, TWZ, 0.2, 8, 0, 21.9, CAB - 0.2); }
   for (const sx of [-1, 1]) B.box(7.8, 0.9, 0.06, M.darkAlu, TWX, CAB, TWZ + sx * 3.86); for (const sx of [-1, 1]) B.box(0.06, 0.9, 7.8, M.darkAlu, TWX + sx * 3.86, CAB, TWZ); // sills
-  B.box(3.6, 0.9, 0.8, M.darkAlu, TWX + 1.2, CAB, TWZ + 3.3); B.box(3.4, 0.05, 0.3, M.screen, TWX + 1.2, CAB + 0.92, TWZ + 3.2); B.solid(TWX + 1.2, TWZ + 3.3, 3.6, 0.8, 0, CAB + 1.0, CAB - 0.2); // a console at the window
-  B.box(0.8, 0.9, 3.0, M.darkAlu, TWX + 3.3, CAB, TWZ - 1.0); B.box(0.3, 0.05, 2.8, M.screen, TWX + 3.2, CAB + 0.92, TWZ - 1.0); B.solid(TWX + 3.3, TWZ - 1.0, 0.8, 3.0, 0, CAB + 1.0, CAB - 0.2);
+  B.box(0.8, 0.9, 3.6, M.darkAlu, TWX - 3.3, CAB, TWZ); B.box(0.3, 0.05, 3.4, M.screen, TWX - 3.2, CAB + 0.92, TWZ); B.solid(TWX - 3.3, TWZ, 0.8, 3.6, 0, CAB + 1.0, CAB - 0.2); // consoles at the west and south windows
+  B.box(3.6, 0.9, 0.8, M.darkAlu, TWX - 0.6, CAB, TWZ - 3.3); B.box(3.4, 0.05, 0.3, M.screen, TWX - 0.6, CAB + 0.92, TWZ - 3.2); B.solid(TWX - 0.6, TWZ - 3.3, 3.6, 0.8, 0, CAB + 1.0, CAB - 0.2);
   for (const [dx, dz] of [[-2, -2], [2, -2], [2, 2], [-2, 2]]) B.box(0.6, 0.08, 0.6, X.strip, TWX + dx, 21.82, TWZ + dz);
   B.zone(TWX, TWZ, 7.7, 7.7, 21.85, 0, 'Control tower', 3, CAB);
   B.zone(TWX, TWZ, 2 * TWS, 2 * TWS, CAB - 0.1, 0, 'Control tower', 2.2, TF);
@@ -448,15 +444,13 @@ function workshop(ctx, kit, X) {
   rod(B, M.alu, [TWX + 2, 22.5, TWZ + 2], [TWX + 2, 30, TWZ + 2], 0.06); beacon(ctx, B, TWX + 2, 30.2, TWZ + 2, 0.9);
   B.cyl(0.6, 0.6, 0.5, M.white, TWX - 2, 22.5, TWZ - 2, 12); B.dome(0.6, M.white, TWX - 2, 23.0, TWZ - 2, { finial: null, seg: 12 });
   circle(ctx, B, TWX, TWZ, 4.5, 23);
-  // the external stair along the right wall to a landing at the tower door
-  const SX = HW + 1.05;
-  stair(B, M, X, SX, 0.0, 1.0, 0, { w: 1.4, n: 20, run: 0.3, rise: 0.25, rails: [false, true] });
-  B.slab(2.4, 4.6, 0.2, X.grate, HW + 1.35, 5.0, 9.3);
-  B.solid(HW + 0.3, 9.25, 0.4, 4.6, 0, 4.8); B.solid(HW + 2.4, 9.25, 0.4, 4.6, 0, 4.8); // the landing legs; you can walk under it
-  for (const [px, pz] of [[HW + 0.3, 7.1], [HW + 2.4, 7.1], [HW + 0.3, 11.4], [HW + 2.4, 11.4]]) B.box(0.16, 4.8, 0.16, M.steel, px, 0, pz);
-  railing(B, M.paint, [[HW + 1.8, 7.0], [HW + 2.5, 7.0], [HW + 2.5, 10.1]], 5.0, { solid: true });
-  railing(B, M.paint, [[HW + 0.2, 11.55], [HW + 2.55, 11.55]], 5.0, { solid: true });
-  B.solid(HW + 1.85, 4.0, 0.1, 6, 0);
+  // the external stair along the hangar's right wall: two flights in line with a half landing, up to a landing at
+  // the tower door
+  const LX0 = HW + 0.6, LX1 = TWX - 3, LZA = 9.4, LZB = 12.0; // the landing
+  inLine(B, S, { x: HW + 1.25, z: LZA, ry: 0, y0: 0, y1: TF, w: 1.2 });
+  B.slab(LX1 - LX0, LZB - LZA, 0.2, X.grate, (LX0 + LX1) / 2, TF, (LZA + LZB) / 2);
+  for (const [px, pz] of [[LX0 + 0.1, LZA + 0.1], [LX0 + 0.1, LZB - 0.1], [LX1 - 0.15, LZA + 0.1]]) { B.box(0.16, TF - 0.2, 0.16, M.steel, px, 0, pz); B.solid(px, pz, 0.2, 0.2, 0, TF - 0.2); }
+  rails(B, S, [[HW + 1.9, LZA], [LX1, LZA]], TF); rails(B, S, [[LX0, LZA], [LX0, LZB], [LX1, LZB]], TF);
   // pipes along the right wall to the plant yard behind
   for (const [k, y] of [[0, 2.4], [1, 3.0], [2, 3.6]]) pipe(B, k === 1 ? X.copper : M.alu, [[HW + 0.7 + k * 0.05, y, -0.5], [HW + 0.7 + k * 0.05, y, -HD - 2 - k * 0.6], [HW - 6 - k * 4, y, -HD - 2 - k * 0.6], [HW - 6 - k * 4, 0.8, -HD - 2 - k * 0.6]], 0.16 + k * 0.03);
   for (let z = -HD; z < 0; z += 4) B.box(0.8, 0.12, 0.2, M.steel, HW + 0.45, 2.0, z);
@@ -590,7 +584,7 @@ function habitat(ctx, kit, X) {
   B.cyl(1.5, 1.5, 0.2, M.steel, 15, A0 - 0.2, AZ, 20); for (const dx of [-1, 1]) for (const dz of [-1, 1]) B.box(0.14, A0 - 0.2 - eg + 0.2, 0.14, M.steel, 15 + dx, eg - 0.2, AZ + dz);
   B.cyl(1.45, 1.45, 0.06, X.grate, 15, HF - 0.06, AZ, 20); B.box(0.5, 0.04, 0.5, X.strip, 15, AT - 0.08, AZ);
   for (const dx of [-0.66, 0.66]) B.box(0.12, 2.2, 0.16, M.darkAlu, 15 + dx, HF, AZ + 1.47); B.box(1.44, 0.14, 0.16, M.darkAlu, 15, HF + 2.1, AZ + 1.47);
-  B.box(0.06, 2.0, 1.1, M.darkAlu, 15.75, HF, AZ + 1.95, -0.3); // the outer hatch, swung open
+  B.box(1.1, 2.0, 0.06, M.darkAlu, 16.3, HF, AZ + 1.62); // the outer hatch, swung open against the shell
   // the passage from the airlock into the module, through its end dome
   B.box(1.3, 0.08, 1.9, M.darkAlu, 15, HF - 0.08, 7.75); B.box(1.3, 0.06, 1.9, X.lining, 15, HF + 2.2, 7.75);
   for (const dx of [-0.66, 0.66]) B.box(0.05, 2.25, 1.9, X.lining, 15 + dx, HF, 7.75);
@@ -600,11 +594,13 @@ function habitat(ctx, kit, X) {
   for (const zz of [AZ - 1.45, AZ + 1.45]) for (const [x0, x1] of [[13.5, 14.4], [15.6, 16.5]]) B.solid((x0 + x1) / 2, zz, x1 - x0, 0.15, 0, AT, HF - 0.3);
   B.solid(15, AZ, 3.2, 3.2, 0, HF - 0.6);
   B.zone(15, 8.9, 2.8, 4.4, AT - 0.1, 0, 'Habitat', 1.6, HF);
-  { // the stair starts from the lowest ground under its foot, on a small concrete pad
-    const run = 0.32; let y0 = eg, n = 0, fz = 0;
-    for (let k = 0; k < 3; k++) { n = Math.ceil((HF - y0) / 0.27); fz = AZ + 1.7 + n * run; y0 = Math.min(eg, gy(15, fz + 0.6), gy(15, fz - 1.5)); }
-    const rise = (HF - y0) / n; stair(B, M, X, 15, y0, fz, Math.PI, { w: 1.2, n, run, rise, rails: [true, true] });
-    B.box(1.8, 0.5, 1.6, M.concrete, 15, y0 - 0.5, fz + 0.6); B.floor(15, fz + 0.6, 1.8, 1.6, 0, y0); }
+  { // a steel stair straight out from the airlock door (two flights in line, a half landing between), its foot on a
+    // small concrete pad on the lowest ground under it
+    const ZT = AZ + 1.9; let y0 = eg, fz = ZT;
+    for (let k = 0; k < 3; k++) { fz = ZT + inLineLen(y0, HF, 1.2); y0 = Math.min(eg, gy(15, fz + 0.6), gy(15, fz - 1.5)); }
+    fz = ZT + inLineLen(y0, HF, 1.2);
+    inLine(B, steel(M, X), { x: 15, z: ZT, ry: Math.PI, y0, y1: HF, w: 1.2, land: 1.2 });
+    B.box(1.9, 0.5, 1.6, M.concrete, 15, y0 - 0.5, fz + 0.75); B.floor(15, fz + 0.75, 1.9, 1.6, 0, y0); }
   B.done();
 }
 
@@ -642,37 +638,58 @@ function tankFarm(ctx, kit, X) {
   B.done();
 }
 
-// a stair winding round a spherical tank up to a platform on its top, reached by a short bridge over the shell
+// a stair winding round a spherical tank up to a platform on its crown: a steel helix (grating treads with yellow
+// nosings on two channel stringers, a tube rail both sides) on brackets off the shell and posts near the ground. It
+// ends on a level landing, from which a bridge leads in over the shell to the platform. (The kit's spiral stair turns
+// round a newel; this one turns round the tank, so it is made here, the same way: a helix floor under the treads.)
 function tankStair(B, M, X, gy, cx, cz, cy, R) {
-  const rs = 5.4, w = 1.1, run = 0.42, dt = run / rs, th0 = 0.5, HT = cy + R + 0.15;
-  const at = (r, th) => [cx + r * Math.sin(th), cz + r * Math.cos(th)];
-  const y0 = gy(...at(rs, th0)), n = Math.ceil((HT - y0) / 0.27), rise = (HT - y0) / n, the = th0 + (n - 0.5) * dt;
-  B.box(1.4, 0.4, 1.0, M.concrete, ...[at(rs, th0 - 0.08)].map(([x, z]) => [x, y0 - 0.4, z]).flat(), th0 - Math.PI / 2);
-  let prev = null;
+  const S = steel(M, X), rs = 5.4, w = 1.1, ri = rs - w / 2, ro = rs + w / 2, g = 0.29, th0 = 0.5, HT = cy + R + 0.15;
+  const P = (r, th) => [cx + r * Math.sin(th), cz + r * Math.cos(th)];
+  const y0 = gy(...P(rs, th0)), n = Math.max(2, Math.round((HT - y0) / 0.18)), rise = (HT - y0) / n, dt = g / rs, thE = th0 + n * dt;
+  const LA = 1.4, thX = thE + LA / rs, thL = thE + LA / 2 / rs; // the landing: its far end, its middle (where the bridge leaves)
+  const nos = (th) => Math.min(HT, y0 + rise + (th - th0) / dt * rise); // the line of the nosings (level on the landing)
+  // a tube following the stair at radius r, dy above the nosings, from th a to th b
+  const tube = (r, dy, a, b, rad, mat, seg = 6) => { const m = Math.max(4, Math.ceil((b - a) * r / 0.4)), pts = [];
+    for (let k = 0; k <= m; k++) { const th = a + (b - a) * k / m, [x, z] = P(r, th); pts.push(V3(x, nos(th) + dy, z)); }
+    B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), m * 2, rad, seg), mat); };
+  // the treads, the landing
   for (let i = 0; i < n; i++) {
-    const th = th0 + (i + 0.5) * dt, yt = y0 + (i + 1) * rise, [px, pz] = at(rs, th), ang = th - Math.PI / 2;
-    B.box(w, 0.06, run * 1.12, X.grate, px, yt - 0.06, pz, ang); B.floor(px, pz, w, run * 1.12, ang, yt, 0.4);
-    // rails both sides: they keep you on the treads (the inner one stops where the bridge leaves at the top)
-    for (const [r, k] of [[rs + w / 2 + 0.05, 1], [rs - w / 2 - 0.05, -1]]) {
-      if (k < 0 && i >= n - 2) continue;
-      const [qx, qz] = at(r, th); B.solid(qx, qz, 0.1, run * 1.15, ang, yt + 1.1, yt - 0.3);
-      if (i % 3 === 0) B.box(0.05, 1.05, 0.05, M.steel, qx, yt, qz);
-    }
-    const cur = [at(rs + w / 2 + 0.05, th), at(rs - w / 2 - 0.05, th), yt];
-    if (prev) for (const k of [0, 1]) { if (k === 1 && i >= n - 1) continue;
-      rod(B, M.paint, [prev[k][0], prev[2] + 1.05, prev[k][1]], [cur[k][0], cur[2] + 1.05, cur[k][1]], 0.03, 5);
-      B.addM(new THREE.BoxGeometry(0.06, 0.25, 1), M.steel, (() => { const a = V3(prev[k][0], prev[2] - 0.2, prev[k][1]), b = V3(cur[k][0], cur[2] - 0.2, cur[k][1]), m = a.clone().add(b).multiplyScalar(0.5), d = b.clone().sub(a); return new THREE.Matrix4().compose(m, new THREE.Quaternion().setFromUnitVectors(V3(0, 0, 1), d.clone().normalize()), V3(1, 1, d.length())); })()); }
-    prev = cur;
+    const th = th0 + (i + 0.5) * dt, top = y0 + (i + 1) * rise, [px, pz] = P(rs, th), [nx, nz] = P(rs, th0 + i * dt + 0.03 / rs);
+    B.box(w, 0.04, g * ro / rs + 0.02, X.grate, px, top - 0.04, pz, th - Math.PI / 2); B.box(w, 0.012, 0.05, X.markY, nx, top, nz, th - Math.PI / 2);
   }
-  // the bridge in over the shell, and the platform on top (a frame turned toward the stair's end)
-  const ang = the - Math.PI / 2, ux = Math.sin(the), uz = Math.cos(the), tx = Math.cos(the), tz = -Math.sin(the);
+  for (let k = 0; k < 4; k++) { const th = thE + (k + 0.5) * (thX - thE) / 4, [px, pz] = P(rs, th), L = (thX - thE) / 4 * ro + 0.02;
+    B.box(w, 0.08, L, X.grate, px, HT - 0.08, pz, th - Math.PI / 2); B.floor(px, pz, w, L, th - Math.PI / 2, HT, 0.3); }
+  B.helix(cx, cz, ri, ro, Math.PI / 2 - th0, -1, n * dt, y0 + rise * 0.5, HT, 0.4); // the walking surface
+  // stringers, handrails and knee rails (the inner ones open where the bridge leaves), posts
+  for (const r of [ri - 0.04, ro + 0.04]) tube(r, -0.2, th0, thX, 0.08, M.steel, 4);
+  const runs = [[ro + 0.04, th0, thX], [ri - 0.04, th0, thL - 0.55 / ri], [ri - 0.04, thL + 0.55 / ri, thX]];
+  for (const [r, a, b] of runs) {
+    tube(r, 1.0, a, b, 0.028, M.paint); tube(r, 0.5, a, b, 0.018, M.paint, 5);
+    const np = Math.max(1, Math.ceil((b - a) * r / 1.2)); for (let k = 0; k <= np; k++) { const th = a + (b - a) * k / np, [qx, qz] = P(r, th), yb = Math.min(HT, y0 + (Math.min(n - 1, Math.floor((th - th0) / dt)) + 1) * rise); B.cyl(0.025, 0.025, nos(th) + 1.0 - yb, M.paint, qx, yb, qz, 8); }
+    // collision along the side, in pieces that follow the slope (so you can walk under the high end)
+    const m = Math.max(1, Math.ceil((b - a) * r / 0.9));
+    for (let k = 0; k < m; k++) { const ta = a + (b - a) * k / m, tb = a + (b - a) * (k + 1) / m, [qx, qz] = P(r, (ta + tb) / 2);
+      B.solid(qx, qz, 0.14, (tb - ta) * r + 0.05, (ta + tb) / 2 - Math.PI / 2, nos(tb) + 1.05, nos(ta) - 0.5); }
+  }
+  B.rail(S, ...P(ri - 0.04, thX), ...P(ro + 0.04, thX), HT); // the end of the landing
+  // brackets: off the shell where it is there, posts to the ground below it
+  for (let i = 3; i < n + 4; i += 6) {
+    const th = Math.min(thX - 0.05, th0 + i * dt), h = nos(th) - 0.3, dh = h - cy, rsh = Math.abs(dh) < R - 0.6 ? Math.sqrt(R * R - dh * dh) : 0;
+    const [ax, az] = P(ri - 0.04, th), [bx, bz] = P(ro + 0.04, th);
+    if (rsh > 0) { const d2 = h - 1.3 - cy, r2 = Math.sqrt(Math.max(0, R * R - d2 * d2)), [sx2, sz2] = P(rsh - 0.05, th), [dx2, dz2] = P(r2 - 0.05, th);
+      beam(B, M.steel, [sx2, h, sz2], [bx, h, bz], 0.12, 0.16); if (r2 > 1) beam(B, M.steel, [dx2, h - 1.3, dz2], [ax, h, az], 0.08); }
+    else for (const [x, z] of [[ax, az], [bx, bz]]) { const gg = gy(x, z); if (h - gg > 0.3) { B.box(0.12, h - gg + 0.1, 0.12, M.steel, x, gg - 0.1, z); B.solid(x, z, 0.2, 0.2, 0, h - 0.2); } }
+  }
+  { const [px, pz] = P(rs, th0 - 0.1); B.box(1.4, 0.4, 1.0, M.concrete, px, y0 - 0.4, pz, th0 - Math.PI / 2); } // a pad at the foot
+  // the bridge in over the shell from the landing, and the platform on the crown (a frame turned toward the bridge)
+  const ang = thL - Math.PI / 2, ux = Math.sin(thL), uz = Math.cos(thL), tx = Math.cos(thL), tz = -Math.sin(thL);
   const Q = (a, b) => [cx + a * ux + b * tx, cz + a * uz + b * tz];
-  { const [bx, bz] = Q(3.65, 0); B.box(4.7, 0.08, 1.0, X.grate, bx, HT - 0.08, bz, ang); B.floor(bx, bz, 4.7, 1.0, ang, HT, 0.3); B.box(0.2, 0.25, 1.0, M.steel, ...Q(1.4, 0).flatMap((v, k) => k ? [v] : [v, HT - 0.33]), ang); }
+  { const a0 = 1.4, a1 = ri + 0.02, [bx, bz] = Q((a0 + a1) / 2, 0); B.box(a1 - a0, 0.08, 1.0, X.grate, bx, HT - 0.08, bz, ang); B.floor(bx, bz, a1 - a0, 1.0, ang, HT, 0.3);
+    B.box(a1 - a0, 0.22, 0.12, M.steel, bx, HT - 0.3, bz, ang);
+    rails(B, S, [Q(1.4, 0.5), Q(ri - 0.04, 0.5)], HT); rails(B, S, [Q(1.4, -0.5), Q(ri - 0.04, -0.5)], HT); }
   B.box(2.8, 0.1, 2.8, X.grate, cx, HT - 0.1, cz, ang); B.box(2.6, 0.3, 2.6, M.steel, cx, HT - 0.4, cz, ang); B.floor(cx, cz, 2.8, 2.8, ang, HT, 0.3);
   B.cyl(0.35, 0.35, 0.4, M.darkAlu, cx, HT, cz, 12); B.solid(cx, cz, 0.7, 0.7, 0, HT + 0.4, HT - 0.3); // a vent on the crown
-  railing(B, M.paint, [Q(1.4, 0.5), Q(1.4, 1.4), Q(-1.4, 1.4), Q(-1.4, -1.4), Q(1.4, -1.4), Q(1.4, -0.5)], HT, { solid: true });
-  railing(B, M.paint, [Q(1.4, 0.5), Q(rs + w / 2 + 0.1, 0.5)], HT, { solid: true }); // the side beyond the stair's end
-  railing(B, M.paint, [Q(1.4, -0.5), Q(rs - w / 2 - 0.05, -0.5)], HT, { solid: true });
+  rails(B, S, [Q(1.4, 0.5), Q(1.4, 1.4), Q(-1.4, 1.4), Q(-1.4, -1.4), Q(1.4, -1.4), Q(1.4, -0.5)], HT);
 }
 
 function solarField(ctx, kit, X) {
@@ -732,27 +749,34 @@ function antennaMast(ctx, kit, X) {
       const ga = gy(ax, az), gb = gy(bx, bz); B.box(0.07, 2.2, 0.07, M.steel, ax, ga - 0.2, az); rod(B, M.steel, [ax, ga + 2.0, az], [bx, gb + 2.0, bz], 0.03, 4); rod(B, M.steel, [ax, ga + 1.0, az], [bx, gb + 1.0, bz], 0.02, 4); rod(B, M.alu, [ax, ga + 0.1, az], [bx, gb + 0.1, bz], 0.015, 3); }
   }
   B.solid(0, 0, W0 + 1.2, W0 + 1.2, 0, base + 13.6); circle(ctx, B, 0, 0, 4.5, base + H + 6);
-  // a stair tower beside the mast's west face, four flights in two lanes, and a short bridge onto the first platform
-  { const PY = base + 14, pw = W0 * (1 - 14 / H * 0.75) + 1.2, XA = -5.85, XB = -4.65, XM = -5.25, XO = -6.45, XE = -4.05;
-    const y0 = gy(XA, -3.0), n = Math.ceil((PY - y0) / 4 / 0.27), rise = (PY - y0) / 4 / n, L = n * 0.3, ZS = -L / 2, ZN = L / 2, top = PY + 1.1;
-    B.box(XE - XO + 0.6, 0.6, L + 3.0, M.concrete, (XO + XE) / 2, y0 - 0.6, 0); B.floor((XO + XE) / 2, 0, XE - XO + 0.6, L + 3.0, 0, y0);
-    for (let k = 0; k < 4; k++) {
-      const a = y0 + k * n * rise, up = k % 2 === 0;
-      stair(B, M, X, up ? XA : XB, a, up ? ZS : ZN, up ? 0 : Math.PI, { w: 1.1, n, run: 0.3, rise, rails: [true, false], t: 0.3 });
-      const ly = a + n * rise, lz = up ? ZN + 0.6 : ZS - 0.6; B.slab(XE - XO - 0.1, 1.2, 0.2, X.grate, (XO + XE) / 2, ly, lz);
-      railing(B, M.paint, up ? [[XO, ZN], [XO, ZN + 1.2], [XE, ZN + 1.2], [XE, ZN]] : [[XO, ZS], [XO, ZS - 1.2], [XE, ZS - 1.2], [XE, ZS]], ly);
+  // a stair tower beside the mast's west face: a steel frame on a concrete podium (the ground falls away steeply to
+  // the north), with four stacked dog-leg stairs (two flights a storey, a half landing at the north end, a landing at
+  // the south end of every storey, where you come in from the hillside above), and from the top landing a short
+  // bridge east onto the mast's first platform
+  { const PY = base + 14, pw = W0 * (1 - 14 / H * 0.75) + 1.2, e = pw / 2 - 0.05, SW = 1.1, SG = 0.2, W = 2 * SW + SG;
+    const XE = -4.1, XO = XE - W, XC = (XO + XE) / 2, NS = 4, L1 = 10 * 0.29, VL = -1.4, ZS = VL - 1.2, ZN = VL + L1 + SW; // x from XO to XE; z: landings ZS..VL, the stair VL..ZN
+    const cg = [[XO, ZS], [XE, ZS], [XO, ZN], [XE, ZN]].map(([x, z]) => gy(x, z)), y0 = Math.max(gy(XO, ZS), gy(XE, ZS)) + 0.15, gl = Math.min(...cg), SH = (PY - y0) / NS;
+    const SC = steel(M, X, { outer: 'rail', well: 'rail', topRail: false, gap: SG });
+    B.box(W + 0.8, y0 - gl + 0.6, ZN - ZS + 0.8, M.concrete, XC, gl - 0.6, (ZS + ZN) / 2); B.floor(XC, (ZS + ZN) / 2, W + 0.8, ZN - ZS + 0.8, 0, y0); // its podium
+    for (let k = 0; k < NS; k++) {
+      const y = y0 + k * SH;
+      B.staircase({ ...SC, plan: 'dogleg', x: XC, z: VL, ry: 0, y0: y, y1: y + SH, w: SW, riseT: SH / 20 });
+      const ly = y + SH; // the landing at the south end of the storey above (at the top, the bridge leaves it eastward)
+      B.slab(W, VL - ZS, 0.2, X.grate, XC, ly, (ZS + VL) / 2);
+      rails(B, SC, k < NS - 1 ? [[XE, VL], [XE, ZS], [XO, ZS], [XO, VL]] : [[XE, ZS], [XO, ZS], [XO, VL]], ly);
     }
-    for (const [x, z] of [[XO, ZS - 1.2], [XO, ZN + 1.2], [XE, ZS - 1.2], [XE, ZN + 1.2]]) B.box(0.16, top - y0, 0.16, M.steel, x, y0, z);
-    for (const z of [ZS - 1.2, ZN + 1.2]) for (const y of [y0 + 3.6, y0 + 7.3, y0 + 10.9]) beam(B, M.steel, [XO, y, z], [XE, y + 1.8, z], 0.08);
-    // its walls: outside, between the lanes, at the ends (the south one open at the bottom, where you go in)
-    B.solid(XO, 0, 0.1, L + 2.5, 0, top); B.solid(XM, 0, 0.1, L, 0, top);
-    B.solid((XO + XE) / 2, ZN + 1.25, XE - XO, 0.1, 0, top); B.solid((XO + XE) / 2, ZS - 1.25, XE - XO, 0.1, 0, top, y0 + 2.2);
-    const BZ0 = -2.15, BZ1 = -1.05; // the bridge
-    B.solid(XE, (ZS - 1.25 + BZ0) / 2, 0.1, BZ0 - ZS + 1.25, 0, top); B.solid(XE, (BZ1 + ZN + 1.25) / 2, 0.1, ZN + 1.25 - BZ1, 0, top); B.solid(XE, (BZ0 + BZ1) / 2, 0.1, BZ1 - BZ0, 0, PY - 0.6);
-    B.slab(-pw / 2 - XE + 0.4, BZ1 - BZ0, 0.15, X.grate, (XE + -pw / 2 + 0.4) / 2, PY, (BZ0 + BZ1) / 2);
-    railing(B, M.paint, [[XE, BZ0], [-pw / 2, BZ0]], PY, { solid: true }); railing(B, M.paint, [[XE, BZ1], [-pw / 2, BZ1]], PY, { solid: true });
+    // the frame: corner posts, a ring beam at each landing, X-bracing on the north and south faces
+    const top = PY + 1.1;
+    for (const [x, z] of [[XO, ZS], [XO, ZN], [XE, ZS], [XE, ZN]]) { B.box(0.16, top + 1.4 - y0, 0.16, M.steel, x, y0, z); B.solid(x, z, 0.2, 0.2, 0, top + 1.4); }
+    for (let k = 1; k <= NS; k++) { const y = y0 + k * SH - 0.2; for (const z of [ZS, ZN]) beam(B, M.steel, [XO, y, z], [XE, y, z], 0.12); for (const x of [XO, XE]) beam(B, M.steel, [x, y, ZS], [x, y, ZN], 0.12); }
+    for (let k = 0; k < NS; k++) { const ya = y0 + k * SH + 0.2, yb = y0 + (k + 1) * SH - 0.3; beam(B, M.steel, [XO, ya, ZN], [XE, yb, ZN], 0.07); beam(B, M.steel, [XE, ya, ZN], [XO, yb, ZN], 0.07); }
+    B.box(W + 0.4, 0.12, ZN - ZS + 0.4, M.darkAlu, XC, top + 1.4, (ZS + ZN) / 2); // a canopy over the top landing
+    // the bridge: from the top landing east onto the platform, its rails
+    const BZ0 = ZS + 0.05, BZ1 = VL - 0.05;
+    B.slab(-e - XE + 0.3, BZ1 - BZ0, 0.15, X.grate, (XE - e + 0.3) / 2, PY, (BZ0 + BZ1) / 2);
+    rails(B, SC, [[XE, BZ0], [-e, BZ0]], PY); rails(B, SC, [[XE, BZ1], [-e, BZ1]], PY);
     // the platform: a rail round it, open where the bridge comes in; the mast's legs stand through it
-    const e = pw / 2 - 0.05; railing(B, M.paint, [[-e, BZ1], [-e, e], [e, e], [e, -e], [-e, -e], [-e, BZ0]], PY, { solid: true });
+    rails(B, SC, [[-e, BZ1], [-e, e], [e, e], [e, -e], [-e, -e], [-e, BZ0]], PY);
     const lw = (W0 + (1.6 - W0) * 14 / H) / 2; for (const [a, b] of legs) B.solid(a * lw, b * lw, 0.4, 0.4, 0, PY + 2, PY - 0.3);
   }
   B.done();
@@ -787,30 +811,29 @@ function foundry(ctx, kit, X) {
   B.box(14, 1.2, 14, M.concrete, GX, G - 0.6, GZ);
   lattice(B, X.orange, GX, GZ, G + 0.6, GH, 11, 9, 5.5, 0.6, 0.25);
   B.box(4, GH, 4, M.darkAlu, GX, G + 0.6, GZ); // the lift shaft
-  // the platforms, every 10 m, and a stair up the inside of the tower on the side away from the vehicle: two flights
-  // a storey in two lanes beside the lift shaft, through a well in each platform, to the top platform at 100 m
+  // the platforms, every 10 m, and a steel stair up the inside of the tower on the side away from the vehicle, beside
+  // the lift shaft: two stacked dog-legs a storey (a half landing at the north end; at the south end a landing at
+  // mid-storey, bracketed off the lift shaft, and the platform itself at each storey), to the top platform at 100 m
   const LV = [0.6]; for (let y = 10; y < GH; y += 10) LV.push(y);
-  const WA = 2.1, WM = 3.25, WB = 4.4, WZ0 = -3, NST = 19, RUN = 0.3, FLEN = NST * RUN, WZ1 = WZ0 + FLEN + 1.3; // the well (x from WA to WB, z from WZ0 to WZ1)
-  const plat = (x0, x1, z0, z1, y) => { B.box(x1 - x0, 0.3, z1 - z0, M.darkAlu, GX + (x0 + x1) / 2, y - 0.3, GZ + (z0 + z1) / 2); B.floor(GX + (x0 + x1) / 2, GZ + (z0 + z1) / 2, x1 - x0, z1 - z0, 0, y, 0.3); };
+  const GW = 1.0, GG = 0.25, GWW = 2 * GW + GG, GXC = 2.125 + GWW / 2, VL = -2.4, ZS = VL - 1.2; // flight width, gap; the stair's axis; where each dog-leg starts; the landing strip
+  const SC = steel(M, X, { outer: 'rail', well: 'rail', topRail: false, gap: GG });
+  const XA = GX + GXC - GWW / 2, XB = GX + GXC + GWW / 2; // the stair's west and east sides
   B.floor(GX, GZ, 14, 14, 0, G + 0.6); B.box(15.6, 0.3, 15.6, M.concrete, GX, G, GZ); B.floor(GX, GZ, 15.6, 15.6, 0, G + 0.3); // the plinth, a step round it
-  for (const y of LV.slice(1)) {
-    const Y = G + y;
-    plat(-6, WA - 0.05, -6, 6, Y); plat(WA - 0.05, 6, -6, WZ0, Y); plat(WA - 0.05, 6, WZ1, 6, Y); plat(WB + 0.05, 6, WZ0, WZ1, Y);
-    for (const sx of [-1, 1]) { B.box(0.2, 0.2, 11, X.strip, GX + sx * 6.05, Y - 0.5, GZ); B.box(11, 0.2, 0.2, X.strip, GX, Y - 0.5, GZ + sx * 6.05); }
-    railing(B, M.paint, [[GX - 5.95, GZ - 5.95], [GX + 5.95, GZ - 5.95], [GX + 5.95, GZ + 5.95], [GX - 5.95, GZ + 5.95], [GX - 5.95, GZ - 5.95]], Y, { solid: true, post: 2 });
-  }
   for (let i = 0; i < LV.length - 1; i++) {
-    const a = G + LV[i], b = G + LV[i + 1], half = (b - a) / 2, rise = half / NST;
-    stair(B, M, X, GX + (WA + WM) / 2, a, GZ + WZ0, 0, { w: 1.05, n: NST, run: RUN, rise, rails: [false, false], t: 0.3 });
-    B.slab(WB - WA, 1.3, 0.2, X.grate, GX + (WA + WB) / 2, a + half, GZ + WZ0 + FLEN + 0.65);
-    stair(B, M, X, GX + (WM + WB) / 2, a + half, GZ + WZ0 + FLEN, Math.PI, { w: 1.05, n: NST, run: RUN, rise, rails: [true, false], t: 0.3 });
+    const a = G + LV[i], b = G + LV[i + 1], m = (a + b) / 2;
+    let well = null;
+    for (const [y0, y1] of [[a, m], [m, b]]) well = B.staircase({ ...SC, plan: 'dogleg', x: GX + GXC, z: GZ + VL, ry: 0, y0, y1, w: GW, riseT: (y1 - y0) / 28 }).well;
+    // the landing at mid-storey, on brackets off the lift shaft
+    B.slab(GWW, VL - ZS, 0.2, X.grate, GX + GXC, m, GZ + (ZS + VL) / 2); B.box(GWW + 0.1, 0.25, 0.15, M.steel, GX + GXC, m - 0.45, GZ + ZS + 0.1);
+    beam(B, M.steel, [XA - 0.12, m - 1.4, GZ + ZS + 0.1], [XB, m - 0.3, GZ + ZS + 0.1], 0.1);
+    rails(B, SC, [[XA, GZ + ZS], [XB, GZ + ZS], [XB, GZ + VL]], m);
+    // the platform above, with the stairwell cut in it and a rail round the well (open where the stairs come and go)
+    const Y = b, top = i === LV.length - 2, wx0 = well.cx - well.w / 2, wx1 = well.cx + well.w / 2, wz0 = well.cz - well.d / 2, wz1 = well.cz + well.d / 2;
+    B.deck(12, 12, 0.3, M.darkAlu, GX, Y, GZ, 0, [{ cx: well.cx - GX, cz: well.cz - GZ, w: well.w, d: well.d }]);
+    rails(B, SC, top ? [[wx1 - GW, wz0 - 0.05], [wx1 + 0.05, wz0 - 0.05], [wx1 + 0.05, wz1 + 0.05], [wx0 - 0.05, wz1 + 0.05]] : [[wx1 + 0.05, wz0 + 1.0], [wx1 + 0.05, wz1 + 0.05], [wx0 - 0.05, wz1 + 0.05]], Y);
+    for (const sx of [-1, 1]) { B.box(0.2, 0.2, 11, X.strip, GX + sx * 6.05, Y - 0.5, GZ); B.box(11, 0.2, 0.2, X.strip, GX, Y - 0.5, GZ + sx * 6.05); }
+    rails(B, SC, [[GX - 5.95, GZ - 5.95], [GX + 5.95, GZ - 5.95], [GX + 5.95, GZ + 5.95], [GX - 5.95, GZ + 5.95], [GX - 5.95, GZ - 5.95]], Y);
     B.zone(GX, GZ, 12, 12, b - 0.35, 0, 'The Foundry · gantry', 3.5, a);
-  }
-  { // the well's sides: walls you cannot fall over, a rail round it on the top platform
-    const Y = G + LV[LV.length - 1], top = Y + 1.1;
-    for (const x of [WA - 0.05, WB + 0.05]) B.solid(GX + x, GZ + (WZ0 + WZ1) / 2, 0.1, WZ1 - WZ0, 0, top);
-    B.solid(GX + WM, GZ + WZ0 + FLEN / 2, 0.1, FLEN, 0, top - 10); B.solid(GX + (WA + WB) / 2, GZ + WZ1 + 0.05, WB - WA + 0.2, 0.1, 0, top);
-    railing(B, M.paint, [[GX + WA - 0.05, GZ + WZ0], [GX + WA - 0.05, GZ + WZ1 + 0.05], [GX + WB + 0.05, GZ + WZ1 + 0.05], [GX + WB + 0.05, GZ + WZ0]], Y);
   }
   // the one lamp out here: it lights the vehicle and the tower at night (the world's fourth point light)
   B.light(LX + 2, G + 45, LZ + 26, 0xfff0d8, 6000, 0, 170, 0);
