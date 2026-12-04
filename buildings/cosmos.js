@@ -268,79 +268,115 @@ function observatory(ctx, kit, K, M) {
   tube.box(0.3, 0.2, 0.3, M.red, 0, -1.9, 1.95); // a status light
   B.solid(0, 0, 4.4, 4.4, 0, FL + 5);
 
-  // ---- the ring balcony, reached by a flight of stairs; equipment racks underneath ----
-  const CY = FL + 4.2, CR0 = 8.6, CR1 = 10.55, A0 = 60 * D2R, A1 = 300 * D2R, NC = 20, da = (A1 - A0) / NC;
-  for (let k = 0; k < NC; k++) {
-    const a = A0 + da * (k + 0.5), rm = (CR0 + CR1) / 2, [x, z] = P(rm, a), tw = 2 * CR1 * Math.sin(da / 2) + 0.04;
-    F.box(CR1 - CR0, 0.14, tw, M.grate, x, CY - 0.07, z, -a);
-    B.floor(x, z, CR1 - CR0 + 0.2, tw, -a, CY, 0.3);
-    const [q0x, q0z] = P(CR0, A0 + da * k), [q1x, q1z] = P(CR0, A0 + da * (k + 1));
-    B.wall(q0x, q0z, q1x, q1z, CY - FL - 0.14, 0.2, M.lining, FL, [], { solid: false });
-    const [cx, cz] = P(CR0 - 0.11, a); F.box(0.03, 2.2, tw * 0.8, M.rack, cx, FL + 1.3, cz, -a);
-    B.solid((q0x + q1x) / 2, (q0z + q1z) / 2, Math.hypot(q1x - q0x, q1z - q0z) + 0.1, 0.4, Math.atan2(-(q1z - q0z), q1x - q0x), CY + 1.1);
-    // posts, two rails and a toe board along the inner edge
-    const [bx, bz] = P(CR0 + 0.05, A0 + da * k), [ex, ez] = P(CR0 + 0.05, A0 + da * (k + 1));
-    F.box(0.06, 1.1, 0.06, M.paint, bx, CY + 0.55, bz);
-    F.bar(V(bx, CY + 1.08, bz), V(ex, CY + 1.08, ez), 0.06, M.paint).bar(V(bx, CY + 0.55, bz), V(ex, CY + 0.55, ez), 0.04, M.paint).bar(V(bx, CY + 0.07, bz), V(ex, CY + 0.07, ez), 0.03, M.paint, 0.14);
-    if (k % 2 === 0) { const [lx, lz] = P(CR0 + 0.15, a); F.box(0.05, 0.05, 0.6, M.red, lx, CY - 0.18, lz, -a); }
+  // ---- circulation: a symmetric plan on the entrance axis (+x, the door from the wing) ----
+  // Two straight steel flights, mirrored about the axis, rise along the side walls from the front of the room toward
+  // the back and land on the two ends of the ring balcony, which wraps round the back of the drum. On the axis at the
+  // back, opposite the door, a steel spiral stands on a round landing off the balcony and climbs to the observing
+  // gallery, a full ring at the foot of the dome. Under the balcony: the equipment racks; under the spiral's landing,
+  // facing the telescope on the axis, the night assistant's console.
+  const CY = FL + 4.2, UY = CY + 4.2; // the balcony and the gallery
+  const BR0 = 8.6, BR1 = 10.55, GR0 = 7.9, GR1 = 10.0; // their inner and outer radii
+  const XT = -4.0, FZ = 9.2, FLW = 1.1; // the balcony's straight ends (x = XT), where the flights arrive; flight line and width
+  const SC = [-7.3, 0], SR = 1.25, PR = 1.6, WR = 1.35; // the spiral's centre and radius, its landing and its well
+  const STEEL = { style: 'steel', mat: M.grate, tread: M.grate, rail: M.paint, trim: K.darkAlu };
+  const arcPts = (r, a0, a1, cx = 0, cz = 0, step = 0.45) => { const n = Math.max(2, Math.ceil(Math.abs(a1 - a0) * r / step)); return Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n; return [cx + r * Math.cos(a), cz + r * Math.sin(a)]; }); };
+  // where a circle round the origin (radius r) meets the circle (c, rho): the angle off the -x axis
+  const meet = (r, rho) => Math.acos((r * r + SC[0] * SC[0] - rho * rho) / (2 * r * -SC[0]));
+  // a level slab from an outline and an optional hole, polygons of [x, z] in the building's frame
+  const slab = (outline, hole, t, mat, yTop) => {
+    const sh = new THREE.Shape(outline.map(([x, z]) => new THREE.Vector2(x, -z)));
+    if (hole) sh.holes.push(new THREE.Path(hole.map(([x, z]) => new THREE.Vector2(x, -z))));
+    B.add(new THREE.ExtrudeGeometry(sh, { depth: t, bevelEnabled: false, curveSegments: 1 }), mat, 0, yTop - t, 0, 0, -Math.PI / 2);
+  };
+  // a steel balustrade along a polyline at floor y: posts about every 1.2 m, a top tube, a knee rail and a toe plate,
+  // with its collision (from just under the floor, so you can walk under it from below), unless collide is false
+  const railRun = (pts, y, { collide = true, fascia = true } = {}) => {
+    let acc = 1e9;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, z0] = pts[i], [x1, z1] = pts[i + 1], L = Math.hypot(x1 - x0, z1 - z0); if (L < 1e-3) continue;
+      if (acc > 1.1) { F.cyl(0.025, 0.025, 1.05, M.paint, x0, y + 0.525, z0, 6); acc = 0; } acc += L;
+      F.bar(V(x0, y + 1.05, z0), V(x1, y + 1.05, z1), 0.05, M.paint).bar(V(x0, y + 0.55, z0), V(x1, y + 0.55, z1), 0.03, M.paint).bar(V(x0, y + 0.07, z0), V(x1, y + 0.07, z1), 0.012, K.darkAlu, 0.12);
+      if (fascia) F.bar(V(x0, y - 0.2, z0), V(x1, y - 0.2, z1), 0.1, K.darkAlu, 0.3); // the edge beam
+      if (collide) B.solid((x0 + x1) / 2, (z0 + z1) / 2, L + 0.06, 0.25, Math.atan2(-(z1 - z0), x1 - x0), y + 1.1, y - 0.25);
+    }
+    const [xe, ze] = pts[pts.length - 1]; F.cyl(0.025, 0.025, 1.05, M.paint, xe, y + 0.525, ze, 6);
+  };
+
+  // -- the ring balcony: a C round the back of the drum, cut square at x = XT, with the spiral's round landing --
+  const ti = Math.acos(XT / BR0), to = Math.acos(XT / BR1), zi = BR0 * Math.sin(ti), zo = BR1 * Math.sin(to);
+  const pj = meet(BR0, PR), bj = Math.atan2(BR0 * Math.sin(pj), -BR0 * Math.cos(pj) - SC[0]); // the landing meets the balcony's edge
+  const innerB = [...arcPts(BR0, 2 * Math.PI - ti, Math.PI + pj), ...arcPts(PR, -bj, bj, SC[0], SC[1], 0.3).slice(1, -1), ...arcPts(BR0, Math.PI - pj, ti)];
+  slab([[XT, zi], [XT, zo], ...arcPts(BR1, to, 2 * Math.PI - to), [XT, -zo], [XT, -zi], ...innerB.slice(1, -1)], null, 0.14, M.grate, CY);
+  { const NB = 22, d = (2 * Math.PI - 2 * ti) / NB; // the walkable floor, in radial strips, and the square ends
+    for (let k = 0; k < NB; k++) { const a = ti + d * (k + 0.5), rm = (BR0 + BR1) / 2, [x, z] = P(rm, a); B.floor(x, z, BR1 - BR0 + 0.1, 2 * BR1 * Math.sin(d / 2) + 0.04, -a, CY, 0.3); }
+    const xe = BR1 * Math.cos(ti); for (const s of [-1, 1]) B.floor((XT + xe) / 2 - 0.02, s * (zi + zo) / 2, XT - xe + 0.06, zo - zi + 0.05, 0, CY, 0.3);
+    B.floor(SC[0], SC[1], 2.6, 2.9, 0, CY, 0.3); // the landing (only reached through the spiral's cage)
   }
-  const rail = railer(B, F, M);
-  { const [mx, mz] = P((CR0 + CR1) / 2, A1), [nx, nz] = P((CR0 + CR1) / 2, A0);
-    // the ends of the space under the balcony; they stop below the balcony so the flights land on it
-    B.solid(mx, mz, CR1 - CR0 + 0.3, 0.3, -A1, CY - 0.35); B.solid(nx, nz, CR1 - CR0 + 0.3, 0.3, -A0, CY - 0.35);
-    B.wall(...P(CR0, A1), ...P(CR1, A1), CY - FL - 0.14, 0.2, M.lining, FL, [], { solid: false }); B.wall(...P(CR1, A0), ...P(CR0, A0), CY - FL - 0.14, 0.2, M.lining, FL, [], { solid: false }); }
-  // the stairs: a straight flight on the chord from 28 to 60 degrees, rising to the balcony's end
-  {
-    const rm = 9.55, [ax, az] = P(rm, 28 * D2R), [bx, bz] = P(rm, A0), L = Math.hypot(bx - ax, bz - az), n = 16, run = L / n, rise = (CY - FL) / n;
-    B.stairs(1.15, run, rise, n, M.grate, ax, FL, az, Math.atan2(bx - ax, bz - az));
-    const ux = (bx - ax) / L, uz = (bz - az) / L, s = (-uz * ax + ux * az) > 0 ? -1 : 1, ox = -uz * s * 0.6, oz = ux * s * 0.6;
-    for (let i = 0; i <= 4; i++) { const t = i / 4; F.box(0.06, 1.05, 0.06, M.paint, ax + ux * L * t + ox, FL + rise * n * t + 0.55, az + uz * L * t + oz); }
-    F.bar(V(ax + ox, FL + 1.08, az + oz), V(bx + ox, CY + 1.08, bz + oz), 0.06, M.paint).bar(V(ax + ox, FL + 0.55, az + oz), V(bx + ox, CY + 0.55, bz + oz), 0.04, M.paint);
+  railRun(innerB, CY);
+  for (const s of [-1, 1]) railRun([[XT, s * zi], [XT, s * (FZ - FLW / 2 - 0.04)]], CY); // beside the head of each flight
+  // the steel columns that carry the landing, and its soffit lights
+  for (const s of [-1, 1]) { const a = s * 0.75, x = SC[0] + (PR - 0.2) * Math.cos(a), z = SC[1] + (PR - 0.2) * Math.sin(a); F.cyl(0.09, 0.09, CY - 0.14 - FL, K.steel, x, (CY - 0.14 + FL) / 2, z, 10).box(0.3, 0.05, 0.3, K.darkAlu, x, FL + 0.025, z); B.solid(x, z, 0.2, 0.2, 0, CY - 0.3); }
+  // under the balcony: a lining wall with the racks, and its square ends
+  { const NB = 12, d = (2 * Math.PI - 2 * ti) / NB;
+    for (let k = 0; k < NB; k++) {
+      const a = ti + d * (k + 0.5), [q0x, q0z] = P(BR0, ti + d * k), [q1x, q1z] = P(BR0, ti + d * (k + 1)), tw = 2 * BR0 * Math.sin(d / 2);
+      B.wall(q0x, q0z, q1x, q1z, CY - FL - 0.14, 0.2, M.lining, FL, [], { solid: false });
+      B.solid((q0x + q1x) / 2, (q0z + q1z) / 2, Math.hypot(q1x - q0x, q1z - q0z) + 0.1, 0.4, Math.atan2(-(q1z - q0z), q1x - q0x), CY - 0.3);
+      const [cx, cz] = P(BR0 - 0.11, a); F.box(0.03, 2.2, tw * 0.8, M.rack, cx, FL + 1.3, cz, -a);
+      if (k % 2 === 0) { const [lx, lz] = P(BR0 + 0.15, a); F.box(0.05, 0.05, 0.6, M.red, lx, CY - 0.18, lz, -a); }
+    }
+    for (const s of [-1, 1]) { const ze = Math.sqrt((R - 0.3) ** 2 - XT * XT); B.wall(XT - 0.1, s * zi, XT - 0.1, s * ze, CY - FL - 0.14, 0.2, M.lining, FL, [], { solid: false }); B.solid(XT - 0.1, s * (zi + ze) / 2, 0.3, ze - zi + 0.1, 0, CY - 0.35); }
+  }
+  // -- the two flights, mirrored about the axis, each from the front of the room up to an end of the balcony --
+  for (const s of [-1, 1]) {
+    const L = Math.round((CY - FL) / 0.18) * 0.29;
+    B.staircase({ ...STEEL, plan: 'straight', x: XT + L, z: s * FZ, ry: -Math.PI / 2, y0: FL, y1: CY, w: FLW, sides: ['rail', 'rail'] });
   }
 
-  // ---- the observing gallery: a ring at the foot of the dome, over the balcony, at the height of the telescope's
-  // axes; a second flight climbs to it from the balcony's far end ----
-  const UY = CY + 4.2, CG0 = 7.9, CG1 = 10.0, G0 = -28 * D2R, G1 = 296 * D2R, NG = 27, dg = (G1 - G0) / NG;
-  for (let k = 0; k < NG; k++) {
-    const a = G0 + dg * (k + 0.5), rm = (CG0 + CG1) / 2, [x, z] = P(rm, a), tw = 2 * CG1 * Math.sin(dg / 2) + 0.04;
-    F.box(CG1 - CG0, 0.14, tw, M.grate, x, UY - 0.07, z, -a);
-    B.floor(x, z, CG1 - CG0 + 0.2, tw, -a, UY, 0.3);
-    const [q0x, q0z] = P(CG0, G0 + dg * k), [q1x, q1z] = P(CG0, G0 + dg * (k + 1));
-    F.bar(V(q0x, UY - 0.22, q0z), V(q1x, UY - 0.22, q1z), 0.12, K.darkAlu, 0.3); // the edge beam
-    rail(...P(CG0 + 0.05, G0 + dg * k), ...P(CG0 + 0.05, G0 + dg * (k + 1)), UY, true);
-    F.bar(V(q0x, UY + 0.07, q0z), V(q1x, UY + 0.07, q1z), 0.03, M.paint, 0.14); // toe board
-    // the outer side: the girder, then the dome; a tall solid keeps a low-gravity jump inside
-    const [o0x, o0z] = P(CG1 + 0.2, G0 + dg * k), [o1x, o1z] = P(CG1 + 0.2, G0 + dg * (k + 1));
-    B.solid((o0x + o1x) / 2, (o0z + o1z) / 2, Math.hypot(o1x - o0x, o1z - o0z) + 0.1, 0.3, Math.atan2(-(o1z - o0z), o1x - o0x), TOP + 4, UY - 0.25);
-    if (k % 2 === 0) { const [wx, wz] = P(R - 0.32, a), [ix, iz] = P(CG0 + 0.2, a); F.bar(V(wx, UY - 1.5, wz), V(ix, UY - 0.25, iz), 0.08, K.alu); } // brackets off the drum
-    if (k % 2 === 1) { const [lx, lz] = P(CG0 + 0.15, a); F.box(0.05, 0.05, 0.6, M.red, lx, UY - 0.18, lz, -a); }
-  }
-  rail(...P(CG0 + 0.05, G1), ...P(CG1 + 0.1, G1), UY); // the gallery's far end
-  for (const a of [150 * D2R, 30 * D2R, 250 * D2R]) { const [x, z] = P(9.9, a); B.light(x, UY + 3.4, z, 0xff3a22, 28, 7, 14, 0.08); } // red lamps over the gallery
-  {
-    const rm = 9.3, [ax, az] = P(rm, A1), [bx, bz] = P(rm, G0 + 2 * Math.PI), L = Math.hypot(bx - ax, bz - az), n = 16, run = L / n, rise = (UY - CY) / n;
-    const ang = Math.atan2(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, W2 = 1.15, nx = uz, nz = -ux;
-    for (let i = 0; i < n; i++) { const t = (i + 0.5) * run, hx = ax + ux * t, hz = az + uz * t, y = CY + (i + 1) * rise;
-      F.box(W2, 0.06, run + 0.03, M.grate, hx, y - 0.03, hz, ang); B.floor(hx, hz, W2, run + 0.02, ang, y, 0.4); }
-    B.floor(bx + ux * 0.45, bz + uz * 0.45, W2, 1.0, ang, UY, 0.3); // the landing, into the gallery
-    const side = []; // the stair's two sides, inner first
-    for (const s of [-1, 1]) { const ex = nx * s * (W2 / 2 + 0.1), ez = nz * s * (W2 / 2 + 0.1); side.push([ex, ez, Math.hypot(ax + ex, az + ez)]); }
-    side.sort((p, q) => p[2] - q[2]);
-    for (const [ex, ez] of side) {
-      F.bar(V(ax + ex * 0.6, CY - 0.25, az + ez * 0.6), V(bx + ex * 0.6, UY - 0.25, bz + ez * 0.6), 0.08, K.darkAlu, 0.32); // stringers
-      F.bar(V(ax + ex, CY + 1.08, az + ez), V(bx + ex, UY + 1.08, bz + ez), 0.06, M.paint).bar(V(ax + ex, CY + 0.55, az + ez), V(bx + ex, UY + 0.55, bz + ez), 0.04, M.paint);
-      for (let j = 0; j <= 4; j++) { const t = j / 4; F.box(0.06, 1.1, 0.06, M.paint, ax + ux * L * t + ex, CY + (UY - CY) * t + 0.55, az + uz * L * t + ez); }
-      for (let j = 0; j < 4; j++) { const m = (j + 0.5) / 4; B.solid(ax + ux * L * m + ex * 1.1, az + uz * L * m + ez * 1.1, 0.2, L / 4 + 0.05, ang, CY + (UY - CY) * (j + 1) / 4 + 1.1, CY + (UY - CY) * j / 4 - 0.3); }
+  // -- the observing gallery: a full ring at the foot of the dome, at the height of the telescope's axes, with the
+  // spiral's well cut out of it at the back --
+  const wj = meet(GR0, WR), wb = Math.atan2(GR0 * Math.sin(wj), -GR0 * Math.cos(wj) - SC[0]);
+  const wellArc = arcPts(WR, wb, -wb + 2 * Math.PI, SC[0], SC[1], 0.25); // the far side of the well, round from +z to -z
+  const innerG = [...arcPts(GR0, Math.PI + wj - 2 * Math.PI, Math.PI - wj), ...wellArc.slice(1)]; // closed loop, starting at -z of the well
+  slab(arcPts(GR1, 0, 2 * Math.PI).slice(0, -1), innerG.slice(0, -1), 0.14, M.grate, UY);
+  { const NG = 72, d = 2 * Math.PI / NG, c = -SC[0];
+    const rIn = (a) => { const t = Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI)), q = c * Math.sin(t); return Math.abs(q) < WR ? Math.max(GR0, c * Math.cos(t) + Math.sqrt(WR * WR - q * q)) : GR0; };
+    for (let k = 0; k < NG; k++) {
+      const a = d * (k + 0.5), tw = 2 * GR1 * Math.sin(d / 2) + 0.04;
+      let r0 = GR0; for (let j = -4; j <= 4; j++) r0 = Math.max(r0, rIn(a + j * d / 4)); // strips by the well start outside it
+      if (r0 > GR0) r0 += 0.03;
+      const [x, z] = P((r0 + GR1) / 2, a); B.floor(x, z, GR1 - r0 + 0.1, tw, -a, UY, 0.3);
+      // the outer side: the girder, then the dome; a tall solid keeps a low-gravity jump inside
+      const [o0x, o0z] = P(GR1 + 0.2, d * k), [o1x, o1z] = P(GR1 + 0.2, d * (k + 1));
+      B.solid((o0x + o1x) / 2, (o0z + o1z) / 2, Math.hypot(o1x - o0x, o1z - o0z) + 0.1, 0.3, Math.atan2(-(o1z - o0z), o1x - o0x), TOP + 4, UY - 0.25);
     }
-    // the balcony's end railing beside the foot of the flight, and the gallery's end railing beside its head
-    rail(...P(CR0 + 0.05, A1), ax + side[0][0], az + side[0][1], CY); rail(ax + side[1][0], az + side[1][1], ...P(CR1, A1), CY);
-    rail(...P(CG0 + 0.05, G0), bx + side[0][0], bz + side[0][1], UY); rail(bx + side[1][0], bz + side[1][1], ...P(CG1 + 0.1, G0), UY);
+    for (let k = 0; k < 24; k++) { // brackets off the drum, on a regular grid, clear of the spiral; red lights under the edge
+      const a = (k + 0.5) / 24 * Math.PI * 2; if (Math.abs(a - Math.PI) < 0.3) continue;
+      const [wx, wz] = P(R - 0.32, a), [ix, iz] = P(GR0 + 0.2, a); F.bar(V(wx, UY - 1.5, wz), V(ix, UY - 0.25, iz), 0.08, K.alu);
+      if (k % 2 === 1) { const [lx, lz] = P(GR0 + 0.15, a + Math.PI / 24); F.box(0.05, 0.05, 0.6, M.red, lx, UY - 0.18, lz, -a - Math.PI / 24); }
+    }
   }
-  // red floor lights round the pier, and the night assistant's console
+  // the gallery's inner balustrade, round the well too except where the spiral comes out (the spiral's cage is the
+  // collision round the well)
+  { const ring = innerG.slice(0, innerG.length - wellArc.length + 1), gap = 0.5;
+    railRun(ring, UY);
+    const wa = wellArc.filter(([x, z]) => Math.abs(Math.atan2(z - SC[1], -(x - SC[0]))) > gap);
+    const i = wa.findIndex(([x, z], j) => j > 0 && Math.sign(z - SC[1]) !== Math.sign(wa[j - 1][1] - SC[1]));
+    railRun(wa.slice(0, i), UY, { collide: false }); railRun(wa.slice(i), UY, { collide: false });
+  }
+  // -- the spiral, balcony to gallery: in and out on its outer side (toward the back wall), a turn and a bit --
+  B.staircase({ ...STEEL, plan: 'spiral', x: SC[0], z: SC[1], y0: CY, y1: UY, r: SR, a0: Math.PI - 0.3, dir: 1, stepAngle: (2 * Math.PI + 0.6) / Math.round((UY - CY) / 0.18) });
+  { // a landing plate at its head, level with the gallery, so you step off the last tread onto the floor
+    const am = Math.PI + 0.12, cx = SC[0] + 0.95 * Math.cos(am), cz = SC[1] + 0.95 * Math.sin(am);
+    F.box(1.0, 0.05, 0.5, M.grate, cx, UY - 0.025, cz, -am); B.floor(cx, cz, 1.0, 0.5, -am, UY, 0.1);
+  }
+
+  for (const a of [Math.PI, Math.PI / 3, -Math.PI / 3]) { const [x, z] = P(9.9, a); B.light(x, UY + 3.4, z, 0xff3a22, 28, 7, 14, 0.08); } // red lamps over the gallery
+  // red floor lights round the pier, and the night assistant's console on the axis, under the landing, facing the telescope
   for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, [x, z] = P(3.3, a); F.box(0.3, 0.04, 0.12, M.red, x, FL + 0.02, z, -a); }
-  { const c = F.sub(-5.6, FL, -3.4, 0.6 + Math.PI); c.box(1.6, 0.9, 0.7, K.darkAlu, 0, 0.45, 0).box(1.5, 0.05, 0.45, K.darkAlu, 0, 0.95, 0.4, 0, 0.3).geo(new THREE.PlaneGeometry(1.2, 0.5), M.screen, M4(0, 1.35, -0.25, 0, -0.25)).box(1.3, 0.6, 0.06, M.rubber, 0, 1.35, -0.29, 0, -0.25); }
-  B.solid(-5.6, -3.4, 1.7, 0.9, 0.6 + Math.PI, FL + 1);
-  B.light(0, FL + 6.6, -5.0, 0xff2a14, 110, 30, 18, 0); // red: the astronomers' night light
+  { const c = F.sub(-4.7, FL, 0, -Math.PI / 2); c.box(1.6, 0.9, 0.7, K.darkAlu, 0, 0.45, 0).box(1.5, 0.05, 0.45, K.darkAlu, 0, 0.95, 0.4, 0, 0.3).geo(new THREE.PlaneGeometry(1.2, 0.5), M.screen, M4(0, 1.35, -0.25, 0, -0.25)).box(1.3, 0.6, 0.06, M.rubber, 0, 1.35, -0.29, 0, -0.25); }
+  B.solid(-4.7, 0, 1.7, 0.9, -Math.PI / 2, FL + 1);
+  B.light(-4.0, FL + 6.6, 0, 0xff2a14, 110, 30, 18, 0); // red: the astronomers' night light, on the axis, lighting the spiral
   vcircle(0, 0, 13.2, TOP + 12);
 
   // ---- the control and lab wing ----
@@ -420,11 +456,10 @@ function observatory(ctx, kit, K, M) {
   B.zone(22, 7.75, AX1 - AX0 - 0.3, AZ1 - WZ - 0.1, FL + AH - 0.1, 0, 'Airlock');
   // the drum's zones come after the wing's, so the wing wins where they overlap by the doorway
   for (const a of [0, 45, 90, 135]) { B.zone(0, 0, 20.4, 8.0, TOP + 9.5, a * D2R, 'Telescope room'); ctx.zones[ctx.zones.length - 1].cam = 6; }
-  // steps down to the ground
-  { const z0 = AZ1 + 0.5, g = Math.min(...[0, 0.6, 1.2, 1.8, 2.4].map((d) => gl(22, z0 + d))), n = Math.max(2, Math.ceil((FL - g) / 0.2)), run = 0.33;
+  // steps down to the ground: a concrete threshold outside the hatch, then a straight steel flight on the door's axis
+  { const z0 = AZ1 + 0.5, g = Math.min(...[0, 0.6, 1.2, 1.8, 2.4].map((d) => gl(22, z0 + d))), n = Math.max(2, Math.round((FL - g) / 0.18)), L = n * 0.29;
     B.box(2.4, FL - g + 0.2, 0.5, K.concrete, 22, g - 0.2, AZ1 + 0.25); B.floor(22, AZ1 + 0.25, 2.4, 0.5, 0, FL);
-    B.stairs(2.0, run, (FL - g) / n, n, K.concrete, 22, g, z0 + n * run, Math.PI);
-    for (const s of [-1, 1]) F.bar(V(22 + s * 1.05, FL + 1.0, AZ1 + 0.4), V(22 + s * 1.05, g + 1.0, z0 + n * run), 0.05, M.paint).box(0.05, 1.0, 0.05, M.paint, 22 + s * 1.05, g + 0.5, z0 + n * run - 0.05);
+    B.staircase({ plan: 'straight', style: 'steel', mat: M.grate, tread: M.grate, rail: M.paint, trim: K.darkAlu, x: 22, z: z0 + L, ry: Math.PI, y0: g, y1: FL, w: 1.6, sides: ['rail', 'rail'] });
   }
   { const sign = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 0.65), label('THE OBSERVATORY', { w: 1024, h: 128, size: 82, color: '#1c1f24' })); sign.position.set(14.6, FL + 3.05, WZ + 0.17); B.plain(sign); }
 
@@ -537,15 +572,10 @@ function array(ctx, kit, K, M) {
       if (k !== NS / 2) rail(x0, z0, x1, z1, PH);
       if (k % 2 === 0) F.bar(V(c * 1.6, PH - 1.5, s * 1.6), V(c * (PR1 - 0.15), PH - 0.25, s * (PR1 - 0.15)), 0.09, K.alu);
     }
-    { const W2 = 1.0, xe = -(PR1 - 0.15), run = 0.42, n = Math.ceil((PH - gl(xe - 4.5, 0)) / 0.36), L = n * run, xs = xe - L, g0 = gl(xs, 0), rise = (PH - g0) / n;
-      for (let i = 0; i < n; i++) { const x = xs + (i + 0.5) * run, y = g0 + (i + 1) * rise;
-        F.box(run + 0.02, 0.05, W2, M.grate, x, y - 0.025, 0); B.floor(x, 0, run + 0.02, W2, 0, y); }
-      for (const s of [-1, 1]) {
-        F.bar(V(xs, g0 - 0.15, s * 0.53), V(xe, PH - 0.2, s * 0.53), 0.06, K.darkAlu, 0.3);
-        F.bar(V(xs, g0 + 1.0, s * 0.6), V(xe, PH + 1.08, s * 0.6), 0.05, M.paint).bar(V(xs, g0 + 0.5, s * 0.6), V(xe, PH + 0.55, s * 0.6), 0.04, M.paint);
-        for (let j = 0; j <= 3; j++) { const t = j / 3, y = g0 + (PH - g0) * t; F.box(0.05, 1.05, 0.05, M.paint, xs + L * t, y + 0.5, s * 0.6); }
-        B.solid(xs + L / 2, s * 0.64, L + 0.1, 0.14, 0, PH + 1.1);
-      }
+    { // the stair: a straight steel flight on the -x side, in line with the gap in the platform's railing
+      const xe = -PR1 + 0.02; let g0 = gl(xe - 6.5, 0), n = 0, xs = 0;
+      for (let it = 0; it < 3; it++) { n = Math.max(2, Math.round((PH - g0) / 0.18)); xs = xe - n * 0.29; g0 = gl(xs, 0); }
+      B.staircase({ plan: 'straight', style: 'steel', mat: M.grate, tread: M.grate, rail: M.paint, trim: K.darkAlu, x: xs, z: 0, ry: Math.PI / 2, y0: g0, y1: PH, w: 1.0, sides: ['rail', 'rail'] });
     }
     B.done();
   });
