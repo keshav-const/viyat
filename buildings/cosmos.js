@@ -106,9 +106,10 @@ function materials() {
   const M = {
     clad: S({ map: TEX.hull, bumpMap: TEX.hullBump, bumpScale: 1.0, roughness: 0.55, metalness: 0.03 }, 4), // insulated white panels
     dome: S({ color: 0xeef0f2, roughness: 0.32, metalness: 0.35 }),
-    lining: S({ color: 0x50555c, roughness: 0.85, metalness: 0.1 }), // the matt grey inside of the telescope room
-    domeIn: S({ color: 0x5a5e64, roughness: 0.8, metalness: 0.25 }),
-    floor: S({ color: 0x2b2e32, roughness: 0.75, metalness: 0.2 }),
+    lining: S({ color: 0x6b7077, roughness: 0.85, metalness: 0.1 }), // the matt grey inside of the telescope room
+    domeIn: S({ color: 0x72777d, roughness: 0.8, metalness: 0.25 }),
+    soffit: S({ color: 0x8c9198, roughness: 0.85, metalness: 0.05, side: THREE.DoubleSide }), // matt panels under the balcony and the gallery
+    floor: S({ color: 0x3b3f44, roughness: 0.75, metalness: 0.2 }),
     grate: S({ color: 0x3d4147, roughness: 0.5, metalness: 0.8 }),
     pier: S({ color: 0x8c8f93, roughness: 0.85 }),
     scopeW: S({ color: 0xe9ebee, roughness: 0.4, metalness: 0.2 }), // painted steel
@@ -120,6 +121,7 @@ function materials() {
     rack: S({ map: ledTex, emissive: 0xffffff, emissiveMap: ledTex, roughness: 0.6 }, null, [0.7, 1.3]),
     screen: S({ color: 0x050608, map: screenTex, emissive: 0xffffff, emissiveMap: screenTex, roughness: 0.25 }, null, [0.8, 1.2]),
     red: S({ color: 0x200404, emissive: 0xff2a14, emissiveIntensity: 1, roughness: 0.5 }, null, [0.6, 2.2]), // red work lights
+    cool: S({ color: 0x202428, emissive: 0xeef3ff, emissiveIntensity: 1, roughness: 0.5 }, null, [2.4, 0.5]), // white work lights (dimmed at night)
     amber: S({ color: 0x24160a, emissive: 0xffa040, emissiveIntensity: 1, roughness: 0.5 }, null, [0.4, 2.0]),
     flood: S({ color: 0x202020, emissive: 0xfff4e6, emissiveIntensity: 1, roughness: 0.3 }, null, [0.6, 5]),
     paint: S({ color: 0xd8a52a, roughness: 0.5, metalness: 0.2 }),
@@ -313,6 +315,7 @@ function observatory(ctx, kit, K, M) {
     B.floor(SC[0], SC[1], 2.6, 2.9, 0, CY, 0.3); // the landing (only reached through the spiral's cage)
   }
   railRun(innerB, CY);
+  B.add(new THREE.RingGeometry(BR0 + 0.05, BR1, 64, 1, ti, 2 * Math.PI - 2 * ti), M.soffit, 0, CY - 0.15, 0, 0, Math.PI / 2); // its soffit
   for (const s of [-1, 1]) railRun([[XT, s * zi], [XT, s * (FZ - FLW / 2 - 0.04)]], CY); // beside the head of each flight
   // the steel columns that carry the landing, and its soffit lights
   for (const s of [-1, 1]) { const a = s * 0.75, x = SC[0] + (PR - 0.2) * Math.cos(a), z = SC[1] + (PR - 0.2) * Math.sin(a); F.cyl(0.09, 0.09, CY - 0.14 - FL, K.steel, x, (CY - 0.14 + FL) / 2, z, 10).box(0.3, 0.05, 0.3, K.darkAlu, x, FL + 0.025, z); B.solid(x, z, 0.2, 0.2, 0, CY - 0.3); }
@@ -324,6 +327,7 @@ function observatory(ctx, kit, K, M) {
       B.solid((q0x + q1x) / 2, (q0z + q1z) / 2, Math.hypot(q1x - q0x, q1z - q0z) + 0.1, 0.4, Math.atan2(-(q1z - q0z), q1x - q0x), CY - 0.3);
       const [cx, cz] = P(BR0 - 0.11, a); F.box(0.03, 2.2, tw * 0.8, M.rack, cx, FL + 1.3, cz, -a);
       if (k % 2 === 0) { const [lx, lz] = P(BR0 + 0.15, a); F.box(0.05, 0.05, 0.6, M.red, lx, CY - 0.18, lz, -a); }
+      else { const [lx, lz] = P((BR0 + BR1) / 2, a); F.box(0.3, 0.04, 1.1, M.cool, lx, CY - 0.17, lz, -a); } // a white soffit light over the racks
     }
     for (const s of [-1, 1]) { const ze = Math.sqrt((R - 0.3) ** 2 - XT * XT); B.wall(XT - 0.1, s * zi, XT - 0.1, s * ze, CY - FL - 0.14, 0.2, M.lining, FL, [], { solid: false }); B.solid(XT - 0.1, s * (zi + ze) / 2, 0.3, ze - zi + 0.1, 0, CY - 0.35); }
   }
@@ -354,8 +358,10 @@ function observatory(ctx, kit, K, M) {
       const a = (k + 0.5) / 24 * Math.PI * 2; if (Math.abs(a - Math.PI) < 0.3) continue;
       const [wx, wz] = P(R - 0.32, a), [ix, iz] = P(GR0 + 0.2, a); F.bar(V(wx, UY - 1.5, wz), V(ix, UY - 0.25, iz), 0.08, K.alu);
       if (k % 2 === 1) { const [lx, lz] = P(GR0 + 0.15, a + Math.PI / 24); F.box(0.05, 0.05, 0.6, M.red, lx, UY - 0.18, lz, -a - Math.PI / 24); }
+      else { const [lx, lz] = P((GR0 + GR1) / 2, a); F.box(0.3, 0.04, 1.0, M.cool, lx, UY - 0.17, lz, -a); } // white soffit lights under the gallery
     }
   }
+  B.add(new THREE.RingGeometry(GR0 + 0.05, GR1, 96, 1, -Math.PI + 0.6, 2 * Math.PI - 1.2), M.soffit, 0, UY - 0.15, 0, 0, Math.PI / 2); // the gallery's soffit, clear of the spiral's well
   // the gallery's inner balustrade, round the well too except where the spiral comes out (the spiral's cage is the
   // collision round the well)
   { const ring = innerG.slice(0, innerG.length - wellArc.length + 1), gap = 0.5;
@@ -376,7 +382,18 @@ function observatory(ctx, kit, K, M) {
   for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, [x, z] = P(3.3, a); F.box(0.3, 0.04, 0.12, M.red, x, FL + 0.02, z, -a); }
   { const c = F.sub(-4.7, FL, 0, -Math.PI / 2); c.box(1.6, 0.9, 0.7, K.darkAlu, 0, 0.45, 0).box(1.5, 0.05, 0.45, K.darkAlu, 0, 0.95, 0.4, 0, 0.3).geo(new THREE.PlaneGeometry(1.2, 0.5), M.screen, M4(0, 1.35, -0.25, 0, -0.25)).box(1.3, 0.6, 0.06, M.rubber, 0, 1.35, -0.29, 0, -0.25); }
   B.solid(-4.7, 0, 1.7, 0.9, -Math.PI / 2, FL + 1);
-  B.light(-4.0, FL + 6.6, 0, 0xff2a14, 110, 30, 18, 0); // red: the astronomers' night light, on the axis, lighting the spiral
+  B.light(-4.0, FL + 6.6, 0, 0xff2a14, 110, 10, 18, 0); // red: the astronomers' night light, on the axis, lighting the spiral
+  // white work lights (bright by day, dimmed at night when the red takes over): four under the dome, symmetric about
+  // the axis, with their fittings on the girder; one over each side flight; and a ring of floor lights round the pier
+  for (const a of [Math.PI / 4, -Math.PI / 4, 3 * Math.PI / 4, -3 * Math.PI / 4]) {
+    const [x, z] = P(9.3, a); B.light(x, TOP - 1.3, z, 0xeef2ff, 30, 150, 26, 0);
+    if (Math.cos(a) > 0) { const [lx, lz] = P(8.4, a); B.light(lx, UY - 1.3, lz, 0xeef2ff, 10, 45, 14, 0); } // and under the gallery over the entrance
+    F.box(0.5, 0.12, 0.9, K.darkAlu, x, TOP - 1.12, z, -a).box(0.42, 0.03, 0.8, M.cool, x, TOP - 1.2, z, -a);
+  }
+  { const L = Math.round((CY - FL) / 0.18) * 0.29;
+    for (const s of [-1, 1]) { const x = XT + L / 2, z = s * (Math.sqrt((R - 0.3) ** 2 - x * x) - 0.25);
+      B.light(x, CY + 1.4, z - s * 0.4, 0xfff0dc, 14, 40, 12, 0); F.box(1.4, 0.08, 0.16, M.cool, x, CY + 1.4, z, Math.PI / 2 - Math.atan2(z, x)); } }
+  for (let k = 0; k < 8; k++) { const a = (k + 0.5) / 8 * Math.PI * 2, [x, z] = P(3.0, a); F.box(0.34, 0.1, 0.22, K.darkAlu, x, FL + 0.05, z, -a).box(0.26, 0.02, 0.15, M.cool, x, FL + 0.11, z, -a); }
   vcircle(0, 0, 13.2, TOP + 12);
 
   // ---- the control and lab wing ----
@@ -640,7 +657,9 @@ function greatTelescope(ctx, kit, K, M) {
       for (const s of [-1, 1]) F.bar(p0.clone().add(V(ox * s, 1.1, oz * s)), p1.clone().add(V(ox * s, 1.1, oz * s)), 0.06, K.alu); } }
 
   // ---- a viewing gallery at the foot of the first tower: a steel deck run out from the crater wall over the dish,
-  // entered from the slope at its back, on two pairs of legs ----
+  // on two pairs of legs. The crater wall behind it bulges steeper than any stair, so it is reached from the rim by
+  // a pair of mirrored steel stairs, one off each side of its back: two flights with a landing between them rise
+  // sideways along the wall to a walkway on legs that runs back, level, to the crest beside the tower ----
   { const GW = 10, Z0 = 293.5, Z1 = 304.5, FY = gl(0, Z1) + 0.25, rail = railer(B, F, M), zc = (Z0 + Z1) / 2;
     F.box(GW, 0.35, Z1 - Z0, K.darkAlu, 0, FY - 0.25, zc).box(GW - 0.1, 0.1, Z1 - Z0 - 0.05, M.grate, 0, FY - 0.05, zc);
     B.floor(0, zc, GW, Z1 - Z0, 0, FY, 0.45);
@@ -652,7 +671,38 @@ function greatTelescope(ctx, kit, K, M) {
     F.tube(V(-4.2, gl(-4.2, 295) + 1.0, 295), V(4.2, FY - 0.7, 295), 0.08, K.alu).tube(V(4.2, gl(4.2, 295) + 1.0, 295), V(-4.2, FY - 0.7, 295), 0.08, K.alu);
     // railings on three sides, a pair of viewing binoculars and edge lights
     const X = GW / 2 - 0.15, ZF = Z0 + 0.15;
-    rail(-X, Z1, -X, ZF, FY); rail(-X, ZF, X, ZF, FY); rail(X, ZF, X, Z1, FY);
+    const SW = 1.5, ZC = Z1 - 0.15 - SW / 2 - 0.05; // the stairs' width and line (across the back of the deck)
+    for (const s of [-1, 1]) rail(s * X, ZF, s * X, ZC - SW / 2 - 0.05, FY), rail(s * X, ZC + SW / 2 + 0.05, s * X, Z1 - 0.15, FY);
+    rail(-X, ZF, X, ZF, FY); rail(-X, Z1 - 0.15, X, Z1 - 0.15, FY);
+    for (let i = 1; i < 5; i++) F.box(0.06, 1.1, 0.06, M.paint, -X + i * 2 * X / 5, FY + 0.55, Z1 - 0.15);
+    { // the twin stairs and their walkways
+      const STEEL = { style: 'steel', mat: M.grate, tread: M.grate, rail: M.paint, trim: K.darkAlu };
+      const LD = 1.6, WW = 1.9, ZE = 318.5; // the landing between the flights, the walkway's width, where it meets the crest
+      const n1 = Math.round(6.5 / 2 / 0.18), L1 = n1 * 0.29, xe = GW / 2 + 2 * L1 + LD, xb = xe + WW / 2; // the flights' run, the stair head
+      let TY = -1e9; for (let z = ZC - 1; z <= ZE; z += 0.5) for (const xx of [xe, xb, xe + WW]) TY = Math.max(TY, gl(xx, z) + 0.3); // the walkway clears the ground
+      const YM = (FY + TY) / 2;
+      const col = (x, z, top) => { const g = Math.min(gl(x, z), gl(x + 0.4, z), gl(x - 0.4, z)) - 0.3; if (top - g < 0.3) return;
+        F.box(0.26, top - g, 0.26, K.alu, x, g + (top - g) / 2, z).box(0.8, 0.4, 0.8, K.concrete, x, g + 0.2, z); B.solid(x, z, 0.3, 0.3, 0, top, g); };
+      const brace = (x0, z0, x1, z1, top) => { const g = Math.max(gl(x0, z0), gl(x1, z1)); if (top - g < 2.2) return;
+        F.tube(V(x0, g + 0.4, z0), V(x1, top - 0.3, z1), 0.07, K.alu).tube(V(x1, g + 0.4, z1), V(x0, top - 0.3, z0), 0.07, K.alu); };
+      for (const s of [-1, 1]) {
+        const ry = s * Math.PI / 2;
+        B.staircase({ ...STEEL, plan: 'straight', x: s * GW / 2, z: ZC, ry, y0: FY, y1: YM, w: SW, sides: ['rail', 'rail'], topLanding: LD });
+        B.staircase({ ...STEEL, plan: 'straight', x: s * (GW / 2 + L1 + LD), z: ZC, ry, y0: YM, y1: TY, w: SW, sides: ['rail', 'rail'] });
+        // legs: under the landing, braced across
+        for (const x of [GW / 2 + L1 + 0.1, GW / 2 + L1 + LD - 0.1]) { for (const dz of [-0.9, 0.9]) col(s * x, ZC + dz, YM - 0.2); brace(s * x, ZC - 0.9, s * x, ZC + 0.9, YM - 0.2); }
+        // the walkway: the stair head and a level deck back to the crest, its steel frame and grating
+        const x0 = s * xe, x1 = s * (xe + WW), xm = s * xb, za = ZC - SW / 2 - 0.25, zm = (za + ZE) / 2, len = ZE - za;
+        F.box(WW, 0.3, len, K.darkAlu, xm, TY - 0.3, zm).box(WW - 0.08, 0.06, len - 0.04, M.grate, xm, TY - 0.03, zm);
+        for (const x of [x0, x1]) F.box(0.18, 0.45, len, K.darkAlu, x, TY - 0.42, zm);
+        B.floor(xm, zm, WW, len, 0, TY, 0.4);
+        for (let z = za + 0.15; z < ZE - 1.5; z += 3.6) { col(x0, z, TY - 0.3); col(x1, z, TY - 0.3); brace(x0, z, x1, z, TY - 0.3); }
+        // railings: across its end, along the outer side, and the inner side past the stair head; amber edge lights
+        rail(x0, za + 0.1, x1, za + 0.1, TY); rail(x1, za + 0.1, x1, ZE, TY); rail(x0, ZC + SW / 2 + 0.12, x0, ZE, TY);
+        for (let z = za + 1.2; z < ZE; z += 2.4) for (const x of [x0 + s * 0.12, x1 - s * 0.12]) F.box(0.12, 0.08, 0.12, M.amber, x, TY + 0.04, z);
+        for (const x of [GW / 2 + L1 + 0.12, GW / 2 + L1 + LD - 0.12]) for (const dz of [-0.6, 0.6]) F.box(0.12, 0.08, 0.12, M.amber, s * x, YM + 0.04, ZC + dz);
+      }
+    }
     for (let i = 1; i < 5; i++) F.box(0.06, 1.1, 0.06, M.paint, -X + i * 2 * X / 5, FY + 0.55, ZF);
     for (const x of [-2.2, 2.2]) { F.cyl(0.08, 0.1, 1.1, K.alu, x, FY + 0.55, ZF + 0.7, 8).box(0.5, 0.22, 0.4, K.white, x, FY + 1.2, ZF + 0.68, 0, -0.25).cyl(0.07, 0.07, 0.2, K.darkAlu, x - 0.12, FY + 1.22, ZF + 0.45, 8, false, Math.PI / 2).cyl(0.07, 0.07, 0.2, K.darkAlu, x + 0.12, FY + 1.22, ZF + 0.45, 8, false, Math.PI / 2);
       B.solid(x, ZF + 0.7, 0.4, 0.4, 0, FY + 1.3, FY - 0.2); }
