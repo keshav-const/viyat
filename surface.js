@@ -67,7 +67,7 @@ vec3 albedo(vec3 p, vec3 n, vec3 m, float dist, inout float rough){
   float clump = fb2(p.xz*0.33, 2), mid = smoothstep(25.0, 60.0, dist) * (1.0 - smoothstep(400.0, 1400.0, dist));
   grass *= mix(1.0, 0.7 + 0.55*clump, mid);
   // under the near grass: soil in the blades' shade
-  grass *= 1.0 - 0.3*(1.0 - smoothstep(28.0, 46.0, dist));
+  grass *= 1.0 - 0.5*(1.0 - smoothstep(GRASS_R * 0.75, GRASS_R * 1.1, dist)); // the soil in the shade of the blades: gaps read as depth, not bare floor
   // fine texture near you: short grass and stems between the tufts, so the ground never reads as flat paint
   float near = 1.0 - smoothstep(15.0, 70.0, dist);
   grass *= mix(1.0, 0.72 + 0.56*vn2(p.xz*vec2(7.0, 2.3))*vn2(p.xz*vec2(2.1, 6.3) + 4.0) + 0.12*vn2(p.xz*18.0), near);
@@ -102,7 +102,7 @@ vec3 albedo(vec3 p, vec3 n, vec3 m, float dist, inout float rough){
   c = mix(c, vec3(0.06,0.24,0.05), smoothstep(0.42,0.26,fpatch)*0.5);
   float clump = fb2(p.xz*0.33, 2), mid = smoothstep(25.0, 60.0, dist) * (1.0 - smoothstep(400.0, 1400.0, dist));
   c *= mix(1.0, 0.72 + 0.5*clump, mid);
-  c *= 1.0 - 0.3*(1.0 - smoothstep(28.0, 46.0, dist))*(1.0 - m.y)*(1.0 - m.z);
+  c *= 1.0 - 0.5*(1.0 - smoothstep(GRASS_R * 0.75, GRASS_R * 1.1, dist))*(1.0 - m.y)*(1.0 - m.z);
   float hue = fb2(p.xz*0.0022+40.0,3);
   vec3 fl = mix(vec3(0.95,0.40,0.04), vec3(0.86,0.07,0.2), smoothstep(0.42,0.56,hue));
   fl = mix(fl, vec3(0.98,0.76,0.08), smoothstep(0.62,0.7,hue));
@@ -442,7 +442,7 @@ export function createSurface(renderer, key, opts = {}) {
   sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
   const pm = new THREE.PMREMGenerator(renderer); const envScene = new THREE.Scene(); envScene.add(sky.clone()); let envDir = null, envTex = null;
 
-  let q = opts.q || { shadows: true, shadowMap: 2048, grass: { r: 46, sp: 0.42 }, flowers: true, crad: 3, farSeg: 400, relief: 260, tiles: 4, lod: [140, 450], drawFar: 1150, motes: 1500, inflight: 4, workers: 2 };
+  let q = opts.q || { shadows: true, shadowMap: 2048, grass: { r: 46, sp: 0.42, far: 190, fsp: 1.45, blades: 8, fold: true }, flowers: true, crad: 3, farSeg: 400, relief: 260, tiles: 4, lod: [140, 450], drawFar: 1150, motes: 1500, inflight: 4, workers: 2 };
   const sun = new THREE.DirectionalLight(new THREE.Color(...S.sunCol), S.sunI);
   sun.castShadow = q.shadows; sun.shadow.mapSize.set(q.shadowMap, q.shadowMap); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05;
   const sc = sun.shadow.camera; sc.left = sc.bottom = -80; sc.right = sc.top = 80; sc.near = 1; sc.far = 900;
@@ -474,11 +474,17 @@ export function createSurface(renderer, key, opts = {}) {
   function makeCovers() {
     covers.forEach((c) => { scene.remove(c.mesh); c.dispose(); }); covers = [];
     const g = q.grass, k = g.sp / 0.42, wv = (s) => [windDir.x * W.wind * s, windDir.y * W.wind * s];
+    // the grass in two rings: dense, finely shaped tufts round you, and beyond them coarser, broader tufts out to
+    // a long way off, so a field reads as grass to the horizon of the grass, not as a painted floor
+    const grassRings = ({ height, lean, base, tip, alt, wind }) => {
+      covers.push(createCover(scene, terrain, { channel: 'y', radius: g.r, spacing: g.sp, tuft: { blades: g.blades || 7, segs: 3, fold: !!g.fold, height, width: 0.066 * k, spread: 0.34 * k, lean }, base, tip, alt, wind, windK: 1 }));
+      if (g.far) covers.push(createCover(scene, terrain, { channel: 'y', radius: g.far, inner: g.r, spacing: g.fsp, tuft: { blades: 6, segs: 1, height: height * 0.95, width: 0.28, spread: g.fsp * 0.85, lean: lean * 0.6 }, base, tip, alt, wind, windK: 0.7 }));
+    };
     if (key === 'ekatva') {
-      covers.push(createCover(scene, terrain, { channel: 'y', radius: g.r, spacing: g.sp, tuft: { blades: 6, segs: 4, height: 0.8, width: 0.042 * k, spread: 0.3 * k, lean: 0.28 }, base: [0.22, 0.12, 0.035], tip: [0.9, 0.66, 0.3], wind: wv(0.6), windK: 1 }));
+      grassRings({ height: 0.8, lean: 0.3, base: [0.2, 0.11, 0.035], tip: [0.92, 0.68, 0.32], alt: [0.78, 0.4, 0.14], wind: wv(0.6) });
       if (q.flowers) covers.push(createCover(scene, terrain, { channel: 'z', radius: g.r * 0.82, spacing: 1.0, tuft: { blades: 2, segs: 2, height: 0.6, width: 0.03, head: 0.05 }, base: [0.25, 0.17, 0.05], tip: [0.42, 0.3, 0.1], pal: [[0.98, 0.78, 0.22], [0.82, 0.25, 0.1], [0.95, 0.92, 0.82], [0.9, 0.55, 0.12]], wind: wv(0.6), windK: 1 }));
     } else if (key === 'arena') {
-      covers.push(createCover(scene, terrain, { channel: 'y', radius: g.r, spacing: g.sp, tuft: { blades: 6, segs: 4, height: 0.6, width: 0.04 * k, spread: 0.3 * k, lean: 0.26 }, base: [0.025, 0.12, 0.02], tip: [0.38, 0.66, 0.14], wind: wv(0.55), windK: 1 }));
+      grassRings({ height: 0.62, lean: 0.28, base: [0.02, 0.1, 0.018], tip: [0.3, 0.62, 0.12], alt: [0.62, 0.74, 0.2], wind: wv(0.55) });
       covers.push(createCover(scene, terrain, { channel: 'z', radius: g.r * 0.87, spacing: q.flowers ? 0.55 : 0.8, tuft: { blades: 3, segs: 2, height: 0.5, width: 0.03, head: q.flowers ? 0.065 : 0.09 }, base: [0.05, 0.2, 0.03], tip: [0.25, 0.45, 0.08], pal: [[1.0, 0.45, 0.05], [0.95, 0.1, 0.25], [1.0, 0.82, 0.1], [0.75, 0.15, 0.6]], wind: wv(0.55), windK: 1 }));
     }
   }

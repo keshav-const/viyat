@@ -4,17 +4,17 @@ export const TIERS = {
   low: {
     name: 'Low', prMax: 1, prMin: 0.6, samples: 0, bloom: false, bloomScale: 0.5, shadows: false, shadowMap: 1024, softShadows: false,
     planetCube: 512, cloudCube: 256, planetSeg: [96, 64], detail: false,
-    grass: { r: 26, sp: 0.5 }, flowers: false, crad: 2, farSeg: 200, relief: 0, tiles: 2, lod: [70, 220], drawFar: 480, motes: 400, inflight: 2, workers: 1,
+    grass: { r: 26, sp: 0.5, far: 100, fsp: 1.6 }, flowers: false, crad: 2, farSeg: 200, relief: 0, tiles: 2, lod: [70, 220], drawFar: 480, motes: 400, inflight: 2, workers: 1,
   },
   medium: {
     name: 'Medium', prMax: 1.5, prMin: 0.75, samples: 4, bloom: true, bloomScale: 0.5, shadows: true, shadowMap: 1024, softShadows: false,
     planetCube: 768, cloudCube: 384, planetSeg: [160, 110], detail: true,
-    grass: { r: 36, sp: 0.44 }, flowers: true, crad: 3, farSeg: 300, relief: 170, tiles: 3, lod: [110, 320], drawFar: 800, motes: 900, inflight: 3, workers: 2,
+    grass: { r: 36, sp: 0.44, far: 130, fsp: 1.75 }, flowers: true, crad: 3, farSeg: 300, relief: 170, tiles: 3, lod: [110, 320], drawFar: 800, motes: 900, inflight: 3, workers: 2,
   },
   high: {
     name: 'High', prMax: 2, prMin: 1, samples: 4, bloom: true, bloomScale: 1, shadows: true, shadowMap: 2048, softShadows: true,
     planetCube: 1024, cloudCube: 512, planetSeg: [192, 128], detail: true,
-    grass: { r: 46, sp: 0.42 }, flowers: true, crad: 3, farSeg: 400, relief: 260, tiles: 4, lod: [140, 450], drawFar: 1150, motes: 1500, inflight: 4, workers: 2,
+    grass: { r: 46, sp: 0.42, far: 190, fsp: 1.45, blades: 8, fold: true }, flowers: true, crad: 3, farSeg: 400, relief: 260, tiles: 4, lod: [140, 450], drawFar: 1150, motes: 1500, inflight: 4, workers: 2,
   },
 };
 const ORDER = ['low', 'medium', 'high'];

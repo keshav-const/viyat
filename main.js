@@ -4,6 +4,8 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { PLANET_VERT, PLANET_FRAG, BAKE_VERT, BAKE_FRAG, ATMO_FRAG, CLOUD_FRAG, AURORA_FRAG, STAR_FRAG, CORONA_FRAG, PROM_VERT, PROM_FRAG, RING_VERT, RING_FRAG } from './shaders.js';
 import { createSurface, buildLander, WORLDS } from './surface.js';
 import { createInterior } from './interior.js';
@@ -48,7 +50,10 @@ function makePipeline(r, sc, cam) {
   const pass = new RenderPass(sc, cam); composer.addPass(pass);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.35, 1.8); bloom.enabled = GFX.t.bloom; composer.addPass(bloom);
   composer.addPass(new OutputPass());
-  return { r, composer, pass, bloom };
+  // without multisampling (the low level), a cheap edge smoothing pass instead, so grass, leaves and thin
+  // rails do not break up into crawling pixels
+  const fxaa = new ShaderPass(FXAAShader); fxaa.enabled = !GFX.t.samples; composer.addPass(fxaa);
+  return { r, composer, pass, bloom, fxaa };
 }
 const space = makePipeline(renderer, scene, camera);
 let ground = null; // the surface pipeline, made on first landing
@@ -1127,6 +1132,7 @@ function preset(name) {
 function sizePipeline(p) {
   p.r.setPixelRatio(pixelRatio); p.r.setSize(innerWidth, innerHeight, false);
   p.composer.setPixelRatio(pixelRatio); p.composer.setSize(innerWidth, innerHeight);
+  p.fxaa.material.uniforms.resolution.value.set(1 / (innerWidth * pixelRatio), 1 / (innerHeight * pixelRatio));
   const k = pixelRatio * GFX.t.bloomScale; p.bloom.setSize(Math.max(64, Math.round(innerWidth * k)), Math.max(64, Math.round(innerHeight * k)));
 }
 function resize() {
@@ -1141,7 +1147,7 @@ function applyTier(t) {
   pixelRatio = Math.min(devicePixelRatio, t.prMax);
   for (const p of [space, ground]) {
     if (!p) continue;
-    p.bloom.enabled = t.bloom;
+    p.bloom.enabled = t.bloom; p.fxaa.enabled = !t.samples;
     for (const rt of [p.composer.renderTarget1, p.composer.renderTarget2]) if (rt.samples !== t.samples) { rt.samples = t.samples; rt.dispose(); }
   }
   sunLight.castShadow = t.shadows; if (sunLight.shadow.mapSize.x !== t.shadowMap) { sunLight.shadow.mapSize.set(t.shadowMap, t.shadowMap); if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; } }
