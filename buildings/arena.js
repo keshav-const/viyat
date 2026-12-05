@@ -231,6 +231,7 @@ function bench(B, M, px, py, pz, ry, len = 2.0) {
   for (const oz of [-0.13, 0, 0.13]) { const [x, z] = P(0, oz); B.box(len, 0.035, 0.1, M.green, x, py + 0.42, z, ry); }
   for (const oy of [0.6, 0.74, 0.88]) { const [x, z] = P(0, -0.24 - (oy - 0.6) * 0.15); B.box(len, 0.09, 0.03, M.green, x, py + oy, z, ry); }
   for (const ox of [-len / 2 + 0.12, len / 2 - 0.12]) { let [x, z] = P(ox, 0); B.box(0.05, 0.42, 0.46, M.iron, x, py, z, ry); [x, z] = P(ox, -0.26); B.box(0.05, 0.98, 0.05, M.iron, x, py, z, ry); [x, z] = P(ox, 0); B.box(0.05, 0.05, 0.5, M.iron, x, py + 0.62, z, ry); }
+  if (B.seatRow) { const [x0, z0] = P(-len / 2 + 0.25, 0.02), [x1, z1] = P(len / 2 - 0.25, 0.02); B.seatRow(x0, z0, x1, z1, py + 0.455, ry, 0.55, 'bench'); } // places to sit
 }
 // a long row of pavilion seating along x (facing +z): slats on iron frames every 1.8 m
 function seatRow(B, M, x0, x1, y, z) {
@@ -238,6 +239,7 @@ function seatRow(B, M, x0, x1, y, z) {
   for (const oz of [-0.12, 0, 0.12]) B.box(len, 0.035, 0.1, M.green, cx, y + 0.42, z + oz);
   for (const oy of [0.62, 0.78]) B.box(len, 0.09, 0.03, M.green, cx, y + oy, z - 0.25 - (oy - 0.6) * 0.15);
   const n = Math.max(1, Math.round(len / 1.8)); for (let i = 0; i <= n; i++) { const x = x0 + 0.1 + (len - 0.2) * i / n; B.box(0.05, 0.42, 0.44, M.iron, x, y, z); B.box(0.05, 0.92, 0.05, M.iron, x, y, z - 0.26); }
+  if (B.seatRow) B.seatRow(x0 + 0.3, z + 0.02, x1 - 0.3, z + 0.02, y + 0.455, 0, 0.9, 'bench'); // places to sit, facing +z
 }
 // quads gathered per material into one geometry (for big procedural surfaces)
 function quads() {

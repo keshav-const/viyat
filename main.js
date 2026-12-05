@@ -347,6 +347,7 @@ addEventListener('keydown', (e) => {
       else if (s.st.phase === 'drive' && !s.drive()) { s.st.lander.msg = 'Slow down to get out'; s.st.lander.msgT = 2; }
     }
     if (e.code === 'KeyF' && !e.repeat) summonRover();
+    if (e.code === 'KeyX' && !e.repeat) s.sit(); // sit on a seat nearby, or get up
     if (e.code === 'KeyC' && !e.repeat) s.setView();
     if (e.code === 'KeyY' && !e.repeat) s.nextWeather();
     if (e.code === 'KeyT') recallToLander(true);
@@ -760,10 +761,10 @@ function updateWorldHUD() {
       : st.phase === 'ascent' ? 'Lifting off to orbit'
       : st.phase === 'pilot' ? (L.landed ? (T ? 'Landed · step outside, or Up to lift off' : 'Landed · E step outside · Space lift off · T back to orbit') : L.aglHold <= 0.4 ? 'Settling' : (T ? 'Flying · hold Down to land' : 'Flying · Shift down to land'))
       : st.phase === 'drive' ? `Driving · ${Math.round(Math.abs(rs.speed) * 3.6)} km/h${rs.air ? ' · airborne' : rs.float ? ' · afloat' : rs.depth > 0.25 ? ' · wading' : ''}${st.poi ? ' · ' + st.poi.name : ''}`
-      : T ? (st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
-      : st.nearRover ? 'E · Drive the rover' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet'));
+      : T ? (st.sit ? 'Seated · tap Stand up, or move' : st.nearSeat ? 'A seat · tap Sit' : st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
+      : st.sit ? 'Seated · X or move to stand up' : st.nearRover ? 'E · Drive the rover' : st.nearSeat ? 'X · Sit down' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet'));
     setText(worldEls.h, st.phase === 'drive' ? 'W S drive / reverse · A D steer · Shift fast · Space brake · E get out · B lander · C first / third person · drag to look'
-      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump · drag to look · C first / third person · F rover · B lander · T leave · Y weather · M labels · P graphics'
+      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump · X sit · drag to look · C first / third person · F rover · B lander · T leave · Y weather · M labels · P graphics'
       : st.phase === 'pilot' ? 'W S forward/back · A D turn · ← → sideways · Space up · Shift down · R boost · C first / third person · drag to look · M labels · P graphics' : 'Drag to look around');
     updateSunPanel(el);
     updateActions(st, L);
@@ -812,6 +813,10 @@ function updateSunPanel(elevDeg) {
   sunEls.box.classList.toggle('night', !up);
 }
 // on-screen actions for the surface (the same as the keys; needed on touch screens)
+{ // the seat button sits first among the surface actions
+  const b = document.createElement('button'); b.type = 'button'; b.dataset.act = 'sit'; b.dataset.key = 'KeyX'; b.hidden = true; b.textContent = 'Sit · X';
+  const w = document.getElementById('w-actions'); w.insertBefore(b, w.firstChild);
+}
 const actEls = {}; document.querySelectorAll('#w-actions button').forEach((b) => { actEls[b.dataset.act] = b; b.addEventListener('click', () => { dispatchEvent(new KeyboardEvent('keydown', { code: b.dataset.key })); setTimeout(() => keys.delete(b.dataset.key), 60); b.blur(); }); });
 function updateActions(st, L) {
   const walk = st.phase === 'walk', pilot = st.phase === 'pilot';
@@ -819,6 +824,7 @@ function updateActions(st, L) {
   actEls.out.hidden = !(pilot && L.landed); actEls.board.hidden = !(walk && st.nearLander && !st.nearRover);
   actEls.drive.hidden = !(walk && st.nearRover); actEls.exit.hidden = !drive; actEls.call.hidden = !(walk && st.roverFar && !st.nearLander);
   actEls.back.hidden = !((walk && !st.nearLander) || drive); actEls.leave.hidden = !(walk || pilot || drive);
+  actEls.sit.hidden = !(walk && (st.sit || st.nearSeat)); setText(actEls.sit, st.sit ? 'Stand up · X' : 'Sit · X');
   actEls.view.hidden = !(walk || pilot || drive); setText(actEls.view, st.view === 'first' ? 'Third person · C' : 'First person · C');
 }
 // labels over the places on a surface, with their distance
@@ -1199,7 +1205,7 @@ function touchContext() {
     if (st.phase === 'pilot') return { ...none, stick: 'Fly', holds: [{ label: 'Up', code: 'Space' }, { label: 'Down', code: 'ShiftLeft' }, { label: 'Boost', code: 'KeyR' }],
       actions: [L.landed && { label: 'Step out', code: 'KeyE', primary: true }, view, leave].filter(Boolean), more: [labels, ...common] };
     if (st.phase === 'walk') return { ...none, stick: 'Move', holds: [{ label: 'Jump', code: 'Space' }, { label: 'Sprint', code: 'ShiftLeft', toggle: true }],
-      actions: [st.nearRover && { label: 'Get in', code: 'KeyE', primary: true }, st.nearLander && !st.nearRover && { label: 'Board the lander', code: 'KeyE', primary: true },
+      actions: [(st.sit || st.nearSeat) && { label: st.sit ? 'Stand up' : 'Sit', code: 'KeyX', primary: !st.nearRover && !st.nearLander }, st.nearRover && { label: 'Get in', code: 'KeyE', primary: true }, st.nearLander && !st.nearRover && { label: 'Board the lander', code: 'KeyE', primary: true },
         view, s.roverOut && st.roverFar && { label: 'Call the rover', code: 'KeyF' }, !st.nearLander && { label: 'To the lander', code: 'KeyB' }].filter(Boolean),
       more: [leave, { label: 'Weather', code: 'KeyY' }, labels, ...common] };
     if (st.phase === 'drive') return { ...none, stick: 'Drive', holds: [{ label: 'Brake', code: 'Space' }, { label: 'Boost', code: 'ShiftLeft', toggle: true }],

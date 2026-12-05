@@ -622,7 +622,23 @@ export function createSurface(renderer, key, opts = {}) {
   const st = {
     phase: 'descent', t: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, camYaw: 0.6, camPitch: 0.22, camDist: 22, camOff: 0, walk: 0, onGround: true, view: 'third',
     poi: null, msg: '', done: false, lander: sim.s,
+    sit: null, nearSeat: null, // sit: { s: seat, k: 0..1 how far down, base: the standing spot, out: getting up }
   };
+  // sitting: the seats come from the buildings (B.seat / B.seatRow) as world { x, z, y, ry, kind }
+  const SIT_DROP = 0.55; // while seated st.pos sits this far below the seat's top (the camera's focus and eye follow it)
+  let seatTick = 0;
+  function nearestSeat(p, r) {
+    let best = null, bd = r * r;
+    for (const s of seats) { const dx = s.x - p.x, dz = s.z - p.z, d = dx * dx + dz * dz; if (d < bd && Math.abs(s.y - p.y - 0.45) < 0.9) { bd = d; best = s; } }
+    return best;
+  }
+  function sitDown(s) { // the body sits a little forward of the seat's centre: the life-support pack clears a backrest
+    st.sit = { s, k: 0, base: st.pos.clone(), out: false, tx: s.x + Math.sin(s.ry) * 0.12, tz: s.z + Math.cos(s.ry) * 0.12 }; st.vel.set(0, 0, 0); st.nearSeat = null; }
+  function standUp() { // up and a step forward, onto whatever floor is in front of the seat
+    const sd = st.sit; if (!sd || sd.out) return;
+    const x = sd.s.x + Math.sin(sd.s.ry) * 0.6, z = sd.s.z + Math.cos(sd.s.ry) * 0.6;
+    sd.base = new THREE.Vector3(x, groundAt(x, z, sd.s.y + 0.1), z); sd.out = true;
+  }
 
   // ---------- weather ----------
   const weather = createWeather(key, { force: opts.weather, dawn: sunDir.y > -0.1 && sunDir.y < 0.2 });
@@ -697,7 +713,7 @@ export function createSurface(renderer, key, opts = {}) {
   const _eye = new THREE.Vector3(), _look = new THREE.Vector3(), _q = new THREE.Quaternion();
 
   return {
-    scene, camera, key, W, pois, st,
+    scene, camera, key, W, pois, st, astro,
     get wind() { return W.wind; },
     get gravity() { return W.g; },
     get sunElev() { return Math.asin(THREE.MathUtils.clamp(sunDir.y, -1, 1)); },
@@ -765,6 +781,8 @@ export function createSurface(renderer, key, opts = {}) {
       sun.castShadow = q.shadows; if (mapChanged) { sun.shadow.mapSize.set(q.shadowMap, q.shadowMap); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
       scatter.setQuality(q); makeCovers();
     },
+    // sit on the nearest seat in reach (st.nearSeat), or get up again (st.sit is set while seated)
+    sit() { if (st.phase !== 'walk') return false; if (st.sit) { standUp(); return true; } if (!st.nearSeat) return false; sitDown(st.nearSeat); return true; },
     board() { if (st.phase !== 'walk') return false; if (st.pos.distanceTo(sim.s.pos) > 7) return false; st.phase = 'pilot'; astro.root.visible = false; st.camDist = 22; return true; },
     takeOff() { if (st.phase !== 'pilot') return; st.phase = 'ascent'; st.t = 0; sim.s.auto = 'ascent'; },
     resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); },
@@ -838,7 +856,12 @@ export function createSurface(renderer, key, opts = {}) {
         }
       }
       // ---- on foot ----
+      if (st.phase !== 'walk') { st.sit = null; st.nearSeat = null; }
       if (st.phase === 'walk') {
+        if (st.sit && !st.sit.out && (input.fwd || input.side || input.jump)) standUp(); // moving gets you up
+        const px0 = st.pos.x, pz0 = st.pos.z;
+        let sitE = 0;
+        if (!st.sit) {
         const fwd = new THREE.Vector3(-Math.sin(st.camYaw), 0, -Math.cos(st.camYaw)), right = new THREE.Vector3(Math.cos(st.camYaw), 0, -Math.sin(st.camYaw));
         const mv = new THREE.Vector3().addScaledVector(fwd, input.fwd).addScaledVector(right, input.side);
         const moving = mv.lengthSq() > 0; if (moving) mv.normalize();
@@ -873,12 +896,24 @@ export function createSurface(renderer, key, opts = {}) {
         if (st.pos.y <= gy) { if (!st.onGround && st.vel.y < -4) st.land = 0.25; st.pos.y = gy; st.vel.y = 0; st.onGround = true; }
         else if (st.onGround && st.vel.y <= 0 && st.pos.y - gy < 0.45) { st.pos.y = gy; st.vel.y = 0; } // walking down a stair or off a step: keep your feet on it
         else if (st.pos.y > gy + 0.06) st.onGround = false;
+        } else { // seated, or sitting down or getting up: the body eases between the standing spot and the seat
+          const sd = st.sit; sd.k = sd.out ? Math.max(0, sd.k - dt * 2.6) : Math.min(1, sd.k + dt * 2.2);
+          sitE = sd.k * sd.k * (3 - 2 * sd.k);
+          st.pos.set(sd.base.x + (sd.tx - sd.base.x) * sitE, sd.base.y + (sd.s.y - SIT_DROP - sd.base.y) * sitE, sd.base.z + (sd.tz - sd.base.z) * sitE);
+          st.vel.set(0, 0, 0); st.onGround = true;
+          if (!sd.out) st.yaw = sd.s.ry + Math.PI; // the model faces -z; the seat faces (sin ry, cos ry)
+          if (sd.out && sd.k <= 0) st.sit = null;
+        }
         // what you see eases over a step up or down (the body stays exact): no jolt at each tread or kerb
         st.visY = st.visY === undefined || Math.abs(st.pos.y - st.visY) > 0.8 ? st.pos.y : st.visY + (st.pos.y - st.visY) * (1 - Math.exp(-dt * 14));
-        astro.root.position.copy(st.pos); astro.root.position.y = st.visY; astro.root.rotation.x = astro.root.rotation.z = 0;
+        astro.root.position.copy(st.pos); astro.root.position.y = st.visY + SIT_DROP * sitE; astro.root.rotation.x = astro.root.rotation.z = 0;
         astro.root.rotation.y += wrapAngle(st.yaw - astro.root.rotation.y) * (1 - Math.exp(-dt * 10));
-        const hs = Math.hypot(st.vel.x, st.vel.z); st.walk += dt * hs * (lowG ? 1.5 : 2.3);
-        poseAstronaut(astro, { phase: st.walk, speed: hs, air: !st.onGround && st.vel.y > -0.5 && !lowG, lowG, lean: Math.min(0.12, hs * 0.02), dt, t });
+        // the gait runs on the distance really covered (not the wanted speed), so the feet do not slide against a wall
+        const hs = st.sit ? 0 : Math.min(Math.hypot(st.pos.x - px0, st.pos.z - pz0) / Math.max(dt, 1e-4), Math.hypot(st.vel.x, st.vel.z) + 0.3);
+        poseAstronaut(astro, { speed: hs, onGround: st.onGround, vy: st.vel.y, g: W.g, dt, t, sit: sitE });
+        st.walk = astro.gait.phase * Math.PI * 2;
+        // a seat within reach (benches, chairs, stadium rows registered by the buildings)
+        if (!st.sit && st.onGround) { if ((seatTick = (seatTick + 1) % 4) === 0) st.nearSeat = nearestSeat(st.pos, 1.5); } else if (!st.sit) st.nearSeat = null;
       }
       // ---- camera ----
       focus.copy(st.phase === 'walk' ? _eye.set(st.pos.x, st.visY ?? st.pos.y, st.pos.z) : st.phase === 'drive' ? rv.s.pos : L.pos).add(new THREE.Vector3(0, st.phase === 'walk' ? 1.5 : st.phase === 'drive' ? 1.8 : 3, 0));

@@ -1,125 +1,346 @@
-// The astronaut: a jointed suit model and a walk, run, lope and jump animation. Throwaway sketch code.
+// The astronaut: a modern EVA suit (hard upper torso, life-support pack, bearings and bellows, gloves with fingers,
+// a helmet with a gold reflective visor and lamps) and a procedural gait: two-bone IK legs whose feet are planted
+// on the ground (the stride is tied to the speed, so the feet do not slide), heel-to-toe roll, hip sway, torso
+// counter-rotation, arm swing, a low-gravity lope, jump and landing poses, idle breathing and sitting.
+//
+// API (used by surface.js):
+//   buildAstronaut() -> a { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, gait }
+//   poseAstronaut(a, { speed, onGround, vy, g, dt, t, sit })   speed: real horizontal m/s; g: gravity in g;
+//                                                               sit: 0..1 blend into the seated pose (root at the seat top)
+//   seatAstronaut(a, steer, dt)                                 in the rover's driving seat
+//   a.gait.phase: the stride phase in cycles (two steps per cycle); a.gait.bob: the pelvis bob in metres
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { label } from './parts.js';
 
-function fabricTex() {
+function fabricTex() { // a woven outer layer (used as a bump map)
   const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
   x.fillStyle = '#808080'; x.fillRect(0, 0, 256, 256);
-  for (let i = 0; i < 2600; i++) { const v = 110 + Math.random() * 40; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 3, 1); }
-  for (let j = 0; j < 256; j += 32) { x.fillStyle = 'rgba(0,0,0,0.18)'; x.fillRect(0, j, 256, 2); }
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(3, 3); return t;
+  for (let j = 0; j < 256; j += 4) for (let i = 0; i < 256; i += 4) { const v = 118 + ((i + j) % 8 ? 14 : -10) + Math.random() * 16; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(i, j, 4, 4); }
+  for (let i = 0; i < 900; i++) { const v = 100 + Math.random() * 50; x.fillStyle = `rgb(${v},${v},${v})`; x.fillRect(Math.random() * 256, Math.random() * 256, 3 + Math.random() * 5, 1); }
+  for (let j = 0; j < 256; j += 64) { x.fillStyle = 'rgba(0,0,0,0.22)'; x.fillRect(0, j, 256, 2); } // seams
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); return t;
+}
+function visorTex() { // a cheap fake reflection: bright sky over a horizon line and dark ground, as an emissive map
+  const c = document.createElement('canvas'); c.width = 8; c.height = 128; const x = c.getContext('2d');
+  const g = x.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, '#fff6dc'); g.addColorStop(0.38, '#c99a4a'); g.addColorStop(0.5, '#fff0c8'); g.addColorStop(0.53, '#5a3c14'); g.addColorStop(1, '#140c04');
+  x.fillStyle = g; x.fillRect(0, 0, 8, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 const std = (o) => new THREE.MeshStandardMaterial(o);
 
 export function buildAstronaut() {
   const bump = fabricTex();
-  const suit = std({ color: 0xeeebe4, roughness: 0.82, bumpMap: bump, bumpScale: 0.6 });
-  const soft = std({ color: 0xcfcac0, roughness: 0.9, bumpMap: bump, bumpScale: 0.8 });
-  const metal = std({ color: 0xa9aeb3, metalness: 0.9, roughness: 0.28 });
-  const dark = std({ color: 0x26272a, roughness: 0.65 });
-  const accent = std({ color: 0xd93a2b, roughness: 0.6 });
-  const visor = std({ color: 0xd7a248, metalness: 1, roughness: 0.05, envMapIntensity: 1.6 });
+  const fabric = std({ color: 0xf1eee7, roughness: 0.88, bumpMap: bump, bumpScale: 0.7 }); // soft outer layer
+  const fabric2 = std({ color: 0xd9d4c9, roughness: 0.92, bumpMap: bump, bumpScale: 0.9 }); // bellows, cuffs
+  const shell = new THREE.MeshPhysicalMaterial({ color: 0xf6f5f1, roughness: 0.32, clearcoat: 0.6, clearcoatRoughness: 0.25 }); // hard shell
+  const metal = std({ color: 0xb4b9be, metalness: 0.95, roughness: 0.25 });
+  const dmetal = std({ color: 0x5c6066, metalness: 0.85, roughness: 0.35 });
+  const dark = std({ color: 0x2a2b2e, roughness: 0.7 });
+  const rubber = std({ color: 0x3b3d41, roughness: 0.8, bumpMap: bump, bumpScale: 0.4 });
+  const accent = std({ color: 0xc8372a, roughness: 0.6 });
+  const amber = std({ color: 0xe0a030, roughness: 0.5 });
+  const screen = std({ color: 0x0c0f10, roughness: 0.15, metalness: 0.3, emissive: 0x1f5f4a, emissiveIntensity: 0.6 });
+  const visor = new THREE.MeshPhysicalMaterial({ color: 0xd8a443, metalness: 1, roughness: 0.07, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2.2, emissive: 0x8a6028, emissiveIntensity: 0.5, emissiveMap: visorTex() });
+  const bubble = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.16, envMapIntensity: 1.6, depthWrite: false });
   const lampM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.3, 0.3) });
   const root = new THREE.Group();
   const mesh = (g, m, parent, x = 0, y = 0, z = 0) => { const k = new THREE.Mesh(g, m); k.position.set(x, y, z); k.castShadow = true; k.receiveShadow = true; parent.add(k); return k; };
   const lathe = (pts, segs = 24) => new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), segs);
+  const ring = (r, tube, m, parent, x, y, z, axis = 'y', seg = 20) => { const k = mesh(new THREE.TorusGeometry(r, tube, 6, seg), m, parent, x, y, z); if (axis === 'y') k.rotation.x = Math.PI / 2; else if (axis === 'x') k.rotation.y = Math.PI / 2; return k; };
+  const tube = (pts, r, m, parent, seg = 16) => mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), seg, r, 6), m, parent);
 
-  const pelvis = new THREE.Group(); pelvis.position.y = 0.98; root.add(pelvis);
-  // hips and brief
-  const brief = mesh(lathe([[0.0, -0.12], [0.15, -0.11], [0.19, -0.04], [0.2, 0.06], [0.18, 0.12], [0.0, 0.12]]), suit, pelvis); brief.scale.z = 0.78;
-  mesh(new THREE.TorusGeometry(0.19, 0.022, 8, 28), metal, pelvis, 0, 0.12, 0).rotation.x = Math.PI / 2;
-  // torso
+  // ---- pelvis: brief, hip bearings, waist bearing ----
+  const pelvis = new THREE.Group(); pelvis.position.y = 0.96; root.add(pelvis);
+  const brief = mesh(lathe([[0.0, -0.14], [0.14, -0.13], [0.185, -0.06], [0.2, 0.04], [0.19, 0.12], [0.0, 0.12]]), fabric, pelvis); brief.scale.z = 0.8;
+  ring(0.192, 0.02, metal, pelvis, 0, 0.12, 0).scale.y = 0.8;
+  ring(0.196, 0.012, dmetal, pelvis, 0, 0.09, 0).scale.y = 0.8;
+  for (const s of [-1, 1]) { const b = ring(0.07, 0.014, metal, pelvis, s * 0.13, -0.06, 0, 'x', 16); b.rotation.z = s * 0.5; }
+
+  // ---- torso: fabric lower torso, hard upper-torso shell, chest display and controls, life-support pack ----
   const torso = new THREE.Group(); torso.position.y = 0.12; pelvis.add(torso);
-  const chest = mesh(lathe([[0.0, 0.0], [0.19, 0.0], [0.22, 0.1], [0.245, 0.26], [0.25, 0.42], [0.23, 0.53], [0.16, 0.6], [0.0, 0.61]], 28), suit, torso); chest.scale.z = 0.74;
-  mesh(new THREE.TorusGeometry(0.2, 0.02, 6, 24), soft, torso, 0, 0.12, 0).rotation.x = Math.PI / 2;
-  // chest control box, hoses, vermilion stripe on the left arm comes later
-  const dcm = mesh(new RoundedBoxGeometry(0.27, 0.14, 0.08, 2, 0.02), soft, torso, 0, 0.34, -0.18); dcm.rotation.x = -0.12;
-  mesh(new THREE.BoxGeometry(0.05, 0.03, 0.02), accent, torso, -0.07, 0.36, -0.225);
-  mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.02, 10), metal, torso, 0.06, 0.36, -0.225).rotation.x = Math.PI / 2;
-  for (const s of [-1, 1]) {
-    const c = new THREE.CatmullRomCurve3([new THREE.Vector3(s * 0.12, 0.31, -0.2), new THREE.Vector3(s * 0.23, 0.22, -0.16), new THREE.Vector3(s * 0.26, 0.12, -0.02), new THREE.Vector3(s * 0.22, 0.2, 0.12)]);
-    mesh(new THREE.TubeGeometry(c, 16, 0.016, 6), dark, torso);
+  const lower = mesh(lathe([[0.0, -0.01], [0.19, -0.01], [0.205, 0.08], [0.225, 0.18], [0.0, 0.18]]), fabric, torso); lower.scale.z = 0.76;
+  for (let i = 0; i < 2; i++) ring(0.205 + i * 0.012, 0.012, fabric2, torso, 0, 0.05 + i * 0.06, 0).scale.y = 0.76;
+  const hut = mesh(lathe([[0.0, 0.14], [0.215, 0.14], [0.238, 0.2], [0.255, 0.32], [0.262, 0.43], [0.25, 0.52], [0.22, 0.58], [0.16, 0.625], [0.0, 0.63]], 28), shell, torso); hut.scale.z = 0.74;
+  ring(0.218, 0.014, dmetal, torso, 0, 0.145, 0).scale.y = 0.74; // shell lower edge
+  // display and control module on the chest, with a small screen, knobs and a purge valve
+  const dcm = new THREE.Group(); dcm.position.set(0, 0.36, -0.2); dcm.rotation.x = -0.15; torso.add(dcm);
+  mesh(new RoundedBoxGeometry(0.26, 0.15, 0.08, 2, 0.02), fabric2, dcm);
+  mesh(new THREE.PlaneGeometry(0.09, 0.05), screen, dcm, -0.05, 0.02, -0.041).rotation.y = Math.PI;
+  for (let i = 0; i < 3; i++) mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.02, 10), i === 0 ? accent : dmetal, dcm, 0.03 + i * 0.035, 0.02, -0.045).rotation.x = Math.PI / 2;
+  mesh(new THREE.BoxGeometry(0.06, 0.02, 0.012), amber, dcm, 0.06, -0.04, -0.042);
+  mesh(new THREE.BoxGeometry(0.2, 0.012, 0.01), dark, dcm, 0, -0.06, -0.041);
+  // umbilical hoses from the pack round the sides to the chest module
+  for (const s of [-1, 1]) tube([[s * 0.11, 0.31, -0.22], [s * 0.22, 0.24, -0.17], [s * 0.27, 0.15, -0.03], [s * 0.24, 0.18, 0.13], [s * 0.18, 0.24, 0.17]], 0.017, s < 0 ? dark : rubber, torso);
+  // patches: a name tag and a round mission patch (the commander's stripes are on the left arm and thigh)
+  const patch = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 0.04), label('K.№', { w: 256, h: 96, size: 64, color: '#1b1a18' })); patch.position.set(0.13, 0.5, -0.19); patch.rotation.set(-0.25, Math.PI + 0.35, 0); torso.add(patch);
+  const mp = mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.006, 20), accent, torso, -0.14, 0.5, -0.185); mp.rotation.order = 'YXZ'; mp.rotation.set(Math.PI / 2 - 0.25, -0.35, 0);
+  mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.007, 16), amber, mp, 0, 0.001, 0);
+  // life-support pack (PLSS) on the back
+  const pack = new THREE.Group(); pack.position.set(0, 0.34, 0.27); torso.add(pack);
+  mesh(new RoundedBoxGeometry(0.48, 0.64, 0.25, 3, 0.05), shell, pack);
+  mesh(new RoundedBoxGeometry(0.42, 0.12, 0.2, 2, 0.035), fabric2, pack, 0, 0.36, -0.01);
+  for (const s of [-1, 1]) for (const z of [-0.1, 0.1]) mesh(new RoundedBoxGeometry(0.03, 0.6, 0.04, 2, 0.01), dmetal, pack, s * 0.24, 0, z); // side rails
+  for (const s of [-1, 1]) mesh(new THREE.BoxGeometry(0.01, 0.2, 0.1), dark, pack, s * 0.243, -0.1, 0); // side access panels
+  for (let i = 0; i < 5; i++) mesh(new THREE.BoxGeometry(0.3, 0.012, 0.012), dark, pack, 0, -0.18 + i * 0.07, 0.127); // vent louvres
+  mesh(new RoundedBoxGeometry(0.16, 0.1, 0.03, 2, 0.01), fabric2, pack, 0.1, 0.2, 0.13);
+  mesh(new THREE.BoxGeometry(0.08, 0.02, 0.01), accent, pack, -0.12, 0.22, 0.128);
+  mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.08, 10), metal, pack, -0.16, -0.32, 0.06);
+  mesh(new THREE.CylinderGeometry(0.006, 0.004, 0.3, 6), dmetal, pack, 0.18, 0.55, 0.05); // antenna
+  mesh(new THREE.SphereGeometry(0.012, 8, 6), accent, pack, 0.18, 0.7, 0.05);
+
+  // ---- helmet: neck ring, hard shell over the bubble, gold visor in its frame, lamps and a camera ----
+  const head = new THREE.Group(); head.position.y = 0.63; torso.add(head);
+  ring(0.155, 0.03, metal, head, 0, 0.0, 0, 'y', 28);
+  ring(0.162, 0.012, accent, head, 0, 0.025, 0, 'y', 28);
+  const C = new THREE.Vector3(0, 0.18, -0.01), R = 0.205;
+  mesh(new THREE.SphereGeometry(R + 0.005, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.8), bubble, head, C.x, C.y, C.z).castShadow = false;
+  // the shell: everything but the front window. Sphere direction (phi, theta) = (-cos phi sin th, cos th, sin phi sin th): the front (-z) is phi 1.5 pi
+  const vW = Math.PI * 0.9, vT0 = Math.PI * 0.2, vT1 = Math.PI * 0.64;
+  mesh(new THREE.SphereGeometry(R + 0.012, 32, 18, 1.5 * Math.PI + vW / 2, 2 * Math.PI - vW, 0, Math.PI * 0.72), shell, head, C.x, C.y, C.z);
+  mesh(new THREE.SphereGeometry(R + 0.012, 24, 4, 1.5 * Math.PI - vW / 2, vW, 0, vT0), shell, head, C.x, C.y, C.z); // brow
+  mesh(new THREE.SphereGeometry(R + 0.004, 32, 4, 1.5 * Math.PI - vW / 2, vW, vT1, Math.PI * 0.72 - vT1), fabric2, head, C.x, C.y, C.z); // chin
+  mesh(new THREE.SphereGeometry(R + 0.008, 32, 16, 1.5 * Math.PI - vW / 2, vW, vT0, vT1 - vT0), visor, head, C.x, C.y, C.z).castShadow = false;
+  { // the visor frame: a tube round the window's edge
+    const P = (ph, th, r = R + 0.016) => new THREE.Vector3(-Math.cos(ph) * Math.sin(th) * r + C.x, Math.cos(th) * r + C.y, Math.sin(ph) * Math.sin(th) * r + C.z);
+    const pts = [], n = 14, p0 = 1.5 * Math.PI - vW / 2, p1 = 1.5 * Math.PI + vW / 2;
+    for (let i = 0; i <= n; i++) pts.push(P(p0 + (p1 - p0) * i / n, vT0));
+    for (let i = 1; i < 6; i++) pts.push(P(p1, vT0 + (vT1 - vT0) * i / 6));
+    for (let i = 0; i <= n; i++) pts.push(P(p1 - (p1 - p0) * i / n, vT1));
+    for (let i = 1; i < 6; i++) pts.push(P(p0, vT1 - (vT1 - vT0) * i / 6));
+    mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 80, 0.011, 6, true), dmetal, head);
   }
-  // backpack: life support with a top unit
-  mesh(new RoundedBoxGeometry(0.46, 0.6, 0.24, 3, 0.05), suit, torso, 0, 0.34, 0.27);
-  mesh(new RoundedBoxGeometry(0.4, 0.13, 0.2, 2, 0.04), soft, torso, 0, 0.7, 0.26);
-  for (let i = 0; i < 4; i++) mesh(new THREE.BoxGeometry(0.34, 0.012, 0.01), dark, torso, 0, 0.2 + i * 0.08, 0.395);
-  mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.1, 10), metal, torso, 0.16, 0.12, 0.38);
-  const patch = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.05), label('K.№', { w: 256, h: 96, size: 64, color: '#1b1a18' })); patch.position.set(0.12, 0.47, -0.185); patch.rotation.y = Math.PI; torso.add(patch);
-  // helmet: neck ring, hard shell, clear bubble, gold visor, lamps
-  const head = new THREE.Group(); head.position.y = 0.62; torso.add(head);
-  mesh(new THREE.TorusGeometry(0.15, 0.03, 8, 28), metal, head, 0, 0.0, 0).rotation.x = Math.PI / 2;
-  mesh(new THREE.SphereGeometry(0.2, 32, 20, 0, Math.PI * 2, 0, Math.PI * 0.62), suit, head, 0, 0.17, 0.015);
-  mesh(new THREE.SphereGeometry(0.192, 32, 20, Math.PI * 0.62, Math.PI * 0.76, Math.PI * 0.28, Math.PI * 0.42), visor, head, 0, 0.17, -0.005);
-  const hood = mesh(new THREE.SphereGeometry(0.205, 32, 12, Math.PI * 0.6, Math.PI * 0.8, Math.PI * 0.18, Math.PI * 0.14), soft, head, 0, 0.17, 0.0); void hood;
   const lamps = [];
-  for (const s of [-1, 1]) { mesh(new THREE.CylinderGeometry(0.03, 0.032, 0.08, 12), soft, head, s * 0.17, 0.26, -0.06).rotation.x = Math.PI / 2; const l = new THREE.Mesh(new THREE.CircleGeometry(0.024, 12), lampM); l.position.set(s * 0.17, 0.26, -0.101); l.rotation.y = Math.PI; head.add(l); lamps.push(l); }
-  // limbs: upper and lower segments with bellows joints
-  const limb = (parent, x, y, r1, l1, r2, l2, endFn, stripe) => {
+  for (const s of [-1, 1]) { // a lamp pod each side; the right one carries a camera
+    const pod = new THREE.Group(); pod.position.set(s * 0.205, 0.27, -0.04); pod.rotation.z = s * -0.35; head.add(pod);
+    mesh(new RoundedBoxGeometry(0.05, 0.05, 0.12, 2, 0.015), shell, pod);
+    mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.01, 12), dmetal, pod, 0, 0, -0.062).rotation.x = Math.PI / 2;
+    const l = new THREE.Mesh(new THREE.CircleGeometry(0.016, 12), lampM); l.position.set(0, 0, -0.068); l.rotation.y = Math.PI; pod.add(l); lamps.push(l);
+    if (s > 0) mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.03, 10), dark, pod, 0, 0.035, -0.04).rotation.x = Math.PI / 2;
+  }
+
+  // ---- limbs: bearing at the root, fabric segments, bellows at the elbow and knee, a joint group at each end ----
+  const limb = (parent, x, y, r1, l1, r2, l2, stripe) => {
     const top = new THREE.Group(); top.position.set(x, y, 0); parent.add(top);
-    mesh(new THREE.SphereGeometry(r1 * 1.15, 16, 12), soft, top);
-    mesh(new THREE.CapsuleGeometry(r1, l1 - r1, 6, 16), suit, top, 0, -l1 / 2, 0);
-    if (stripe) mesh(new THREE.CylinderGeometry(r1 * 1.04, r1 * 1.04, 0.05, 16, 1, true), accent, top, 0, -l1 * 0.35, 0);
+    mesh(new THREE.SphereGeometry(r1 * 1.12, 14, 10), fabric2, top);
+    mesh(new THREE.CapsuleGeometry(r1, l1 - r1 * 1.6, 4, 14), fabric, top, 0, -l1 / 2 + 0.01, 0);
+    ring(r1 * 1.04, 0.009, dmetal, top, 0, -l1 * 0.3, 0); // rotating bearing
+    if (stripe) mesh(new THREE.CylinderGeometry(r1 * 1.05, r1 * 1.05, 0.045, 16, 1, true), accent, top, 0, -l1 * 0.55, 0);
     const mid = new THREE.Group(); mid.position.y = -l1; top.add(mid);
-    for (let i = -1; i <= 1; i++) mesh(new THREE.TorusGeometry(r2 * 1.05, 0.016, 6, 18), soft, mid, 0, i * 0.035, 0).rotation.x = Math.PI / 2;
-    mesh(new THREE.CapsuleGeometry(r2, l2 - r2, 6, 16), suit, mid, 0, -l2 / 2, 0);
-    const end = new THREE.Group(); end.position.y = -l2; mid.add(end); endFn(end);
+    mesh(new THREE.SphereGeometry(r2 * 1.02, 12, 10), fabric2, mid);
+    for (let i = -1; i <= 1; i++) ring(r2 * (1.06 - Math.abs(i) * 0.04), 0.017, fabric2, mid, 0, i * 0.032, 0, 'y', 16); // bellows
+    mesh(new THREE.CapsuleGeometry(r2, l2 - r2 * 1.6, 4, 14), fabric, mid, 0, -l2 / 2, 0);
+    const end = new THREE.Group(); end.position.y = -l2; mid.add(end);
     return { top, mid, end };
   };
-  const boot = (g) => {
-    mesh(new THREE.TorusGeometry(0.075, 0.016, 6, 18), metal, g, 0, 0.02, 0).rotation.x = Math.PI / 2;
-    mesh(new RoundedBoxGeometry(0.17, 0.13, 0.3, 3, 0.05), suit, g, 0, -0.06, -0.04);
-    mesh(new RoundedBoxGeometry(0.18, 0.045, 0.31, 2, 0.02), dark, g, 0, -0.125, -0.04);
+  const boot = (L, s) => {
+    const g = L.end;
+    ring(0.074, 0.015, metal, g, 0, 0.015, 0, 'y', 18);
+    mesh(new THREE.CylinderGeometry(0.075, 0.08, 0.07, 14), fabric2, g, 0, -0.02, 0);
+    mesh(new RoundedBoxGeometry(0.15, 0.1, 0.22, 3, 0.04), fabric, g, 0, -0.045, -0.015);
+    mesh(new RoundedBoxGeometry(0.155, 0.035, 0.2, 2, 0.012), rubber, g, 0, -0.0825, -0.01); // heel and arch sole
+    mesh(new THREE.BoxGeometry(0.158, 0.01, 0.19), dmetal, g, 0, -0.064, -0.01); // midsole stripe
+    mesh(new THREE.BoxGeometry(0.06, 0.012, 0.004), accent, g, s * 0.076, -0.03, 0.04).rotation.y = Math.PI / 2;
+    const toe = new THREE.Group(); toe.position.set(0, -0.1, -0.1); g.add(toe); L.toe = toe; // pivots at the ball of the foot
+    mesh(new RoundedBoxGeometry(0.15, 0.075, 0.1, 3, 0.03), fabric, toe, 0, 0.05, -0.03);
+    mesh(new RoundedBoxGeometry(0.157, 0.035, 0.11, 2, 0.012), rubber, toe, 0, 0.0175, -0.032);
+    for (let i = 0; i < 3; i++) mesh(new THREE.BoxGeometry(0.15, 0.006, 0.01), dark, toe, 0, 0.002, -i * 0.03); // tread
   };
-  const glove = (g) => {
-    mesh(new THREE.TorusGeometry(0.058, 0.014, 6, 18), metal, g, 0, 0.01, 0).rotation.x = Math.PI / 2;
-    mesh(new RoundedBoxGeometry(0.09, 0.12, 0.06, 2, 0.025), dark, g, 0, -0.07, 0);
-    mesh(new THREE.CapsuleGeometry(0.018, 0.04, 4, 8), dark, g, 0.045, -0.06, -0.025).rotation.z = 0.6;
+  const glove = (L, s, wristM) => { // s: -1 left, +1 right; the palm faces the body (-s x), the thumb to the front (-z)
+    const g = L.end;
+    ring(0.058, 0.013, metal, g, 0, 0.012, 0, 'y', 16);
+    ring(0.06, 0.007, wristM, g, 0, 0.0, 0, 'y', 16);
+    mesh(new THREE.CylinderGeometry(0.052, 0.046, 0.06, 12), fabric2, g, 0, -0.03, 0);
+    const hand = new THREE.Group(); hand.position.y = -0.055; hand.scale.setScalar(1.18); g.add(hand); L.hand = hand;
+    mesh(new RoundedBoxGeometry(0.045, 0.085, 0.085, 2, 0.018), rubber, hand, 0, -0.045, 0);
+    L.fingers = [];
+    for (let i = 0; i < 4; i++) {
+      const z = -0.028 + i * 0.019, len = [0.034, 0.038, 0.036, 0.03][i];
+      const f1 = new THREE.Group(); f1.position.set(0, -0.085, z); hand.add(f1);
+      mesh(new THREE.CapsuleGeometry(0.0105, len - 0.014, 3, 8), rubber, f1, 0, -len / 2, 0);
+      const f2 = new THREE.Group(); f2.position.y = -len; f1.add(f2);
+      mesh(new THREE.CapsuleGeometry(0.0095, len * 0.8 - 0.012, 3, 8), rubber, f2, 0, -len * 0.4, 0);
+      L.fingers.push([f1, f2]);
+    }
+    const th = new THREE.Group(); th.position.set(-s * 0.012, -0.03, -0.04); th.rotation.set(-0.7, 0, s * 0.35); hand.add(th);
+    mesh(new THREE.CapsuleGeometry(0.012, 0.024, 3, 8), rubber, th, 0, -0.022, 0);
+    const th2 = new THREE.Group(); th2.position.y = -0.042; th.add(th2);
+    mesh(new THREE.CapsuleGeometry(0.011, 0.018, 3, 8), rubber, th2, 0, -0.016, 0);
+    L.thumb = [th, th2]; L.side = s;
   };
-  const legL = limb(pelvis, -0.1, -0.06, 0.088, 0.44, 0.078, 0.43, boot), legR = limb(pelvis, 0.1, -0.06, 0.088, 0.44, 0.078, 0.43, boot);
-  const armL = limb(torso, -0.275, 0.5, 0.072, 0.3, 0.064, 0.27, glove, true), armR = limb(torso, 0.275, 0.5, 0.072, 0.3, 0.064, 0.27, glove);
+  const legL = limb(pelvis, -0.1, -0.06, 0.088, 0.42, 0.076, 0.4, true), legR = limb(pelvis, 0.1, -0.06, 0.088, 0.42, 0.076, 0.4, false);
+  boot(legL, -1); boot(legR, 1);
+  const armL = limb(torso, -0.285, 0.47, 0.07, 0.29, 0.062, 0.26, true), armR = limb(torso, 0.285, 0.47, 0.07, 0.29, 0.062, 0.26, false);
+  for (const [A, s] of [[armL, -1], [armR, 1]]) { ring(0.085, 0.018, metal, A.top, s * 0.02, 0, 0, 'x', 20); ring(0.075, 0.03, shell, A.top, s * 0.005, 0.02, 0, 'x', 20); } // shoulder bearings
+  glove(armL, -1, accent); glove(armR, 1, amber);
   // lights for the dark: helmet lamps
-  const spot = new THREE.SpotLight(0xfff2e0, 0, 40, 0.5, 0.5, 1.5); spot.position.set(0, 0.26, -0.12); spot.target.position.set(0, -0.6, -4); head.add(spot, spot.target);
-  return { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, t: 0 };
+  const spot = new THREE.SpotLight(0xfff2e0, 0, 40, 0.5, 0.5, 1.5); spot.position.set(0, 0.27, -0.12); spot.target.position.set(0, -0.6, -4); head.add(spot, spot.target);
+  const a = { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, t: 0 };
+  a.gait = { phase: 0, airT: 0, airK: 0, landT: 0, lead: 1, yawPrev: null, roll: 0, speed: 0, bound: 0, vy0: 1, lastVy: 0, bob: 0, init: false };
+  a.P = { cur: {}, g: {}, air: {}, sit: {} };
+  return a;
 }
 
-// phase advances with distance walked; speed in m/s; lowG switches to a loping gait
-export function poseAstronaut(a, { phase, speed, air, lowG, lean, dt, t }) {
-  const run = THREE.MathUtils.clamp((speed - 2.6) / 3, 0, 1), amp = Math.min(1, speed / 2.2);
-  const s = Math.sin(phase), c = Math.cos(phase);
-  const idle = 1 - Math.min(1, speed / 0.6);
-  if (air) {
-    a.legL.top.rotation.x = 0.6; a.legR.top.rotation.x = 0.25; a.legL.mid.rotation.x = -0.9; a.legR.mid.rotation.x = -0.6;
-    a.armL.top.rotation.x = 0.5; a.armR.top.rotation.x = 0.35; a.armL.top.rotation.z = -0.35; a.armR.top.rotation.z = 0.35;
-    a.pelvis.position.y = 0.98;
-  } else if (lowG && speed > 1.2) { // the loping hop: both legs together
-    const k = Math.sin(phase * 0.5) ** 2;
-    a.legL.top.rotation.x = a.legR.top.rotation.x = 0.35 - k * 0.5; a.legL.mid.rotation.x = a.legR.mid.rotation.x = -(0.25 + (1 - k) * 0.6);
-    a.armL.top.rotation.x = a.armR.top.rotation.x = 0.25 - k * 0.3; a.armL.top.rotation.z = -0.3; a.armR.top.rotation.z = 0.3;
-    a.pelvis.position.y = 0.95 + k * 0.04;
-  } else {
-    const st = 0.45 + run * 0.35;
-    a.legL.top.rotation.x = s * st * amp; a.legR.top.rotation.x = -s * st * amp;
-    a.legL.mid.rotation.x = -(Math.max(0, c) * (0.7 + run * 0.6) * amp + 0.05); a.legR.mid.rotation.x = -(Math.max(0, -c) * (0.7 + run * 0.6) * amp + 0.05);
-    a.armL.top.rotation.x = -s * (0.35 + run * 0.4) * amp; a.armR.top.rotation.x = s * (0.35 + run * 0.4) * amp;
-    a.armL.top.rotation.z = -0.14 - idle * 0.05; a.armR.top.rotation.z = 0.14 + idle * 0.05;
-    a.pelvis.position.y = 0.98 - Math.abs(c) * 0.035 * amp - run * 0.03 + Math.sin(t * 1.6) * 0.004 * idle;
+// ---------- the pose channels ----------
+const K = ['px', 'py', 'prx', 'pry', 'prz', 'trx', 'try', 'trz', 'hrx', 'hry'];
+for (const l of ['L', 'R']) K.push(l + 'tx', l + 'tz', l + 'mx', l + 'ex', l + 'to');
+for (const l of ['AL', 'AR']) K.push(l + 'tx', l + 'tz', l + 'ty', l + 'mx', l + 'ex', l + 'ey', l + 'ez', l + 'cu');
+function apply(a, P) {
+  a.pelvis.position.x = P.px; a.pelvis.position.y = P.py; a.pelvis.rotation.set(P.prx, P.pry, P.prz);
+  a.torso.rotation.set(P.trx, P.try, P.trz); a.head.rotation.set(P.hrx, P.hry, 0);
+  for (const [l, L] of [['L', a.legL], ['R', a.legR]]) { L.top.rotation.set(P[l + 'tx'], 0, P[l + 'tz']); L.mid.rotation.x = P[l + 'mx']; L.end.rotation.x = P[l + 'ex']; L.toe.rotation.x = P[l + 'to']; }
+  for (const [l, A] of [['AL', a.armL], ['AR', a.armR]]) {
+    A.top.rotation.set(P[l + 'tx'], P[l + 'ty'], P[l + 'tz']); A.mid.rotation.x = P[l + 'mx']; A.end.rotation.set(P[l + 'ex'], P[l + 'ey'], P[l + 'ez']);
+    const c = P[l + 'cu'], s = A.side; // fingers curl towards the palm (-s x), the thumb closes over them
+    for (let i = 0; i < 4; i++) { const k = c * (1 + i * 0.08); A.fingers[i][0].rotation.z = -s * k; A.fingers[i][1].rotation.z = -s * k * 1.25; }
+    A.thumb[0].rotation.y = -s * c * 0.4; A.thumb[1].rotation.z = -s * c * 0.6;
   }
-  a.armL.mid.rotation.x = 0.35 + run * 0.5; a.armR.mid.rotation.x = 0.35 + run * 0.5;
-  a.legL.end.rotation.x = -a.legL.mid.rotation.x * 0.3; a.legR.end.rotation.x = -a.legR.mid.rotation.x * 0.3;
-  a.torso.rotation.x = THREE.MathUtils.lerp(a.torso.rotation.x, -(lean + run * 0.18), 1 - Math.exp(-dt * 6));
-  a.torso.rotation.y = s * 0.08 * amp;
-  a.head.rotation.x = -a.torso.rotation.x * 0.6;
+}
+const lerpP = (out, A, B, k) => { for (const n of K) out[n] = A[n] + (B[n] - A[n]) * k; return out; };
+const ss = THREE.MathUtils.smoothstep, clamp = THREE.MathUtils.clamp;
+
+// two-bone IK for a leg: the ankle target in the root frame -> the thigh, knee and foot angles; footPitch is the sole's pitch (toes up +)
+const _o = new THREE.Object3D(), _v = new THREE.Vector3(), _m = new THREE.Matrix4();
+const TH = 0.42, SH = 0.4;
+function legIK(P, l, side, tx, ty, tz, footPitch, toe) {
+  _v.set(tx, ty, tz).applyMatrix4(_m); // into the pelvis frame
+  const dx = _v.x - side * 0.1, dy = _v.y + 0.06, dz = _v.z;
+  const D = clamp(Math.hypot(dx, dy, dz), 0.3, TH + SH - 0.002);
+  const gam = Math.asin(clamp(dx / D, -0.6, 0.6));
+  const knee = Math.acos(clamp((TH * TH + SH * SH - D * D) / (2 * TH * SH), -1, 1));
+  const beta = Math.acos(clamp((TH * TH + D * D - SH * SH) / (2 * TH * D), -1, 1));
+  const phi = Math.atan2(-dz, -dy);
+  P[l + 'tx'] = phi + beta; P[l + 'tz'] = gam; P[l + 'mx'] = -(Math.PI - knee);
+  P[l + 'ex'] = footPitch - (P[l + 'tx'] + P[l + 'mx']) - P.prx; P[l + 'to'] = toe;
+}
+// where the ankle is for a foot whose flat-foot ankle point is (zf, lift) and whose sole is pitched by al: it rolls on the heel or the ball
+const HEEL = 0.09, BALL = 0.11, ANK = 0.1;
+function ankleAt(zf, lift, al, out) { // zf: forward distance (+ forward)
+  if (al >= 0) { out[0] = zf - HEEL + HEEL * Math.cos(al) - ANK * Math.sin(al); out[1] = lift + HEEL * Math.sin(al) + ANK * Math.cos(al); }
+  else { out[0] = zf + BALL - BALL * Math.cos(al) - ANK * Math.sin(al); out[1] = lift - BALL * Math.sin(al) + ANK * Math.cos(al); }
+  return out;
+}
+const _ank = [0, 0], _ft = [0, 0, 0, 0];
+
+// one leg's foot over the stride: p in 0..1 (0 = heel strike), d the stance share, S the stance length, h the lift
+function foot(p, d, S, h, roll, run, out) {
+  let z, y = 0, al, toe;
+  if (p < d) { // stance: the foot is planted, the hip passes over it
+    const u = p / d; z = S / 2 - S * u;
+    al = roll * (0.28 * (1 - ss(u, 0, 0.22)) * (1 - run) - 0.55 * ss(u, 0.62, 1.0) * (1 - 0.4 * run)); // heel strike, flat, heel off
+    toe = Math.max(0, -al);
+  } else { // swing: up, forward, reach
+    const u = (p - d) / (1 - d), e = u * u * (3 - 2 * u);
+    z = -S / 2 + S * e; y = h * Math.sin(Math.PI * Math.pow(u, 0.75));
+    al = roll * (-0.55 * (1 - ss(u, 0, 0.35)) * (1 - 0.4 * run) + (0.28 * (1 - run) + 0.08) * ss(u, 0.55, 1.0) - 0.3 * run * Math.sin(Math.PI * u));
+    toe = Math.max(0, -al) * (1 - ss(u, 0, 0.4));
+  }
+  out[0] = z; out[1] = y; out[2] = al; out[3] = toe; return out;
+}
+
+// ---------- the gait (ground and air) ----------
+export function poseAstronaut(a, o) {
+  const G = a.gait, P = a.P, dt = Math.min(0.05, o.dt || 0.016), t = o.t || 0, g = o.g ?? 1;
+  const v = Math.max(0, o.speed || 0), lowK = clamp((0.55 - g) / 0.35, 0, 1);
+  G.speed += (v - G.speed) * (1 - Math.exp(-dt * 10)); const sp = G.speed;
+  const run = ss(sp, 2.5, 4.6), mov = ss(sp, 0.05, 0.7), idle = 1 - mov;
+  // the turn: lean into it (as much as the grip allows)
+  const yaw = a.root.rotation.y; const dyaw = G.yawPrev === null ? 0 : Math.atan2(Math.sin(yaw - G.yawPrev), Math.cos(yaw - G.yawPrev)); G.yawPrev = yaw;
+  const wr = dyaw / dt, rollT = o.onGround ? clamp(Math.atan(sp * wr / (9.81 * Math.max(g, 0.35))) * 0.55, -0.28, 0.28) : G.roll * 0.98;
+  G.roll += (rollT - G.roll) * (1 - Math.exp(-dt * 6));
+  // air time and landing
+  if (!o.onGround) { if (G.airT === 0) { G.lead = -G.lead; G.vy0 = Math.max(0.5, o.vy || 0); G.bound = lowK > 0.4 && sp > 1.5 ? 1 : 0; } G.airT += dt; }
+  else { if (G.airT > 0.22) G.landT = Math.min(1, G.landT + (G.bound ? 0.55 : 0.4) + Math.max(0, -G.lastVy) * 0.08); G.airT = 0; }
+  G.lastVy = o.vy || 0; G.landT = Math.max(0, G.landT - dt * (G.bound ? 3 : 3.5));
+  const airTarget = G.airT > 0.12 ? 1 : 0; G.airK += (airTarget - G.airK) * (1 - Math.exp(-dt * (airTarget ? 9 : 16)));
+
+  // stride: the cycle length grows with speed and in low gravity; the phase runs at speed / length, so the feet stay put
+  const L = (1.0 + 0.42 * Math.min(sp, 6)) * (1 + 0.75 * lowK), d = 0.62 - 0.27 * run - 0.08 * lowK;
+  if (o.onGround) G.phase += dt * sp / L;
+  const p = G.phase % 1, S = d * L * mov, h = (0.07 + 0.11 * run) * (1 + 0.8 * lowK) * mov, w2 = Math.PI * 2;
+  const Pg = P.g;
+  // pelvis: bob (two per cycle), sway towards the stance foot, yaw with the stride, a drop on the swing side
+  const bobW = -Math.cos(w2 * 2 * p), bobR = Math.cos(w2 * 2 * (p - d / 2));
+  const breathe = Math.sin(t * 1.55), shift = Math.sin(t * 0.37) * Math.sin(t * 0.23 + 1);
+  Pg.py = 0.955 - 0.012 * mov - 0.05 * run + mov * (0.018 * bobW * (1 - run) + 0.035 * bobR * run) * (1 + 0.8 * lowK) - 0.16 * G.landT + idle * breathe * 0.003;
+  Pg.px = -mov * 0.028 * (1 - run) * Math.sin(w2 * (p - d / 4)) + idle * shift * 0.03;
+  Pg.pry = -mov * (0.1 + 0.06 * run) * Math.sin(w2 * (p + 0.25));
+  Pg.prz = mov * 0.05 * (1 - 0.5 * run) * Math.sin(w2 * (p - d / 4)) - idle * shift * 0.05;
+  Pg.prx = -0.04 * run;
+  // torso: counter-rotation, forward lean with speed, breathing; the head keeps the gaze level
+  Pg.trx = -(0.04 * mov + 0.16 * run + 0.06 * lowK * mov) - 0.22 * G.landT + idle * breathe * 0.012;
+  Pg.try = -Pg.pry * (1.9 + 0.5 * run); Pg.trz = -Pg.prz * 0.8;
+  Pg.hrx = -(Pg.trx + Pg.prx) * 0.75; Pg.hry = -(Pg.try + Pg.pry) * 0.8 + idle * 0.22 * Math.sin(t * 0.21) * Math.sin(t * 0.13 + 2);
+  // legs: planted feet by IK
+  _o.position.set(Pg.px, Pg.py, 0); _o.rotation.set(Pg.prx, Pg.pry, Pg.prz); _o.updateMatrix(); _m.copy(_o.matrix).invert();
+  for (let i = 0; i < 2; i++) {
+    const l = i ? 'R' : 'L', side = i ? 1 : -1;
+    const [z, y, al, toe] = foot((p + i * 0.5) % 1, d, S, h, mov, run, _ft);
+    const zi = side < 0 ? -0.025 : 0.035, xi = side * (0.115 + 0.02 * Math.max(0, side * -shift)); // idle stance: one foot a little forward
+    const zf = z * mov + zi * idle + 0.03 * run, xf = side * (0.11 - 0.035 * run) * mov + xi * idle;
+    ankleAt(zf, y, al, _ank);
+    legIK(Pg, l, side, xf, _ank[1], -_ank[0], al, toe);
+  }
+  // arms: swing against the legs, the elbows bend more as you run, the wrists trail the swing, the fingers curl loosely
+  for (let i = 0; i < 2; i++) {
+    const l = i ? 'AR' : 'AL', side = i ? 1 : -1, off = i ? 0 : 0.5;
+    const ph = w2 * ((p + off) % 1 - 0.06), sw = Math.cos(ph), swv = -Math.sin(ph);
+    const A = mov * (0.32 + 0.45 * run) * (1 - 0.3 * lowK);
+    Pg[l + 'tx'] = A * sw + 0.06 * run - 0.04 * idle * shift * side + 0.2 * G.landT;
+    Pg[l + 'tz'] = side * (0.16 + 0.05 * run + 0.02 * idle * breathe + 0.15 * lowK * mov);
+    Pg[l + 'ty'] = side * -0.1 * run;
+    Pg[l + 'mx'] = 0.22 + 0.05 * idle + run * (1.25 + 0.25 * sw) + (1 - run) * mov * (0.18 + 0.18 * sw);
+    Pg[l + 'ex'] = -0.12 * swv * mov + 0.1 * run; Pg[l + 'ey'] = side * (0.15 + 0.25 * run) + side * 0.1 * sw * mov; Pg[l + 'ez'] = side * -0.05;
+    Pg[l + 'cu'] = 0.32 + 0.38 * run + 0.06 * Math.sin(t * 0.7 + side);
+  }
+
+  // the air: a jump (tuck going up, reach for the ground coming down) or a low-gravity bound (one leg leads)
+  const Pa = P.air; Object.assign(Pa, Pg);
+  if (G.airK > 0.001) {
+    const k = clamp(1 - (o.vy || 0) / G.vy0, 0, 2) / 2; // 0 at take-off, 0.5 at the top, 1 at landing height
+    if (G.bound) {
+      const lead = G.lead > 0 ? 'L' : 'R', trail = G.lead > 0 ? 'R' : 'L', reach = ss(k, 0.55, 1);
+      Pa.py = 0.93; Pa.prx = -0.05; Pa.pry = 0.12 * G.lead; Pa.trx = -0.16 + 0.06 * reach; Pa.try = -0.15 * G.lead; Pa.trz = 0; Pa.prz = 0;
+      Pa[lead + 'tx'] = 0.55 + 0.15 * reach; Pa[lead + 'mx'] = -0.75 + 0.45 * reach; Pa[lead + 'ex'] = 0.1;
+      Pa[trail + 'tx'] = -0.3 + 0.35 * reach; Pa[trail + 'mx'] = -1.0 + 0.4 * reach; Pa[trail + 'ex'] = 0.35;
+      Pa.Ltz = -0.05; Pa.Rtz = 0.05; Pa.Lto = Pa.Rto = 0;
+      const aL = G.lead > 0 ? -1 : 1;
+      Pa.ALtx = 0.35 * aL + 0.15; Pa.ARtx = -0.35 * aL + 0.15; Pa.ALtz = -0.45; Pa.ARtz = 0.45; Pa.ALmx = Pa.ARmx = 0.7;
+      Pa.ALcu = Pa.ARcu = 0.35;
+    } else {
+      const up = 1 - ss(k, 0.35, 0.9);
+      Pa.py = 0.96 + 0.03 * up; Pa.prx = 0; Pa.prz = 0; Pa.pry *= 0.3; Pa.trx = -0.12 * up + 0.05 * (1 - up); Pa.try *= 0.3;
+      Pa.Ltx = 0.15 + 0.55 * up; Pa.Rtx = 0.05 + 0.35 * up; Pa.Lmx = -0.25 - 0.9 * up; Pa.Rmx = -0.2 - 0.7 * up; Pa.Ltz = -0.06; Pa.Rtz = 0.06;
+      Pa.Lex = 0.1 - 0.25 * up; Pa.Rex = 0.05 - 0.2 * up; Pa.Lto = Pa.Rto = 0;
+      Pa.ALtx = 0.55 * up + 0.15; Pa.ARtx = 0.45 * up + 0.1; Pa.ALtz = -0.25 - 0.45 * (1 - up); Pa.ARtz = 0.25 + 0.45 * (1 - up);
+      Pa.ALmx = Pa.ARmx = 0.45 + 0.3 * up; Pa.ALcu = Pa.ARcu = 0.5 * up + 0.2;
+    }
+    Pa.hrx = -(Pa.trx + Pa.prx) * 0.7; Pa.hry = 0;
+  }
+  const out = lerpP(P.cur, Pg, Pa, G.airK);
+  if (o.sit > 0) { sitPose(P.sit, t); lerpP(out, out, P.sit, ss(o.sit, 0, 1)); }
+  apply(a, out); G.init = true;
+  a.root.rotation.z = G.roll * (1 - (o.sit || 0)); // the turning lean, round the feet
+  G.bob = Pg.py - 0.955;
+}
+
+// sitting on a bench or a chair (the root at the seat's top, facing the way the seat faces): thighs level, knees bent, hands on the knees
+function sitPose(S, t) {
+  const b = Math.sin(t * 1.4);
+  S.px = 0; S.py = 0.11; S.prx = 0; S.pry = 0; S.prz = 0;
+  S.trx = -0.07 + b * 0.012; S.try = 0; S.trz = 0; S.hrx = 0.0 + 0.03 * Math.sin(t * 0.17); S.hry = 0.3 * Math.sin(t * 0.11) * Math.sin(t * 0.07 + 1);
+  S.Ltx = S.Rtx = 1.52; S.Ltz = -0.1; S.Rtz = 0.1; S.Lmx = S.Rmx = -1.5; S.Lex = S.Rex = -0.02; S.Lto = S.Rto = 0;
+  S.ALtx = S.ARtx = 0.62 + b * 0.01; S.ALtz = 0.16; S.ARtz = -0.16; S.ALty = S.ARty = 0; S.ALmx = S.ARmx = 0.42;
+  S.ALex = S.ARex = -0.45; S.ALey = -0.5; S.ARey = 0.5; S.ALez = S.ARez = 0; S.ALcu = S.ARcu = 0.55;
 }
 
 // seated in the rover: thighs forward, shins down, hands on the yoke (which turns with the steering)
 export function seatAstronaut(a, steer, dt) {
-  a.pelvis.position.y = 0.12;
-  a.legL.top.rotation.x = a.legR.top.rotation.x = 1.45; a.legL.mid.rotation.x = a.legR.mid.rotation.x = -1.35;
-  a.legL.end.rotation.x = a.legR.end.rotation.x = 0.2;
-  a.armL.top.rotation.x = a.armR.top.rotation.x = 0.85; a.armL.top.rotation.z = -0.12 + steer * 0.4; a.armR.top.rotation.z = 0.12 + steer * 0.4;
-  a.armL.mid.rotation.x = a.armR.mid.rotation.x = 0.7;
-  a.torso.rotation.x += (-0.05 - a.torso.rotation.x) * (1 - Math.exp(-dt * 6)); a.torso.rotation.y = 0;
-  a.head.rotation.x = 0.03;
+  const P = a.P, S = P.sit; sitPose(S, 0);
+  S.py = 0.12; S.trx = -0.05; S.hrx = 0.03; S.hry = 0;
+  S.Ltx = S.Rtx = 1.45; S.Lmx = S.Rmx = -1.35; S.Lex = S.Rex = 0.2; S.Ltz = -0.06; S.Rtz = 0.06;
+  S.ALtx = S.ARtx = 0.85; S.ALtz = -0.12 + steer * 0.4; S.ARtz = 0.12 + steer * 0.4; S.ALmx = S.ARmx = 0.7;
+  S.ALex = S.ARex = -0.1; S.ALey = -0.3; S.ARey = 0.3; S.ALcu = S.ARcu = 0.85;
+  lerpP(P.cur, a.gait.init ? P.cur : S, S, a.gait.init ? 1 - Math.exp(-dt * 8) : 1); a.gait.init = true;
+  apply(a, P.cur); a.root.rotation.z = 0; a.gait.airK = 0; a.gait.yawPrev = null;
 }
