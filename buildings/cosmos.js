@@ -524,78 +524,340 @@ function observatory(ctx, kit, K, M) {
 }
 
 // =====================================================================================================
-// The Array: five radio dishes on alt-az mounts, pointed at one patch of sky, linked by cable trenches
+// The Array: six steerable radio dishes on a Y (three arms of two), round a correlator and control building.
+// Walkways, cable trenches and bollard lights run out along the arms; every dish points at the same patch of sky.
 // =====================================================================================================
+const ARRAY_C = [124, -178], ARRAY_ARMS = [298, 58, 178].map((d) => d * D2R), ARRAY_R = [32, 60], ARRAY_RY = -10 * D2R;
 function array(ctx, kit, K, M) {
-  const pos = Array.from({ length: 5 }, (_, i) => [60 + i * 32, -110 - i * 34]);
-  const DR = 7.2, FO = 4.2, H = 8.6, v0 = 1.4; // dish radius, focal length, elevation axis height, vertex ahead of the axis
-  const zf = (r) => v0 + r * r / (4 * FO);
-  pos.forEach(([dx, dz], i) => {
-    const by = ctx.at(dx, dz), B = kit.building(dx, dz, 0, by), F = frame(B);
-    const gl = (x, z) => ctx.at(dx + x, dz + z) - by;
-    // foundation and pedestal
-    F.cyl(3.4, 3.6, 2.2, K.concrete, 0, -0.6, 0, 8);
-    F.cyl(1.35, 1.75, 5.6, M.scopeW, 0, 3.3, 0, 24);
-    F.cyl(1.9, 1.9, 0.5, K.darkAlu, 0, 6.3, 0, 32);
-    F.box(0.9, 1.9, 0.08, K.darkAlu, 0, 1.75, 1.66).box(0.25, 0.15, 0.05, M.red, 0, 2.9, 1.66);
-    // azimuth: turntable, yoke and the elevation drive
-    const Az = F.sub(0, 0, 0, SKY_AZ);
-    Az.cyl(2.2, 2.2, 0.6, M.scopeW, 0, 6.85, 0, 32);
-    Az.box(4.8, 0.7, 2.4, M.scopeW, 0, 7.45, 0);
-    for (const s of [-1, 1]) {
-      Az.geo(new THREE.CylinderGeometry(0.55, 0.9, 1.6, 4, 1), M.scopeW, M4(s * 2.0, 8.0, 0, Math.PI / 4));
-      Az.cyl(0.6, 0.6, 0.5, K.darkAlu, s * 2.25, H, 0, 20, false, 0, Math.PI / 2);
+  const [cx, cz] = ARRAY_C, dishes = [];
+  ARRAY_ARMS.forEach((a, k) => ARRAY_R.forEach((r, j) => dishes.push({ x: cx + Math.sin(a) * r, z: cz + Math.cos(a) * r, a, r, n: k * 2 + j + 1 })));
+  for (const d of dishes) arrayDish(ctx, kit, K, M, d);
+  arrayHouse(ctx, kit, K, M);
+  arraySite(ctx, kit, K, M);
+}
+
+// a steel railing in a sub-frame Fr (posts, a top tube, a knee rail and a toe plate); its collision goes to the
+// building frame through toB (a point in Fr's plane -> [x, z] in the building), from just under the floor y
+function arrayRail(B, Fr, M, K, toB, x0, z0, x1, z1, y) {
+  const L = Math.hypot(x1 - x0, z1 - z0); if (L < 0.05) return;
+  const n = Math.max(1, Math.ceil(L / 1.2));
+  for (let i = 0; i <= n; i++) { const t = i / n; Fr.cyl(0.028, 0.028, 1.08, M.paint, x0 + (x1 - x0) * t, y + 0.54, z0 + (z1 - z0) * t, 6); }
+  Fr.tube(V(x0, y + 1.08, z0), V(x1, y + 1.08, z1), 0.028, M.paint, 6, false).tube(V(x0, y + 0.55, z0), V(x1, y + 0.55, z1), 0.018, M.paint, 5);
+  Fr.bar(V(x0, y + 0.07, z0), V(x1, y + 0.07, z1), 0.012, K.darkAlu, 0.12);
+  const [a0, b0] = toB(x0, z0), [a1, b1] = toB(x1, z1);
+  B.solid((a0 + a1) / 2, (b0 + b1) / 2, L + 0.08, 0.25, Math.atan2(-(b1 - b0), a1 - a0), y + 1.1, y - 0.25);
+}
+
+// ---- one dish: a concrete pedestal with a service platform and its stair; an azimuth bearing and a turning yoke
+// with a deck reached by a ship's ladder; a 13 m paraboloid on a radial backing truss; a prime-focus feed on a
+// quadrupod. Its local +z faces the middle of the array (where its stair comes down to the walkway) ----
+function arrayDish(ctx, kit, K, M, d) {
+  const RY = d.a + Math.PI, cs = Math.cos(RY), sn = Math.sin(RY);
+  const toW = (lx, lz) => [d.x + lx * cs + lz * sn, d.z - lx * sn + lz * cs];
+  let lo = 1e9; for (let k = 0; k < 8; k++) lo = Math.min(lo, ctx.at(...toW(Math.cos(k * Math.PI / 4) * 4.4, Math.sin(k * Math.PI / 4) * 4.4)));
+  const by = lo, B = kit.building(d.x, d.z, RY, by), F = frame(B);
+  const gl = (lx, lz) => ctx.at(...toW(lx, lz)) - by;
+  const DR = 6.6, FO = 5.0, H = 11.8, v0 = 1.7, zf = (r) => v0 + r * r / (4 * FO); // dish radius, focal length, elevation axis, vertex ahead of the axis
+  const PAD = 0.25, PED = 7.2, TT = 7.8, DECK = 8.3, PH = 4.8, PR0 = 2.0, PR1 = 4.3; // pad top, pedestal top, turntable top, yoke deck, platform
+
+  // ---- foundation, pedestal, door ----
+  F.cyl(4.4, 4.55, 1.2, K.concrete, 0, PAD - 0.6, 0, 8);
+  for (let k = 0; k < 4; k++) B.floor(0, 0, 8.1, 3.36, Math.PI / 8 + k * Math.PI / 4, PAD); // the octagonal pad, as four strips
+  F.cyl(2.35, 2.45, 0.35, K.concrete, 0, PAD + 0.175, 0, 24);
+  F.cyl(1.72, 2.02, PED - PAD - 0.35, K.concrete, 0, (PED + PAD + 0.35) / 2, 0, 28);
+  F.cyl(1.93, 1.93, 0.14, K.darkAlu, 0, PH - 1.25, 0, 28); // a band where the platform brackets bolt on
+  { const rD = 1.99; // the door on the -x side, its frame and lamp
+    F.box(0.12, 2.15, 1.05, K.darkAlu, -rD, PAD + 0.35 + 1.07, 0).box(0.16, 0.12, 1.25, K.alu, -rD - 0.02, PAD + 2.57, 0).box(0.1, 0.12, 0.3, M.amber, -rD - 0.05, PAD + 2.75, 0);
+    F.cyl(0.035, 0.035, 0.22, K.alu, -rD - 0.09, PAD + 1.45, 0.35, 6); }
+  { const lab = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.8), label('A' + d.n, { w: 256, h: 128, size: 104, color: '#23262b' })); lab.position.set(0.25, PH + 0.9, 1.8); lab.rotation.x = -0.05; B.plain(lab); }
+  // cable entry: a junction box at the pedestal's foot, toward the trench
+  F.box(0.9, 0.9, 0.5, K.white, 1.6, PAD + 0.45 + 0.35, 2.3, -0.6).box(0.25, 0.1, 0.05, M.amber, 1.74, PAD + 1.1, 2.52, -0.6);
+  B.solid(1.6, 2.3, 0.9, 0.5, -0.6, PAD + 1.25);
+  // azimuth bearing housing on the pedestal top
+  F.cyl(2.1, 2.1, TT - PED, M.scopeW, 0, (PED + TT) / 2, 0, 36).cyl(2.16, 2.16, 0.1, K.darkAlu, 0, TT - 0.05, 0, 36);
+  for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + Math.PI / 4; F.box(0.5, 0.7, 0.5, K.darkAlu, Math.cos(a) * 1.95, PED - 0.3, Math.sin(a) * 1.95, -a); } // azimuth drive motors
+
+  // ---- the service platform round the pedestal, and its steel stair (rising toward -z, from the walkway) ----
+  const NS = 16, da = Math.PI * 2 / NS;
+  for (let k = 0; k < NS; k++) {
+    const a = k * da, c = Math.cos(a), s = Math.sin(a), rm = (PR0 + PR1) / 2, tw = 2 * PR1 * Math.sin(da / 2) + 0.04;
+    F.box(PR1 - PR0, 0.1, tw, M.grate, c * rm, PH - 0.05, s * rm, -a); B.floor(c * rm, s * rm, PR1 - PR0 + 0.1, tw, -a, PH, 0.3);
+    const r1 = PR1 - 0.05, x0 = Math.cos(a - da / 2) * r1, z0 = Math.sin(a - da / 2) * r1, x1 = Math.cos(a + da / 2) * r1, z1 = Math.sin(a + da / 2) * r1;
+    F.bar(V(x0, PH - 0.22, z0), V(x1, PH - 0.22, z1), 0.1, K.darkAlu, 0.3);
+    if (k !== 4) arrayRail(B, F, M, K, (x, z) => [x, z], x0, z0, x1, z1, PH);
+    if (k % 2 === 0) F.bar(V(c * 1.9, PH - 1.25, s * 1.9), V(c * (PR1 - 0.15), PH - 0.3, s * (PR1 - 0.15)), 0.1, K.alu); // brackets
+    if (k % 4 === 2) F.box(0.12, 0.06, 0.12, M.amber, c * (PR1 - 0.2), PH + 0.03, s * (PR1 - 0.2));
+  }
+  const nS = Math.round((PH - gl(0, PR1 + 7.8)) / 0.18), zFoot = PR1 - 0.02 + nS * 0.29;
+  B.staircase({ plan: 'straight', style: 'steel', mat: M.grate, tread: M.grate, rail: M.paint, trim: K.darkAlu, x: 0, z: zFoot, ry: Math.PI, y0: gl(0, zFoot), y1: PH, w: 1.1, sides: ['rail', 'rail'] });
+  // the pedestal: an octagon (four strips), so the platform and the ladder round it stay walkable
+  for (let k = 0; k < 4; k++) B.solid(0, 0, 3.9, 3.9 * Math.tan(Math.PI / 8), k * Math.PI / 4, PH - 0.2).solid(0, 0, 3.6, 3.6 * Math.tan(Math.PI / 8), k * Math.PI / 4, TT, PH - 0.4);
+  B.vehicleCircle(4.6, 14);
+
+  // ---- the yoke: a traverse on the turntable, two tapered arms, the elevation bearings and drives ----
+  const th = SKY_AZ - RY, ct = Math.cos(th), st = Math.sin(th);
+  const azB = (x, z) => [x * ct + z * st, -x * st + z * ct]; // the yoke's frame -> the building's
+  const Az = F.sub(0, 0, 0, th);
+  Az.box(6.7, DECK - 0.04 - TT, 2.9, M.scopeW, 0, (TT + DECK - 0.04) / 2, 0).box(5.1, 0.04, 2.8, M.grate, 0, DECK - 0.02, 0);
+  Az.box(6.8, 0.12, 3.0, K.darkAlu, 0, TT + 0.06, 0);
+  const AW = 3.05, hA = H - DECK;
+  for (const s of [-1, 1]) {
+    const sh = new THREE.Shape([new THREE.Vector2(-1.35, 0), new THREE.Vector2(1.35, 0), new THREE.Vector2(0.8, hA), new THREE.Vector2(-0.8, hA)]);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: 0.8, bevelEnabled: false }); g.translate(0, 0, -0.4); g.rotateY(Math.PI / 2);
+    Az.geo(g, M.scopeW, M4(s * AW, DECK - 0.04, 0));
+    Az.cyl(0.8, 0.8, 0.9, K.darkAlu, s * (AW + 0.05), H, 0, 24, false, 0, Math.PI / 2).cyl(0.4, 0.4, 0.2, K.steel, s * (AW + 0.55), H, 0, 16, false, 0, Math.PI / 2);
+    Az.box(0.5, 0.6, 0.9, K.darkAlu, s * (AW + 0.6), H - 1.2, 0.4); // the encoder box
+    Az.box(0.06, hA - 0.4, 0.06, M.paint, s * (AW - 0.43), DECK + hA / 2 - 0.1, 1.15); // a grab rail up each arm
+    const [px, pz] = azB(s * AW, 0); B.solid(px, pz, 0.85, 2.75, th, H + 0.8, DECK - 0.3);
+    // the elevation drive: a gearbox on the deck under each sector gear
+    Az.box(0.6, 0.8, 1.1, K.darkAlu, s * 2.0, DECK + 0.4, 0).cyl(0.22, 0.22, 0.75, K.steel, s * 2.0, DECK + 1.0, 0, 12, false, 0, Math.PI / 2);
+    const [gx, gz] = azB(s * 2.0, 0); B.solid(gx, gz, 0.65, 1.15, th, DECK + 1.2, DECK - 0.3);
+    // its sector gear, centred on the elevation axis, carried by the dish (spokes to the axle)
+    const RS = H - DECK - 1.1, arc = (p) => V(s * 2.0, H - Math.cos(p) * RS, Math.sin(p) * RS);
+    for (let j = 0; j < 10; j++) { const p0 = -0.75 + 1.5 * j / 10, p1 = -0.75 + 1.5 * (j + 1) / 10; Az.bar(arc(p0), arc(p1), 0.22, K.darkAlu, 0.3); }
+    for (const p of [-0.75, 0, 0.75]) Az.bar(V(s * 2.0, H, 0), arc(p), 0.16, M.scopeW, 0.16);
+  }
+  // the ship's ladder from the platform to the deck, on the side clear of the stair head and the door
+  { let best = null;
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const [bx, bz] = azB(sx * 1.3, sz * 2.4), a = Math.atan2(bz, bx);
+      const clear = Math.min(Math.abs(Math.atan2(Math.sin(a - Math.PI / 2), Math.cos(a - Math.PI / 2))), Math.abs(Math.atan2(Math.sin(a - Math.PI), Math.cos(a - Math.PI))));
+      if (!best || clear > best.clear) best = { sx, sz, clear }; }
+    const { sx, sz } = best, LX = sx * 1.3, zB = sz * 3.2, zT = sz * 1.4, W = 0.9, n = Math.round((DECK - PH) / 0.25);
+    for (const o of [-W / 2, W / 2]) {
+      Az.bar(V(LX + o, PH, zB), V(LX + o, DECK, zT), 0.06, K.darkAlu, 0.18); // stringers
+      Az.tube(V(LX + o, PH + 1.0, zB), V(LX + o, DECK + 1.0, zT), 0.025, M.paint, 6, false); // handrails
+      Az.cyl(0.025, 0.025, 1.0, M.paint, LX + o, DECK + 0.5, zT, 6).cyl(0.025, 0.025, 1.0, M.paint, LX + o, PH + 0.5, zB, 6);
     }
-    Az.box(1.0, 1.0, 1.4, K.darkAlu, -1.0, 7.9, -1.6);
-    // the reflector: +y of El is the boresight
-    const El = Az.sub(0, H, 0, 0, Math.PI / 2 - SKY_EL);
-    El.geo(dishGeo(DR, FO, 10, 64, 0.6, 32, 5), M.panel, M4(0, v0, 0));
-    El.lathe([[0.62, 0], [0.62, 0.15], [0.9, 0.15], [0.9, 0]], K.darkAlu, 0, v0 - 0.02, 0, 24);
-    El.cyl(1.0, 1.3, 1.5, M.scopeW, 0, v0 - 0.55, 0, 16); // hub
-    El.box(3.6, 0.8, 1.1, M.scopeW, 0, 0, 0); // elevation axle
-    for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
-      for (const [r0, r1] of [[1.1, 4.2], [4.2, DR - 0.1]]) El.bar(V(c * r0, zf(r0) - 0.16, s * r0), V(c * r1, zf(r1) - 0.16, s * r1), 0.09, K.alu, 0.25);
-      El.tube(V(c * 1.2, v0 - 1.0, s * 1.2), V(c * 4.2, zf(4.2) - 0.25, s * 4.2), 0.05, K.alu, 5);
+    for (let i = 1; i <= n; i++) { const t = i / (n + 1); Az.box(W - 0.06, 0.04, 0.16, M.grate, LX, PH + (DECK - PH) * t, zB + (zT - zB) * t); }
+    const [rx, rz] = azB(LX, (zB + zT) / 2); B.ramp(rx, rz, W, Math.abs(zT - zB), th + (sz > 0 ? Math.PI : 0), PH, DECK + 0.2, 0.5); // a touch above the deck at its head, so the last step is always within reach
+    // the deck: its floor, and railings along both long edges (a gap at the ladder's head)
+    B.floor(0, 0, 5.1, 2.8, th, DECK, 0.5);
+    for (const e of [-1, 1]) { const z = e * 1.38;
+      if (e === sz) { arrayRail(B, Az, M, K, azB, -2.6, z, LX - W / 2 - 0.05, z, DECK); arrayRail(B, Az, M, K, azB, LX + W / 2 + 0.05, z, 2.6, z, DECK); }
+      else arrayRail(B, Az, M, K, azB, -2.6, z, 2.6, z, DECK); }
+  }
+
+  // ---- the reflector, tilted to the target: +y of El is the boresight ----
+  const El = Az.sub(0, H, 0, 0, Math.PI / 2 - SKY_EL);
+  El.geo(dishGeo(DR, FO, 12, 72, 0.75, 36, 6), M.panel, M4(0, v0, 0));
+  El.lathe([[DR - 0.05, 0], [DR + 0.1, 0], [DR + 0.1, 0.18], [DR - 0.05, 0.18]], K.alu, 0, zf(DR) - 0.12, 0, 72); // the rim
+  El.lathe([[0.72, 0], [0.72, 0.15], [1.0, 0.15], [1.0, 0]], K.darkAlu, 0, v0 - 0.02, 0, 24);
+  El.cyl(1.15, 1.3, 1.9, M.scopeW, 0, v0 - 0.85, 0, 20); // the hub: the vertex room
+  El.cyl(0.35, 0.35, 2 * AW - 0.2, K.steel, 0, 0, 0, 16, false, 0, Math.PI / 2); // the elevation axle
+  El.box(4.4, 0.9, 1.3, M.scopeW, 0, 0, 0); // its torque tube
+  // backing truss: sixteen radial trusses (a top chord under the panels, a straight bottom chord, posts and diagonals)
+  // tied by hoops; on the hub, a cone of struts
+  const RR = [1.25, 2.6, 3.9, 5.2, DR - 0.1], top = (r) => zf(r) - 0.14, bot = (r) => (v0 - 1.4) + (r - 1.25) / (DR - 1.35) * (zf(DR - 0.1) - 0.45 - (v0 - 1.4));
+  for (let k = 0; k < 16; k++) {
+    const a = k / 16 * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), P = (r, y) => V(c * r, y, s * r);
+    for (let i = 0; i < RR.length - 1; i++) {
+      El.bar(P(RR[i], top(RR[i])), P(RR[i + 1], top(RR[i + 1])), 0.1, M.scopeW, 0.22);
+      El.tube(P(RR[i], bot(RR[i])), P(RR[i + 1], top(RR[i + 1]) - 0.08), 0.035, K.alu, 5);
     }
-    for (const r of [4.2, DR - 0.1]) El.lathe([[r - 0.06, 0], [r + 0.06, 0], [r + 0.06, 0.1], [r - 0.06, 0.1], [r - 0.06, 0]], K.alu, 0, zf(r) - 0.22, 0, 32);
-    El.box(2.4, 1.0, 1.2, K.darkAlu, 0, -0.6, -2.2); // counterweight
-    El.bar(V(0, -0.3, -0.4), V(0, -0.6, -1.7), 0.5, K.alu);
-    // feed: a horn on the vertex, a tripod to the subreflector just inside the focus
-    El.lathe([[0.55, 0], [0.45, 0.6], [0.28, 1.6], [0.22, 1.62], [0.22, 1.5]], M.scopeW, 0, v0 + 0.1, 0, 20);
-    const fy = v0 + FO - 0.3;
-    for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 + 0.3, r = 4.8; El.tube(V(Math.cos(a) * r, zf(r), Math.sin(a) * r), V(Math.cos(a) * 0.45, fy - 0.1, Math.sin(a) * 0.45), 0.07, K.alu, 6); }
-    El.lathe([[0.05, 0.25], [0.55, 0.12], [0.75, 0], [0.75, -0.06], [0.05, -0.04]], M.scopeW, 0, fy, 0, 24);
-    El.cyl(0.18, 0.18, 0.25, K.darkAlu, 0, fy + 0.35, 0, 10).box(0.14, 0.14, 0.14, M.red, 0, fy + 0.54, 0);
-    // the cable trench to the next dish: a concrete channel with lids, following the ground
-    if (i < 4) {
-      const [nx, nz] = pos[i + 1], ex = nx - dx, ez = nz - dz, L = Math.hypot(ex, ez), a = Math.atan2(-ez, ex), n = Math.ceil((L - 7) / 2.4), sl = (L - 7) / n;
-      for (let j = 0; j < n; j++) { const t = (3.5 + (j + 0.5) * sl) / L, x = ex * t, z = ez * t, g = gl(x, z);
-        B.box(sl - 0.05, 0.55, 1.3, K.concrete, x, g - 0.4, z, a); B.box(sl - 0.14, 0.05, 1.05, K.darkAlu, x, g + 0.15, z, a); }
-    } else { // and from the last dish into a small equipment shelter
-      const x0 = 6, z0 = -6, g = gl(x0, z0), S = F.sub(x0, 0, z0, 0.4);
-      S.box(4.2, 3.0 - g, 3.0, M.scopeW, 0, (2.7 + g - 0.3) / 2, 0).box(4.4, 0.15, 3.2, K.darkAlu, 0, 2.75, 0).box(1.0, 2.0, 0.06, K.darkAlu, 0.8, g + 1.0, 1.52).box(0.3, 0.12, 0.05, M.amber, 0.8, g + 2.2, 1.55);
-      for (let k = 0; k < 5; k++) S.geo(new THREE.PlaneGeometry(1.3, 2.0), MAT.rad, M4(-2.75, g + 1.4, (k - 2) * 0.6));
-      B.solid(x0, z0, 4.4, 3.2, 0.4, 3); ctx.colliders.push({ x: dx + x0, z: dz + z0, r: 3, top: by + 3, walk: false });
-    }
-    // the pedestal (an octagon of two squares, so the platform round it stays walkable)
-    B.solid(0, 0, 3.2, 3.2, 0, 9).solid(0, 0, 3.2, 3.2, Math.PI / 4, 9); B.vehicleCircle(3.4, 16);
-    // a service platform round the pedestal, under the turntable, and a steel stair up to it from the -x side
-    const rail = railer(B, F, M), PH = 4.0, PR0 = 1.45, PR1 = 3.2, NS = 16, da = Math.PI * 2 / NS;
-    for (let k = 0; k < NS; k++) {
-      const a = k * da, c = Math.cos(a), s = Math.sin(a), rm = (PR0 + PR1) / 2, tw = 2 * PR1 * Math.sin(da / 2) + 0.04;
-      F.box(PR1 - PR0, 0.12, tw, M.grate, c * rm, PH - 0.06, s * rm, -a); B.floor(c * rm, s * rm, PR1 - PR0 + 0.1, tw, -a, PH, 0.3);
-      const r1 = PR1 - 0.05, x0 = Math.cos(a - da / 2) * r1, z0 = Math.sin(a - da / 2) * r1, x1 = Math.cos(a + da / 2) * r1, z1 = Math.sin(a + da / 2) * r1;
-      F.bar(V(x0, PH - 0.2, z0), V(x1, PH - 0.2, z1), 0.1, K.darkAlu, 0.26);
-      if (k !== NS / 2) rail(x0, z0, x1, z1, PH);
-      if (k % 2 === 0) F.bar(V(c * 1.6, PH - 1.5, s * 1.6), V(c * (PR1 - 0.15), PH - 0.25, s * (PR1 - 0.15)), 0.09, K.alu);
-    }
-    { // the stair: a straight steel flight on the -x side, in line with the gap in the platform's railing
-      const xe = -PR1 + 0.02; let g0 = gl(xe - 6.5, 0), n = 0, xs = 0;
-      for (let it = 0; it < 3; it++) { n = Math.max(2, Math.round((PH - g0) / 0.18)); xs = xe - n * 0.29; g0 = gl(xs, 0); }
-      B.staircase({ plan: 'straight', style: 'steel', mat: M.grate, tread: M.grate, rail: M.paint, trim: K.darkAlu, x: xs, z: 0, ry: Math.PI / 2, y0: g0, y1: PH, w: 1.0, sides: ['rail', 'rail'] });
-    }
-    B.done();
-  });
+    El.bar(P(RR[0], bot(RR[0])), P(RR[4], bot(RR[4])), 0.12, M.scopeW, 0.12);
+    for (const r of RR.slice(0, 4)) El.tube(P(r, bot(r)), P(r, top(r) - 0.1), 0.04, K.alu, 5);
+    El.tube(P(1.0, v0 - 1.7), P(RR[0], bot(RR[0])), 0.06, M.scopeW, 6);
+  }
+  for (const r of RR.slice(1)) El.lathe([[r - 0.06, 0], [r + 0.06, 0], [r + 0.06, 0.12], [r - 0.06, 0.12], [r - 0.06, 0]], M.scopeW, 0, top(r) - 0.2, 0, 48);
+  El.lathe([[3.85, 0], [3.97, 0], [3.97, 0.1], [3.85, 0.1], [3.85, 0]], K.alu, 0, bot(3.9) - 0.05, 0, 40);
+  // the feed: a corrugated horn at the focus, looking down into the dish, in a receiver box on a quadrupod
+  const fy = v0 + FO;
+  for (let k = 0; k < 4; k++) { const a = k / 4 * Math.PI * 2 + Math.PI / 4, r = DR - 0.45;
+    El.tube(V(Math.cos(a) * r, zf(r) - 0.05, Math.sin(a) * r), V(Math.cos(a) * 0.48, fy + 0.25, Math.sin(a) * 0.48), 0.085, M.scopeW, 8);
+    El.tube(V(Math.cos(a) * 2.6, zf(2.6) + (fy + 0.25 - zf(2.6)) * 0.36, Math.sin(a) * 2.6), V(Math.cos(a + Math.PI / 2) * 2.6, zf(2.6) + (fy + 0.25 - zf(2.6)) * 0.36, Math.sin(a + Math.PI / 2) * 2.6), 0.03, K.alu, 5); }
+  El.tube(V(Math.cos(Math.PI / 4) * (DR - 0.6), zf(DR - 0.6) + 0.12, Math.sin(Math.PI / 4) * (DR - 0.6)), V(Math.cos(Math.PI / 4) * 0.5, fy + 0.4, Math.sin(Math.PI / 4) * 0.5), 0.04, M.cable, 5); // the cable along one leg
+  El.box(1.0, 0.9, 1.0, M.scopeW, 0, fy + 0.7, 0).box(1.06, 0.08, 1.06, K.darkAlu, 0, fy + 0.25, 0);
+  El.lathe([[0.48, 0], [0.42, 0.05], [0.4, 0.12], [0.34, 0.17], [0.32, 0.24], [0.26, 0.29], [0.24, 0.36], [0.18, 0.41], [0.16, 0.5]], K.alu, 0, fy - 0.3, 0, 20);
+  El.box(0.16, 0.16, 0.16, M.red, 0, fy + 1.24, 0);
+  B.done();
+}
+
+// ---- the correlator and control building: a low insulated block on a plinth. Through the airlock (a foil-lined
+// vestibule) into a lobby with the suits and a bench; on the left the control room, glazed on three sides toward the
+// dishes, with two rows of consoles; on the right the correlator hall, rows of racks on a raised floor; behind the
+// lobby, the power room ----
+function arrayHouse(ctx, kit, K, M) {
+  const [cx, cz] = ARRAY_C, RY = ARRAY_RY, cs = Math.cos(RY), sn = Math.sin(RY);
+  const toW = (lx, lz) => [cx + lx * cs + lz * sn, cz - lx * sn + lz * cs];
+  let hi = -1e9; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) hi = Math.max(hi, ctx.at(...toW(i * 9.6, j * 7.1)));
+  for (const [x, z] of [[-0.6, 10.2], [2.6, 10.2]]) hi = Math.max(hi, ctx.at(...toW(x, z)));
+  const BY = hi, B = kit.building(cx, cz, RY, BY), F = frame(B);
+  const gl = (lx, lz) => ctx.at(...toW(lx, lz)) - BY;
+  const FL = 0.6, WH = 4.0, CL = FL + 3.6, X0 = -9, X1 = 9, Z0 = -6.5, Z1 = 6.5, T = 0.3, LI = 0.19;
+  const PX = -0.5, HX = 2.5, LZ = 1.0, DZ = 4.0; // partitions: control | lobby & power room | hall; the lobby's back; the side doors
+  // ---- plinth and floors ----
+  B.box(18.7, FL + 1.2, 13.7, K.concrete, 0, -1.2, 0); B.floor(0, 0, 18.7, 13.7, 0, FL);
+  B.box(3.5, FL + 1.2, 3.8, K.concrete, 1, -1.2, 8.3); B.floor(1, 8.3, 3.5, 3.8, 0, FL);
+  B.box(X1 - X0 - 0.4, 0.03, Z1 - Z0 - 0.4, M.floor, 0, FL - 0.02, 0);
+  B.box(HX - PX - 0.2, 0.03, 3.3, M.floor, 1, FL - 0.02, 8.25);
+  // the hall's raised floor: perforated tiles (a grid of dark seams)
+  B.box(X1 - HX - 0.5, 0.05, Z1 - Z0 - 0.5, M.grate, (X1 + HX) / 2, FL, 0);
+  for (let x = HX + 0.85; x < X1 - 0.3; x += 0.6) F.box(0.02, 0.012, Z1 - Z0 - 0.5, K.darkAlu, x, FL + 0.056, 0);
+  for (let z = Z0 + 0.55; z < Z1 - 0.3; z += 0.6) F.box(X1 - HX - 0.5, 0.012, 0.02, K.darkAlu, (X1 + HX) / 2, FL + 0.056, z);
+
+  // ---- outer walls with their windows; linings inside; glazing ----
+  const win = (u, w) => ({ u, w, h: 1.35, y0: 0.95, type: 'flat' });
+  const WF = [-7.0, -3.6], WW = [-3.8, 0, 3.8]; // control-room windows: front and back (x), west (z)
+  const IN = { u: 1 - X0, w: 1.3, h: 2.3, type: 'flat' };
+  B.wall(X0 - 0.15, Z1, X1 + 0.15, Z1, WH, T, M.clad, FL, [...WF.map((x) => win(x - X0 + 0.15, 2.0)), { ...IN, u: IN.u + 0.15 }]);
+  B.wall(X1 + 0.15, Z0, X0 - 0.15, Z0, WH, T, M.clad, FL, WF.map((x) => win(X1 + 0.15 - x, 2.0)));
+  B.wall(X0, Z0, X0, Z1, WH, T, M.clad, FL, WW.map((z) => win(z - Z0, 2.6)));
+  B.wall(X1, Z1, X1, Z0, WH, T, M.clad, FL);
+  B.wall(X0 + LI, Z1 - LI, X1 - LI, Z1 - LI, CL - FL, 0.08, K.white, FL, [...WF.map((x) => win(x - X0 - LI, 2.0)), { ...IN, u: 1 - X0 - LI }], { solid: false });
+  B.wall(X1 - LI, Z0 + LI, X0 + LI, Z0 + LI, CL - FL, 0.08, K.white, FL, WF.map((x) => win(X1 - LI - x, 2.0)), { solid: false });
+  B.wall(X0 + LI, Z0 + LI, X0 + LI, Z1 - LI, CL - FL, 0.08, K.white, FL, WW.map((z) => win(z - Z0 - LI, 2.6)), { solid: false });
+  B.wall(X1 - LI, Z1 - LI, X1 - LI, Z0 + LI, CL - FL, 0.08, K.white, FL, [], { solid: false });
+  const glaze = (x, z, w, alongX) => { const gy = FL + 0.95 + 1.35 / 2;
+    if (alongX) F.box(w, 1.35, 0.04, M.glassT, x, gy, z).box(w + 0.3, 0.12, 0.42, K.darkAlu, x, FL + 0.89, z).box(w + 0.3, 0.12, 0.42, K.darkAlu, x, FL + 2.36, z).box(0.08, 1.35, 0.1, K.darkAlu, x, gy, z);
+    else F.box(0.04, 1.35, w, M.glassT, x, gy, z).box(0.42, 0.12, w + 0.3, K.darkAlu, x, FL + 0.89, z).box(0.42, 0.12, w + 0.3, K.darkAlu, x, FL + 2.36, z).box(0.1, 1.35, 0.08, K.darkAlu, x, gy, z); };
+  for (const x of WF) { glaze(x, Z1, 2.0, true); glaze(x, Z0, 2.0, true); }
+  for (const z of WW) glaze(X0, z, 2.6, false);
+  // standing seams, a dark plinth band, a foil band under the roof edge
+  for (let x = X0 + 1.2; x < X1 - 0.5; x += 1.5) for (const z of [Z1 + 0.17, Z0 - 0.17]) if (!WF.some((w) => Math.abs(x - w) < 1.15) && Math.abs(x - 1) > 1.9) F.box(0.12, WH - 0.1, 0.06, K.alu, x, FL + WH / 2 - 0.05, z);
+  for (let z = Z0 + 1.2; z < Z1 - 0.5; z += 1.5) { F.box(0.06, WH - 0.1, 0.12, K.alu, X1 + 0.17, FL + WH / 2 - 0.05, z); if (!WW.some((w) => Math.abs(z - w) < 1.45)) F.box(0.06, WH - 0.1, 0.12, K.alu, X0 - 0.17, FL + WH / 2 - 0.05, z); }
+  B.box(X1 - X0 + 0.45, 0.25, Z1 - Z0 + 0.45, K.darkAlu, 0, FL - 0.05, 0);
+  // ---- partitions ----
+  const door = (u, w = 1.2) => ({ u, w, h: 2.3, type: 'flat' });
+  B.wall(PX, Z0 + T / 2, PX, Z1 - T / 2, CL - FL, 0.16, K.white, FL, [door(DZ - Z0 - T / 2)]);
+  B.wall(HX, Z0 + T / 2, HX, Z1 - T / 2, CL - FL, 0.16, K.white, FL, [door(DZ - Z0 - T / 2)]);
+  B.wall(PX + 0.08, LZ, HX - 0.08, LZ, CL - FL, 0.16, K.white, FL, [door(1 - PX - 0.08, 1.0)]);
+  for (const [x, z, ry] of [[PX, DZ, 0], [HX, DZ, 0], [1, LZ, Math.PI / 2]]) { const f = F.sub(x, FL, z, ry); f.box(0.22, 2.42, 0.1, K.darkAlu, 0, 1.21, 0.66).box(0.22, 2.42, 0.1, K.darkAlu, 0, 1.21, -0.66).box(0.22, 0.12, 1.42, K.darkAlu, 0, 2.36, 0); }
+  // ---- roof: slab, parapet, ceiling, plant ----
+  const RT = FL + WH;
+  B.box(X1 - X0 + 0.5, 0.45, Z1 - Z0 + 0.5, M.clad, 0, RT - 0.05, 0);
+  B.box(X1 - X0 - 0.4, 0.06, Z1 - Z0 - 0.4, K.white, 0, CL, 0);
+  for (const z of [Z0 - 0.12, Z1 + 0.12]) B.box(X1 - X0 + 0.5, 0.55, 0.25, K.alu, 0, RT + 0.4, z);
+  for (const x of [X0 - 0.12, X1 + 0.12]) B.box(0.25, 0.55, Z1 - Z0 + 0.5, K.alu, x, RT + 0.4, 0);
+  B.box(4.2, 1.5, 2.6, K.white, 5.6, RT + 0.4, -2.0).box(4.0, 0.1, 2.4, K.darkAlu, 5.6, RT + 1.9, -2.0); // the hall's chillers
+  for (let i = 0; i < 3; i++) B.cyl(0.55, 0.55, 0.3, K.darkAlu, 4.3 + i * 1.3, RT + 2.0, -2.0, 18);
+  for (let i = 0; i < 4; i++) F.geo(new THREE.PlaneGeometry(2.4, 1.3), MAT.rad, M4(3.6 + i * 1.3, RT + 1.3, 3.6, Math.PI / 2)); // radiators
+  F.box(5.6, 0.1, 0.1, K.alu, 5.55, RT + 0.62, 3.6).box(5.6, 0.1, 0.1, K.alu, 5.55, RT + 1.98, 3.6);
+  B.box(2.0, 0.9, 1.4, K.gold, -5.5, RT + 0.4, -3.2);
+  // a mast with the link dish and a red obstruction light
+  F.cyl(0.12, 0.16, 7, K.alu, -7.6, RT + 3.9, 4.8, 8).box(0.2, 0.2, 0.2, M.red, -7.6, RT + 7.5, 4.8);
+  { const md = F.sub(-7.6, RT + 5.6, 4.8, SKY_AZ - RY, Math.PI / 2 - SKY_EL); md.geo(dishGeo(1.0, 0.45, 6, 24, 0, 6, 2), M.panel, M4(0, 0.2, 0)); md.tube(V(0, 0.2, 0), V(0, 0.85, 0), 0.03, K.alu); md.box(0.12, 0.12, 0.12, K.darkAlu, 0, 0.9, 0); }
+  { const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.7), label('THE ARRAY', { w: 640, h: 128, size: 88, color: '#1c1f24' })); sign.position.set(-4.6, FL + 3.25, Z1 + 0.18); B.plain(sign); }
+
+  // ---- the control room: two rows of consoles facing the west windows ----
+  const chair = (x, z, ry) => { const c = F.sub(x, FL, z, ry);
+    for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; c.box(0.05, 0.04, 0.3, M.rubber, Math.sin(a) * 0.15, 0.06, Math.cos(a) * 0.15, a); }
+    c.cyl(0.035, 0.035, 0.36, K.steel, 0, 0.26, 0, 8).box(0.5, 0.08, 0.48, M.rubber, 0, 0.47, 0).box(0.46, 0.55, 0.07, M.rubber, 0, 0.85, -0.25, 0, -0.08)
+      .box(0.05, 0.05, 0.3, K.darkAlu, -0.25, 0.68, -0.02).box(0.05, 0.05, 0.3, K.darkAlu, 0.25, 0.68, -0.02);
+    B.seat(x, z, FL + 0.51, ry, 'chair'); };
+  const consoleRow = (dx, z0, z1, chairs) => { const L = z1 - z0, zm = (z0 + z1) / 2;
+    B.box(0.95, 0.05, L, K.white, dx, FL + 0.72, zm).box(0.85, 0.7, 0.06, K.darkAlu, dx, FL + 0.02, z0 + 0.05).box(0.85, 0.7, 0.06, K.darkAlu, dx, FL + 0.02, z1 - 0.05);
+    B.box(0.06, 0.66, L - 0.1, K.darkAlu, dx - 0.4, FL + 0.04, zm);
+    const n = Math.floor(L / 0.75);
+    for (let i = 0; i < n; i++) { const z = z0 + (i + 0.5) * L / n;
+      F.box(0.05, 0.44, 0.66, M.rubber, dx - 0.3, FL + 1.08, z, 0, 0, 0).geo(new THREE.PlaneGeometry(0.6, 0.38), M.screen, M4(dx - 0.27, FL + 1.08, z, Math.PI / 2));
+      F.box(0.08, 0.28, 0.08, M.rubber, dx - 0.33, FL + 0.76, z).box(0.16, 0.02, 0.42, M.rubber, dx + 0.18, FL + 0.76, z); }
+    F.box(0.04, 0.03, L - 0.1, M.amber, dx + 0.47, FL + 0.69, zm);
+    B.solid(dx, zm, 0.95, L, 0, FL + 0.8);
+    for (const z of chairs) chair(dx + 0.95, z, -Math.PI / 2); };
+  consoleRow(-7.3, -3.6, 3.6, [-2.4, 0, 2.4]);
+  consoleRow(-4.2, -2.4, 2.4, [-1.2, 1.2]);
+  // status screens on the partition behind the operators, and a big one on the back wall between the windows
+  for (const z of [-3.2, 0.2]) F.box(0.08, 1.2, 2.3, M.rubber, PX - 0.12, FL + 2.0, z).geo(new THREE.PlaneGeometry(2.15, 1.08), M.screen, M4(PX - 0.17, FL + 2.0, z, -Math.PI / 2));
+  F.box(1.3, 1.6, 0.08, M.rubber, -5.3, FL + 1.9, Z0 + LI + 0.06).geo(new THREE.PlaneGeometry(1.2, 1.5), M.screen, M4(-5.3, FL + 1.9, Z0 + LI + 0.11));
+  for (const x of [-7.6, -5.2, -2.6]) F.box(0.2, 0.04, 9.8, M.amber, x, CL - 0.03, 0);
+  // ---- the correlator hall: two rows of racks either side of a cold aisle, trays over them, chillers at the front ----
+  const RK = 12, RZ0 = -5.75;
+  for (const [x, face] of [[4.05, 1], [7.45, -1]]) {
+    B.box(1.0, 2.2, RK * 0.62, K.darkAlu, x, FL + 0.05, RZ0 + RK * 0.31);
+    for (let i = 0; i < RK; i++) F.geo(new THREE.PlaneGeometry(0.56, 2.05), M.rack, M4(x + face * 0.505, FL + 1.15, RZ0 + 0.31 + i * 0.62, face * Math.PI / 2));
+    for (let i = 0; i <= RK; i++) F.box(1.02, 2.2, 0.03, K.steel, x, FL + 0.05, RZ0 + i * 0.62);
+    F.box(0.5, 0.08, RK * 0.62 + 1.0, K.alu, x, FL + 2.85, RZ0 + RK * 0.31 + 0.5).box(0.46, 0.08, RK * 0.62 + 1.0, M.cable, x, FL + 2.93, RZ0 + RK * 0.31 + 0.5);
+    for (const z of [RZ0 + 0.5, RZ0 + RK * 0.62 - 0.5]) F.box(0.04, CL - FL - 2.9, 0.04, K.alu, x, (CL + FL + 2.85) / 2, z);
+    B.solid(x, RZ0 + RK * 0.31, 1.05, RK * 0.62 + 0.05, 0, FL + 2.3);
+  }
+  for (const z of [2.6, 4.4]) { F.box(1.4, 2.1, 0.9, K.white, 8.05, FL + 1.1, z).box(1.0, 0.6, 0.04, K.darkAlu, 8.05, FL + 1.6, z - 0.47).box(0.2, 0.1, 0.04, M.amber, 7.7, FL + 1.95, z - 0.47); B.solid(8.05, z, 1.4, 0.9, 0, FL + 2.2); }
+  { const s2 = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.36), label('CORRELATOR', { w: 512, h: 72, size: 52, color: '#e8e8e4' })); s2.position.set(5.85, FL + 3.15, -6.16); B.plain(s2); F.box(2.9, 0.5, 0.05, K.darkAlu, 5.75, FL + 2.9, -6.2); }
+  for (const x of [4.05, 5.75, 7.45]) F.box(0.18, 0.04, 9.6, M.cool, x, CL - 0.03, -0.6);
+  // ---- the lobby: suits on their stands, a bench; and the power room behind it ----
+  for (const z of [2.0, 2.9]) {
+    const x = PX + 0.45; F.cyl(0.24, 0.24, 1.0, K.white, x, FL + 1.6, z, 12).geo(new THREE.SphereGeometry(0.21, 14, 10), K.white, M4(x, FL + 2.3, z)).geo(new THREE.SphereGeometry(0.19, 14, 10, 0, Math.PI), K.gold, M4(x + 0.08, FL + 2.3, z, Math.PI / 2));
+    for (const s of [-1, 1]) F.cyl(0.09, 0.11, 0.8, K.white, x, FL + 1.55, z + s * 0.32, 8).cyl(0.11, 0.12, 1.0, K.white, x, FL + 0.6, z + s * 0.12, 8);
+    F.box(0.25, 0.6, 0.5, K.white, x - 0.28, FL + 1.75, z).cyl(0.05, 0.05, 2.2, K.darkAlu, x - 0.45, FL + 1.1, z, 6);
+  }
+  B.solid(PX + 0.4, 2.45, 0.8, 1.7, 0, FL + 2.4);
+  B.box(0.45, 0.06, 1.8, K.wood, HX - 0.35, FL + 0.44, 2.3).box(0.06, 0.42, 1.7, K.darkAlu, HX - 0.35, FL + 0.02, 2.3); B.solid(HX - 0.35, 2.3, 0.5, 1.8, 0, FL + 0.48);
+  B.seatRow(HX - 0.4, 1.5, HX - 0.4, 3.1, FL + 0.47, -Math.PI / 2, 0.6, 'bench');
+  F.box(1.2, 0.03, 0.15, M.red, 1, CL - 0.03, 3.8).box(0.8, 0.5, 0.05, K.darkAlu, 1.85, FL + 1.75, LZ + 0.1).geo(new THREE.PlaneGeometry(0.7, 0.4), M.screen, M4(1.85, FL + 1.75, LZ + 0.13));
+  for (const x of [PX + 0.45, HX - 0.45]) for (let i = 0; i < 4; i++) { F.box(0.75, 1.9, 1.3, K.white, x, FL + 0.95, -5.5 + i * 1.5).box(0.04, 0.12, 0.3, M.amber, x + (x < 1 ? 0.38 : -0.38), FL + 1.6, -5.5 + i * 1.5); }
+  B.solid(PX + 0.45, -3.25, 0.8, 6.0, 0, FL + 2).solid(HX - 0.45, -3.25, 0.8, 6.0, 0, FL + 2);
+  F.box(0.18, 0.04, 6.0, M.cool, 1, CL - 0.03, -2.8);
+  // ---- the airlock: a foil-lined vestibule on the front, its outer hatch swung open ----
+  const AX0 = -0.45, AX1 = 2.45, AZ1 = 10.0, AH = 3.0;
+  B.wall(AX0, Z1, AX0, AZ1, AH, 0.3, MAT.silver, FL); B.wall(AX1, AZ1, AX1, Z1, AH, 0.3, MAT.silver, FL);
+  B.wall(AX0 - 0.15, AZ1, AX1 + 0.15, AZ1, AH, 0.3, MAT.silver, FL, [{ u: 1.6, w: 1.4, h: 2.25, type: 'flat' }]);
+  B.box(3.5, 0.4, 3.9, M.clad, 1, FL + AH, 8.25).box(2.7, 0.05, 3.3, K.white, 1, FL + AH - 0.05, 8.25);
+  F.box(0.05, 0.05, 3.0, M.red, 1, FL + AH - 0.08, 8.25);
+  for (const z of [AZ1 + 0.17]) F.box(0.22, 2.55, 0.12, K.darkAlu, 0.2, FL + 1.27, z).box(0.22, 2.55, 0.12, K.darkAlu, 1.8, FL + 1.27, z).box(1.82, 0.22, 0.12, K.darkAlu, 1, FL + 2.45, z);
+  { const px = 1.75, pz = AZ1 + 0.3, dx = -0.17, dz = 0.985, ry = Math.atan2(-dz, dx);
+    F.box(1.38, 2.2, 0.12, K.alu, px + dx * 0.7, FL + 1.12, pz + dz * 0.7, ry);
+    F.sub(px + dx * 0.7, FL + 1.65, pz + dz * 0.7, ry).cyl(0.18, 0.18, 0.15, K.glass, 0, 0, 0, 16, false, Math.PI / 2); }
+  F.box(0.4, 0.25, 0.1, M.amber, 1, FL + 2.85, AZ1 + 0.2).box(0.6, 0.3, 0.12, M.flood, -2.6, FL + 3.0, Z1 + 0.22);
+  // steps down: a threshold, then a straight steel flight on the door's axis, onto the apron
+  { const z0 = AZ1 + 0.5, g = Math.min(...[0, 0.6, 1.2].map((dd) => gl(1, z0 + dd))), n = Math.max(2, Math.round((FL - g) / 0.18)), L = n * 0.29;
+    B.box(2.4, FL - g + 0.2, 0.5, K.concrete, 1, g - 0.2, AZ1 + 0.25); B.floor(1, AZ1 + 0.25, 2.4, 0.5, 0, FL);
+    B.staircase({ plan: 'straight', style: 'steel', mat: M.grate, tread: M.grate, rail: M.paint, trim: K.darkAlu, x: 1, z: z0 + L, ry: Math.PI, y0: g, y1: FL, w: 1.6, sides: ['rail', 'rail'] }); }
+
+  // ---- rooms (the camera stays inside) and lights ----
+  B.zone(1, 8.25, AX1 - AX0 - 0.3, AZ1 - Z1 - 0.1, FL + AH - 0.1, 0, 'Airlock');
+  B.zone(1, (LZ + Z1) / 2, HX - PX - 0.16, Z1 - LZ - 0.3, CL, 0, 'Lobby');
+  B.zone(1, (Z0 + LZ) / 2, HX - PX - 0.16, LZ - Z0 - 0.3, CL, 0, 'Power room');
+  B.zone((X0 + PX) / 2, 0, PX - X0 - 0.4, Z1 - Z0 - 0.4, CL, 0, 'Control room');
+  B.zone((HX + X1) / 2, 0, X1 - HX - 0.4, Z1 - Z0 - 0.4, CL, 0, 'Correlator hall');
+  B.light(-4.8, CL - 0.5, 0, 0xffa860, 10, 5, 12, 0);
+  B.light(5.75, CL - 0.5, -1.0, 0xdde6ff, 9, 4, 12, 0);
+  // outside: a floodlight mast over the apron (the one hard light here), lamps over the doors
+  { const mx = -5.2, mz = 12.4, mg = gl(mx, mz);
+    F.cyl(0.12, 0.18, 8.5, K.alu, mx, mg + 4.25, mz, 10).box(1.4, 0.35, 0.5, K.darkAlu, mx + 0.3, mg + 8.4, mz - 0.2, -0.6).box(1.2, 0.05, 0.4, M.flood, mx + 0.3, mg + 8.21, mz - 0.2, -0.6);
+    F.box(0.5, 0.6, 0.3, K.white, mx, mg + 1.3, mz + 0.16); B.solid(mx, mz, 0.5, 0.5, 0, mg + 9);
+    const sp = new THREE.SpotLight(0xfff1e0, 0, 46, 0.7, 0.4, 2); sp.position.set(mx + 0.4, mg + 8.1, mz - 0.4); sp.target.position.set(1, FL, 9); B.group.add(sp, sp.target); ctx.lamps.push({ light: sp, night: 900, day: 0 }); }
+  // ---- outside: a concrete apron in front of the steps, a path round the building ----
+  const pave = (x, z, w, d) => { const g = Math.max(gl(x, z), gl(x - w / 2, z - d / 2), gl(x + w / 2, z + d / 2), gl(x - w / 2, z + d / 2), gl(x + w / 2, z - d / 2)); B.box(w, 0.5, d, K.concrete, x, g - 0.38, z); B.floor(x, z, w, d, 0, g + 0.12); };
+  const zA = AZ1 + 0.5 + Math.max(2, Math.round((FL - Math.min(...[0, 0.6, 1.2].map((dd) => gl(1, AZ1 + 0.5 + dd)))) / 0.18)) * 0.29; // the foot of the steps
+  pave(1, zA + 2.55, 9, 5.0);
+  const PW = 1.6, OX = X1 + 1.6, OZ = Z1 + 1.6;
+  for (const [x0, x1] of [[-OX - PW / 2, -0.9], [2.9, OX + PW / 2]]) for (let x = x0; x < x1 - 0.1; x += 3.05) pave(x + Math.min(3, x1 - x) / 2, OZ, Math.min(3, x1 - x), PW);
+  for (let x = -OX - PW / 2; x < OX + PW / 2 - 0.1; x += 3.05) pave(x + Math.min(3, OX + PW / 2 - x) / 2, -OZ, Math.min(3, OX + PW / 2 - x), PW);
+  for (const sx of [-1, 1]) for (let z = -OZ + PW / 2; z < OZ - PW / 2 - 0.1; z += 3.05) pave(sx * OX, z + Math.min(3, OZ - PW / 2 - z) / 2, PW, Math.min(3, OZ - PW / 2 - z));
+  for (const x of [-3.0, 5.0]) pave(x, (OZ + PW / 2 + zA + 0.05) / 2, PW, zA + 0.05 - OZ - PW / 2); // the apron to the path
+  B.vehicleCircle(12.5, RT + 2);
+  B.done();
+}
+
+// ---- the site: along each arm a paved walkway (beside the dishes, with a spur to each stair), a covered cable
+// trench from the building to the dishes, and bollard lights ----
+function arraySite(ctx, kit, K, M) {
+  const [cx, cz] = ARRAY_C, by = ctx.at(cx, cz), B = kit.building(cx, cz, 0, by), F = frame(B);
+  const gl = (x, z) => ctx.at(cx + x, cz + z) - by;
+  const cs = Math.cos(ARRAY_RY), sn = Math.sin(ARRAY_RY);
+  const inHouse = (x, z, m) => { const lx = x * cs - z * sn, lz = x * sn + z * cs; return Math.abs(lx) < 11.4 + m && Math.abs(lz) < 8.9 + m; };
+  const nS = Math.round(4.8 / 0.18), foot = (r) => r - (4.28 + nS * 0.29); // where each dish's stair comes down
+  for (const a of ARRAY_ARMS) {
+    const ux = Math.sin(a), uz = Math.cos(a), nx = Math.cos(a), nz = -Math.sin(a);
+    const P = (t, n) => [ux * t + nx * n, uz * t + nz * n];
+    // a straight run of paving slabs from (t0, n0) to (t1, n1) in the arm's frame, each slab level with the ground under it
+    const walk = (t0, n0, t1, n1, w = 1.6) => { const L = Math.hypot(t1 - t0, n1 - n0), k = Math.max(1, Math.round(L / 3)), ang = a + Math.atan2(n1 - n0, t1 - t0);
+      for (let i = 0; i < k; i++) { const tm = t0 + (t1 - t0) * (i + 0.5) / k, nm = n0 + (n1 - n0) * (i + 0.5) / k, [x, z] = P(tm, nm), sl = L / k;
+        const g = Math.max(gl(x, z), gl(x + ux * sl / 2, z + uz * sl / 2), gl(x - ux * sl / 2, z - uz * sl / 2));
+        B.box(w, 0.5, sl - 0.05, K.concrete, x, g - 0.38, z, ang); B.floor(x, z, w, sl, ang, g + 0.12); } };
+    const N = 6.0; let t0 = 6; while (inHouse(...P(t0, N), 0)) t0 += 0.2;
+    const tEnd = foot(ARRAY_R[1]) + 0.8;
+    walk(t0, N, tEnd, N);
+    for (const r of ARRAY_R) walk(foot(r) - 0.8, N - 0.8, foot(r) - 0.8, -0.8, 1.6);
+    // bollards: on the outer side of the walkway, amber heads
+    for (let t = t0 + 2; t < tEnd; t += 7) { const [x, z] = P(t, N + 1.15), g = gl(x, z); F.cyl(0.08, 0.1, 0.85, K.darkAlu, x, g + 0.42, z, 8).cyl(0.11, 0.11, 0.12, M.amber, x, g + 0.9, z, 10).cyl(0.13, 0.13, 0.04, K.darkAlu, x, g + 0.98, z, 10); B.solid(x, z, 0.2, 0.2, 0, g + 1); }
+    // the cable trench: a concrete channel, its lids a little above the ground, from the building past each pad
+    const trench = (t0, t1, n) => { const k = Math.ceil((t1 - t0) / 2.4), sl = (t1 - t0) / k;
+      for (let i = 0; i < k; i++) { const [x, z] = P(t0 + (i + 0.5) * sl, n), g = gl(x, z); B.box(1.1, 0.6, sl - 0.04, K.concrete, x, g - 0.45, z, a).box(0.88, 0.05, sl - 0.16, K.darkAlu, x, g + 0.15, z, a); } };
+    let s0 = 6; while (inHouse(...P(s0, -1.6), 0.2)) s0 += 0.2;
+    trench(s0 + 0.7, ARRAY_R[0] - 2.9, -1.6); trench(ARRAY_R[0] + 4.5, ARRAY_R[1] - 2.9, -1.6);
+    { const [x, z] = P(s0, -1.6), g = gl(x, z); F.box(1.6, 0.6, 1.4, K.concrete, x, g - 0.2, z, a).box(1.3, 0.04, 1.1, K.darkAlu, x, g + 0.4, z, a); B.floor(x, z, 1.6, 1.4, a, g + 0.42); } // a cable pit by the building
+  }
+  B.done();
 }
 
 // =====================================================================================================

@@ -102,7 +102,7 @@ export const FIELDS = {
     ],
   },
   cosmos: {
-    clear: [[0, 0, 30], [...OBS, 50], [...SCOPE, 330], ...Array.from({ length: 5 }, (_, i) => [60 + i * 32, -110 - i * 34, 10])],
+    clear: [[0, 0, 30], [...OBS, 50], [...SCOPE, 330], [124, -178, 14], ...Array.from({ length: 5 }, (_, i) => [60 + i * 32, -110 - i * 34, 10])],
     h(x, z) {
       let h = K_raw(x, z);
       const dc = Math.hypot(x - CRATER[0], z - CRATER[1]); h += 40 * Math.exp(-(((dc - 380) / 45) ** 2)) - 26 * ss(380, 250, dc);
