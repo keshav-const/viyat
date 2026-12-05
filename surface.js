@@ -457,13 +457,13 @@ export function createSurface(renderer, key, opts = {}) {
 
   const colliders = [], lamps = [];
   // walls (oriented boxes), floors you can stand on, and indoor rooms, registered by the buildings
-  const boxes = [], floors = [], zones = [];
+  const boxes = [], floors = [], zones = [], seats = []; // seats: { x, z, y, ry, kind } where the astronaut can sit
   // the buildings are put up a piece at a time, between frames, while the lander is still on its way down
   const pois = [], vehicleSolids = [];
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const built = (async () => {
     await tick();
-    pois.push(...await features(key, W, scene, colliders, lamps, at, { boxes, floors, zones }, tick));
+    pois.push(...await features(key, W, scene, colliders, lamps, at, { boxes, floors, zones, seats }, tick));
     vehicleSolids.push(...colliders.filter((c) => c.top !== undefined));
   })().catch((e) => console.error('build failed', e && e.stack));
   const windDir = new THREE.Vector2(...W.windDir).normalize();
@@ -776,7 +776,7 @@ export function createSurface(renderer, key, opts = {}) {
     },
     get here() { return st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : sim.s.pos; },
     get room() { return st.phase === 'walk' ? zoneAt(st.pos.x, st.pos.z, st.pos.y) : null; },
-    get layout() { return { boxes, floors, zones, colliders }; },
+    get layout() { return { boxes, floors, zones, colliders, seats }; },
     update(dt, input) {
       if (!isReady) return;
       terrain.time.value += dt; skyU.uTime.value = terrain.time.value;

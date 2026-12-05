@@ -165,7 +165,7 @@ export function createKit(ctx) {
   const M = materials();
   function building(x, z, ry = 0, y = ctx.at(x, z)) {
     const group = new THREE.Group(); group.position.set(x, y, z); group.rotation.y = ry; ctx.root.add(group);
-    const cs = Math.cos(ry), sn = Math.sin(ry);
+    const cs = Math.cos(ry), sn = Math.sin(ry), ry0 = ry;
     const toWorld = (lx, lz) => [x + lx * cs + lz * sn, z - lx * sn + lz * cs]; // three's rotation.y convention
     const parts = new Map(), plain = [];
     const put = (g, mat, m) => { let gg = g.index ? g.toNonIndexed() : g; if (gg === g) gg = g.clone(); for (const k of Object.keys(gg.attributes)) if (!['position', 'normal', 'uv'].includes(k)) gg.deleteAttribute(k); if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(gg.attributes.position.count * 2), 2)); if (m) gg.applyMatrix4(m); if (!parts.has(mat)) parts.set(mat, []); parts.get(mat).push(gg); };
@@ -280,6 +280,11 @@ export function createKit(ctx) {
         if (bulb) { const m = new THREE.Mesh(new THREE.SphereGeometry(bulb, 10, 8), M.lamp); m.position.set(lx, ly, lz); group.add(m); }
         return B;
       },
+      // a place to sit (the astronaut can sit down when one is near): (lx, lz) the seat's centre, ly the height of
+      // the seat's top above the building's base, ry the way a sitter faces (local +z turned by ry, like a stair)
+      seat(lx, lz, ly, ry = 0, kind = 'chair') { const [wx, wz] = toWorld(lx, lz); (ctx.seats || (ctx.seats = [])).push({ x: wx, z: wz, y: y + ly, ry: ry + ry0, kind }); return B; },
+      // a row of seats from (x0, z0) to (x1, z1), one every 'gap' metres (benches, stadium rows, theatre tiers)
+      seatRow(x0, z0, x1, z1, ly, ry = 0, gap = 0.6, kind = 'bench') { const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.floor(L / gap)); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; B.seat(x0 + (x1 - x0) * t, z0 + (z1 - z0) * t, ly, ry, kind); } return B; },
       // a coarse circle for the rover and the lander (the astronaut uses the boxes)
       vehicleCircle(r, top, wall = false) { ctx.colliders.push({ x, z, r, top: y + top, wall, walk: false }); return B; },
       // a sloping floor (a flight of stairs, a ramp): w across, d along its local +z, rising from yA to yB along it
