@@ -783,6 +783,425 @@ function antennaMast(ctx, kit, X) {
 }
 
 // =====================================================================================================
+// THE FOUNDRY'S MAIN HALL: a steel mill in the foundry's frame. A portal-frame melt shop (48 x 96 m, eaves at 20 m,
+// a glazed roof monitor along the ridge) with the process along its axis from the back: an arc furnace and a ladle
+// furnace, a caster under the ladle crane, a roller table through two rolling stands to a coiler, coils by the door.
+// Along the west wall a mezzanine (offices, a control room over the line, a break room) on steel stairs, and a
+// crane walkway at rail level above it. On the east side a lower fabrication annex under a sawtooth roof, with a
+// raised loading dock along its front. Outside: silos and a conveyor gallery, a baghouse and two stacks, the docks.
+// =====================================================================================================
+const FD = { X0: -94, X1: -46, Z0: -63, Z1: 33, CX: -70, CZ: -15, EV: 20, RG: 24, MW: 5, MT: 26.2, MR: 27.2, FL: 0.4,
+  AX1: -22, AZ1: 9, AEV: 10, ATH: 3.5, MZ: 4.9, CY: 15 };
+FD.roofY = (x) => FD.EV + ((FD.X1 - FD.X0) / 2 - Math.abs(x - FD.CX)) * (FD.RG - FD.EV) / ((FD.X1 - FD.X0) / 2);
+let FM = null;
+function fmats(M, X) {
+  if (FM) return FM;
+  const tint = (m, hex, o = {}) => { const n = m.clone(); n.color.set(hex); Object.assign(n, o); return n; };
+  const glow = (col, em, g) => { const m = new THREE.MeshStandardMaterial({ color: col, emissive: em, emissiveIntensity: 1, roughness: 0.5 }); m.userData.glow = g; return m; };
+  FM = {
+    oxide: tint(X.wall, 0x8e4f36, { metalness: 0.35, roughness: 0.55 }), // oxide-red ribbed cladding, the melt shop
+    sand: tint(X.wall, 0xc9b593, { metalness: 0.3, roughness: 0.5 }), // sand ribbed cladding, the annex and the plant
+    molten: new THREE.MeshBasicMaterial({ color: new THREE.Color(3.2, 1.15, 0.25) }), // liquid steel: always bright
+    hot: glow(0x2a0c03, 0xff4808, [0.9, 1.5]), // a hot slab and strip, glowing orange
+    bay: glow(0x222222, 0xfff1d6, [0.7, 3.2]), // high-bay lamp lenses
+    blueP: new THREE.MeshStandardMaterial({ color: 0x3d5a73, roughness: 0.5, metalness: 0.4 }), // machine paint
+  };
+  return FM;
+}
+const V2 = (x, y) => new THREE.Vector2(x, y);
+// a profile in (u, y), u along the building's +z, extruded t thick across x and placed at x (for side walls and wedges)
+function sideShape(B, mat, pts, x, t) {
+  const s = new THREE.Shape(pts.map(([u, y]) => V2(u, y))), g = new THREE.ExtrudeGeometry(s, { depth: t, bevelEnabled: false });
+  g.translate(0, 0, -t / 2); B.add(g, mat, x, 0, 0, -Math.PI / 2);
+}
+// a simple chair facing ry (local +z turned by ry), and its seat
+function chair(B, M, mat, x, y, z, ry) {
+  const s = Math.sin(ry), c = Math.cos(ry);
+  B.box(0.5, 0.08, 0.5, mat, x, y + 0.42, z, ry); B.box(0.5, 0.55, 0.06, mat, x - s * 0.24, y + 0.5, z - c * 0.24, ry);
+  B.cyl(0.03, 0.03, 0.42, M.steel, x, y, z, 6); B.box(0.5, 0.04, 0.06, M.steel, x, y + 0.02, z, ry); B.box(0.06, 0.04, 0.5, M.steel, x, y + 0.02, z, ry);
+  B.seat(x, z, y + 0.46, ry, 'chair');
+}
+
+function foundryHall(ctx, kit, B, X, G) {
+  const { M } = kit, F = fmats(M, X), S = steel(M, X), TY = FD.FL + 0.8, CR = 7.6 - 0.4 - (TY + 0.15);
+  const { X0, X1, Z0, Z1, CX, CZ, EV, MW, MT, MR, FL, AX1, AZ1, AEV, ATH, MZ, CY, roofY } = FD;
+  const AX0 = X1, T = 0.3, LEN = Z1 - Z0, HW = (X1 - X0) / 2, frames = []; for (let z = Z0; z <= Z1 + 0.01; z += 8) frames.push(z);
+  // ---- floors: the hall and the annex on a slab a step up from the apron ----
+  B.slab(X1 - X0 - 0.1, LEN - 0.1, 0.3, M.deck, CX, FL, CZ);
+  B.slab(AX1 - AX0 + 0.05, AZ1 - Z0 - 0.1, 0.3, M.deck, (AX0 + AX1) / 2 - 0.05, FL, (Z0 + AZ1) / 2);
+  for (const x of [-73, -59.5]) B.box(0.14, 0.012, LEN - 2, X.markY, x, FL, CZ); // walkway lines either side of the line
+  B.box(16, 0.02, 0.8, X.hazard, CX, FL, Z1 - 0.6);
+  // a precast plinth round the outside, 2.4 m
+  B.box(0.3, 2.4, LEN + 0.6, M.concrete, X0 - 0.3, 0, CZ); B.box(0.3, 2.4, Z1 - AZ1, M.concrete, X1 + 0.3, 0, (Z1 + AZ1) / 2);
+  B.box(0.3, 2.4, AZ1 - Z0, M.concrete, AX1 + 0.3, 0, (Z0 + AZ1) / 2); B.box(AX1 - X0 + 0.6, 2.4, 0.3, M.concrete, (X0 + AX1) / 2, 0, Z0 - 0.3);
+  for (const [a, b] of [[X0 - 0.45, -78], [-62, X1 + 0.45]]) B.box(b - a, 2.4, 0.3, M.concrete, (a + b) / 2, 0, Z1 + 0.3);
+
+  // ---- the melt shop's walls: oxide cladding, a ribbon of windows high up between the frames ----
+  const ribbon = (n, z0) => Array.from({ length: n }, (_, k) => ({ u: 4 + k * 8, w: 5.6, h: 2.2, y0: 15.8, type: 'flat', z: z0 + 4 + k * 8 }));
+  const wW = ribbon(12, Z0);
+  B.wall(X0, Z0, X0, Z1, EV, T, F.oxide, 0, wW);
+  const wE = ribbon(3, AZ1);
+  B.wall(X1, AZ1, X1, Z1, EV, T, F.oxide, 0, [...wE, { u: 11, w: 1.4, h: 2.5, type: 'flat' }]); // a door to the dock yard
+  const wU = ribbon(9, Z0).map((o) => ({ ...o, y0: o.y0 - 9.8 }));
+  B.wall(X1, Z0, X1, AZ1, EV - 9.8, T, F.oxide, 9.8, wU, { solid: false }); // over the annex roof
+  for (const [x, list] of [[X0, wW], [X1, [...wE, ...ribbon(9, Z0)]]]) for (const o of list) {
+    B.box(0.06, 2.2, 5.6, M.cool, x, 15.8, o.z); B.box(0.5, 0.12, 6, M.darkAlu, x + Math.sign(x - CX) * 0.2, 15.65, o.z);
+    for (const dz of [-1.4, 0, 1.4]) B.box(0.1, 2.2, 0.1, M.darkAlu, x + Math.sign(x - CX) * 0.16, 15.8, o.z + dz);
+  }
+  B.box(0.1, 2.5, 1.5, M.darkAlu, X1 + 0.18, 0, AZ1 + 11 + 1.55); B.box(1.0, 0.15, 2.0, M.darkAlu, X1 + 0.6, 2.75, AZ1 + 11); // the door leaf open, a canopy
+  // the gables: an outline over the monitor, the front with the great door, both with a glazed band
+  const gable = (z, door) => {
+    const P = [[X0, 0], [X1, 0], [X1, EV], [CX + MW, roofY(CX + MW)], [CX + MW, MT], [CX, MR], [CX - MW, MT], [CX - MW, roofY(CX - MW)], [X0, EV]];
+    const s = new THREE.Shape(P.map(([x, y]) => V2(x - CX, y)));
+    const rect = (a, b, c, d) => new THREE.Path([V2(a - CX, b), V2(a - CX, d), V2(c - CX, d), V2(c - CX, b)]);
+    if (door) s.holes.push(rect(-78, 0.02, -62, 14)); else s.holes.push(rect(-60.7, 0.02, -59.3, 2.5));
+    s.holes.push(rect(CX - 4, MT - 2.6, CX + 4, MT - 0.6));
+    const g = new THREE.ExtrudeGeometry(s, { depth: T, bevelEnabled: false }); g.translate(0, 0, -T / 2); B.add(g, F.oxide, CX, 0, z);
+    B.box(8, 2.0, 0.06, M.cool, CX, MT - 2.6, z - Math.sign(z - CZ) * 0.1);
+    for (let k = 0; k <= 4; k++) B.box(0.12, 2.0, 0.2, M.darkAlu, CX - 4 + k * 2, MT - 2.6, z);
+  };
+  gable(Z1, true); gable(Z0, false);
+  B.solid((X0 - 78) / 2, Z1, 16, T, 0, EV); B.solid((X1 - 62) / 2, Z1, 16, T, 0, EV); B.solid(CX, Z1, 16, T, 0, EV + 8, 14);
+  B.solid((X0 - 60.7) / 2, Z0, -60.7 - X0, T, 0, EV); B.solid((X1 - 59.3) / 2, Z0, X1 + 59.3, T, 0, EV); B.solid(-60, Z0, 1.4, T, 0, EV, 2.5);
+  B.box(1.4, 2.5, 0.08, M.darkAlu, -60, 0, Z0 - 0.4); // a personnel door at the back, shut
+  B.solid(-60, Z0 - 0.2, 1.4, 0.3, 0, 2.6);
+  // the great door: two leaves parked beside the opening on a track, a frame round it, the sign over it
+  B.box(36, 0.5, 0.45, M.steel, CX, 14.4, Z1 + 0.75);
+  for (const sx of [-1, 1]) {
+    const cx = CX + sx * 12.2;
+    B.box(8.4, 14.2, 0.25, M.clad, cx, 0.1, Z1 + 0.5); B.box(8.4, 0.9, 0.3, X.hazard, cx, 0.1, Z1 + 0.5);
+    for (let k = 1; k < 5; k++) B.box(8.4, 0.18, 0.32, M.darkAlu, cx, k * 2.85, Z1 + 0.5);
+    for (const ex of [-4.15, 4.15]) B.box(0.16, 14.2, 0.34, M.darkAlu, cx + ex, 0.1, Z1 + 0.5);
+    B.box(1.0, 14.3, 0.9, M.white, CX + sx * 8.5, 0, Z1 + 0.25); // the jambs
+    B.box(0.4, 1.4, 0.5, X.hazard, CX + sx * 8.5, 0, Z1 + 0.85); B.solid(CX + sx * 8.5, Z1 + 0.4, 1.0, 1.0, 0, 14.3);
+    B.add(new THREE.BoxGeometry(1.2, 0.6, 0.8), M.darkAlu, CX + sx * 14, 12.6, Z1 + 0.6, 0, 0.5); B.add(new THREE.PlaneGeometry(1.0, 0.4), X.flood, CX + sx * 14, 12.4, Z1 + 1.0, 0, 0.5); // wall packs
+    B.solid(cx, Z1 + 0.5, 8.4, 0.4, 0, 14.4);
+  }
+  B.box(18, 1.0, 1.0, M.white, CX, 14, Z1 + 0.25);
+  B.box(26, 3.6, 0.3, M.darkAlu, CX, 15.4, Z1 + 0.3);
+  { const m = B.plain(new THREE.Mesh(new THREE.PlaneGeometry(25, 3.1), X.foundrySign)); m.position.set(CX, 17.2, Z1 + 0.47); }
+
+  // ---- the roof: two pitches with a glazed monitor along the ridge ----
+  for (const s of [-1, 1]) {
+    const xa = CX + s * (HW + 0.5), xb = CX + s * MW, ya = EV - 0.5 * (FD.RG - EV) / HW, yb = roofY(xb), L = Math.hypot(xa - xb, yb - ya), a = Math.atan2(yb - ya, Math.abs(xa - xb));
+    B.add(new THREE.BoxGeometry(L, 0.22, LEN + 1.0), X.roof, (xa + xb) / 2, (ya + yb) / 2 + 0.12, CZ, 0, 0, -s * a);
+    B.box(0.6, 0.4, LEN + 1.2, X.copper, xa + s * 0.1, EV - 0.25, CZ); // the gutter
+    // the monitor's sides: glazed louvres
+    B.box(0.08, MT - yb, LEN - 0.4, X.sky, xb, yb, CZ);
+    for (let z = Z0 + 2; z < Z1 - 1; z += 2) B.box(0.14, MT - yb, 0.12, M.darkAlu, xb + s * 0.05, yb, z);
+    for (const y of [yb + 0.9, yb + 1.9]) B.box(0.16, 0.08, LEN - 0.4, M.darkAlu, xb + s * 0.05, y, CZ);
+    const mL = Math.hypot(MW + 0.6, MR - MT), ma = Math.atan2(MR - MT, MW + 0.6);
+    B.add(new THREE.BoxGeometry(mL, 0.2, LEN + 1.0), X.roof, CX + s * (MW + 0.6) / 2, (MT + MR) / 2 + 0.05, CZ, 0, 0, -s * ma);
+    // purlins under the pitch and the monitor roof
+    for (let k = 1; k < 7; k++) { const x = CX + s * (MW + (HW - MW) * k / 7); B.box(0.18, 0.3, LEN, M.steel, x, roofY(x) - 0.42, CZ); }
+    for (let k = 1; k < 3; k++) { const x = CX + s * MW * k / 3; B.box(0.16, 0.25, LEN, M.steel, x, MT + (MR - MT) * (1 - k / 3) - 0.35, CZ); }
+  }
+  B.box(0.5, 0.2, LEN + 1.0, M.darkAlu, CX, MR + 0.05, CZ);
+  for (let k = 0; k < 6; k++) { const z = Z0 + 8 + k * 16; B.cyl(0.9, 0.9, 1.4, M.alu, CX - 14, roofY(CX - 14) - 0.2, z, 14); B.cyl(1.2, 1.2, 0.2, M.darkAlu, CX - 14, roofY(CX - 14) + 1.4, z, 14); } // roof fans
+
+  // ---- the steel frame inside: I-section columns, rafters with haunches, the monitor posts, wall girts ----
+  const CW = X0 + 0.7, CE = X1 - 0.7; // column lines
+  for (const z of frames) {
+    for (const [s, x] of [[-1, CW], [1, CE]]) {
+      ibeam(B, M.steel, x, z, FL, EV - FL - 0.5, 0.8, 0.5); B.solid(x, z, 0.8, 0.5, 0, EV);
+      const xm = CX + s * MW;
+      beam(B, M.steel, [x, EV - 0.6, z], [xm, roofY(xm) - 0.6, z], 0.9, 0.35);
+      beam(B, M.steel, [x, EV - 3.2, z], [x - s * 3.5, roofY(x - s * 3.5) - 0.9, z], 0.35, 0.3); // haunch
+      beam(B, M.steel, [xm, roofY(xm) - 0.6, z], [xm, MT, z], 0.4, 0.3);
+      beam(B, M.steel, [xm, MT, z], [CX, MR - 0.35, z], 0.5, 0.3);
+    }
+    beam(B, M.steel, [CX - MW, MT - 0.2, z], [CX + MW, MT - 0.2, z], 0.3, 0.25); // the monitor's tie
+  }
+  for (const y of [6, 11]) for (const x of [X0 + 0.25, X1 - 0.25]) B.box(0.15, 0.25, LEN - 0.6, M.steel, x, y, CZ);
+  // ---- the crane runways on brackets off the columns, and two overhead cranes ----
+  const RW = X0 + 2.9, RE = X1 - 2.9; // runway girder lines
+  for (const [x, cx] of [[RW, CW], [RE, CE]]) {
+    B.box(0.6, 1.3, LEN - 0.6, M.steel, x, CY - 1.42, CZ); B.box(0.16, 0.12, LEN - 0.6, M.darkAlu, x, CY - 0.12, CZ);
+    for (const z of frames) { B.box(Math.abs(x - cx) + 0.4, 0.6, 0.45, M.steel, (x + cx) / 2, CY - 2.1, z); beam(B, M.steel, [cx, CY - 5, z], [x, CY - 2.1, z], 0.3, 0.3); }
+  }
+  const crane = (z, hx, hookY, cab) => {
+    for (const x of [RW, RE]) { B.box(0.6, 1.0, 6.4, M.darkAlu, x, CY, z); for (const dz of [-2.5, 2.5]) B.add(new THREE.CylinderGeometry(0.4, 0.4, 0.5, 12), M.steel, x, CY + 0.3, z + dz, 0, 0, Math.PI / 2); }
+    for (const dz of [-1.3, 1.3]) { B.box(RE - RW + 0.6, 1.9, 0.75, M.paint, CX, CY + 0.6, z + dz); B.box(RE - RW + 0.4, 0.5, 0.77, X.hazard, CX, CY + 0.6, z + dz); }
+    B.box(4.2, 1.5, 3.8, F.blueP, hx, CY + 2.5, z); B.add(new THREE.CylinderGeometry(0.6, 0.6, 3.0, 16), M.steel, hx, CY + 2.4, z, 0, 0, Math.PI / 2);
+    for (const dx of [-0.35, 0.35]) for (const dz of [-0.25, 0.25]) rod(B, M.steel, [hx + dx, CY + 2.2, z + dz], [hx + dx, hookY + 0.9, z + dz], 0.025, 4);
+    B.box(1.0, 1.1, 0.8, M.paint, hx, hookY, z); B.add(new THREE.TorusGeometry(0.32, 0.09, 6, 14, Math.PI * 1.4), M.steel, hx, hookY - 0.3, z, 0, 0, Math.PI * 0.8);
+    if (cab) { B.box(2.2, 2.4, 2.2, M.darkAlu, RE - 2.0, CY - 1.8, z + 2.6); B.box(2.24, 1.2, 2.24, X.glazing, RE - 2.0, CY - 1.3, z + 2.6); B.box(0.6, 0.6, 0.6, M.darkAlu, RE - 2.0, CY - 0.6, z + 1.7); }
+  };
+  crane(-30, -66, 14.6, true); crane(14, -60, 7, false);
+  // the ladle on the hook of the casting crane, pouring into the tundish
+  { const lx = -66, lz = -30, ly = 9.7;
+    B.lathe([[0.01, 0], [1.9, 0], [2.0, 0.15], [2.35, 3.2], [2.55, 3.4], [2.55, 3.6], [2.25, 3.6], [2.25, 3.3]], M.darkAlu, lx, ly, lz, 28);
+    B.cyl(2.27, 2.27, 0.05, F.molten, lx, ly + 3.25, lz, 24);
+    for (const sx of [-1, 1]) { B.box(0.3, 0.9, 0.9, M.steel, lx + sx * 2.5, ly + 2.2, lz); beam(B, M.steel, [lx + sx * 2.55, ly + 2.6, lz], [lx + sx * 0.4, 14.3, lz], 0.25, 0.6); }
+    B.cyl(0.18, 0.18, 0.7, F.molten, lx, 9.0, lz, 8); }
+
+  // ---- the melt shop: an electric arc furnace with its tapping ladle, and a ladle furnace ----
+  { const ex = -66, ez = -52, top = FL + 2.8;
+    B.box(11, 2.8, 10, M.concrete, ex, FL, ez); B.box(11.2, 0.15, 10.2, X.hazard, ex, top - 0.12, ez); B.solid(ex, ez, 11, 10, 0, top);
+    B.cyl(3.8, 3.9, 3.0, M.darkAlu, ex, top, ez, 28);
+    for (let k = 0; k < 16; k++) { const a = k / 16 * Math.PI * 2; B.box(0.3, 2.6, 0.9, M.steel, ex + Math.cos(a) * 3.95, top + 0.2, ez + Math.sin(a) * 3.95, -a); } // cooling panels
+    B.cyl(3.84, 3.84, 0.16, F.molten, ex, top + 3.0, ez, 28); // the glowing seam under the roof
+    B.lathe([[3.95, 0], [3.95, 0.3], [3.3, 1.0], [1.6, 1.7], [1.4, 1.9], [0.01, 1.9]], M.steel, ex, top + 3.16, ez, 28);
+    for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 + 0.5, px = ex + Math.cos(a) * 0.95, pz = ez + Math.sin(a) * 0.95;
+      B.cyl(0.28, 0.28, 7.2, MAT.black, px, top + 4.3, pz, 10); B.cyl(0.33, 0.33, 0.5, X.copper, px, top + 10.4, pz, 10);
+      B.box(Math.abs(ex + 6.5 - px), 0.5, 0.6, X.copper, (px + ex + 6.5) / 2, top + 10.0 + k * 0.9, pz); }
+    B.box(1.4, 13, 3.4, F.blueP, ex + 6.8, top, ez); B.solid(ex + 6.8, ez, 1.4, 3.4, 0, top + 13);
+    pipe(B, M.alu, [[ex - 1.0, top + 5, ez - 1.2], [ex - 1.0, 17.5, ez - 4], [ex - 1.0, 17.5, Z0 - 0.4]], 1.0, 14); // the fume duct, out through the back wall
+    // the tapping spout and the ladle on its transfer car, on rails toward the casting bay
+    B.add(new THREE.BoxGeometry(0.9, 0.45, 2.4), M.darkAlu, ex + 2.5, top + 1.5, ez + 4.4, 0, 0.25);
+    const lx = ex + 2.5, lz = ez + 7.4;
+    for (const dx of [-1, 1]) B.box(0.14, 0.14, 12, M.steel, lx + dx, FL, ez + 11);
+    B.box(3.2, 0.8, 4.0, F.blueP, lx, FL + 0.1, lz); B.solid(lx, lz, 3.4, 4.0, 0, FL + 3.4);
+    B.lathe([[0.01, 0], [1.6, 0], [1.9, 2.2], [2.05, 2.4], [1.8, 2.4], [1.8, 2.15]], M.darkAlu, lx, FL + 0.9, lz, 24);
+    B.cyl(1.81, 1.81, 0.05, F.molten, lx, FL + 3.0, lz, 20);
+    { const m = B.plain(new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.1, 1.0, 8), F.molten)); m.position.set(lx, FL + 3.5, ez + 5.7); ctx.lamps.push({ m, flicker: true }); }
+    B.box(3.2, 0.04, 4.2, F.hot, ex - 7.6, FL + 0.01, ez); // a slag patch, still hot
+  }
+  { const fx = -79, fz = -46; // the ladle furnace
+    B.box(6.4, 1.2, 6.4, M.concrete, fx, FL, fz); B.solid(fx, fz, 6.4, 6.4, 0, 9);
+    B.lathe([[0.01, 0], [2.0, 0], [2.4, 3.4], [2.5, 3.6]], M.darkAlu, fx, FL + 1.2, fz, 24);
+    B.cyl(2.7, 2.7, 1.0, M.steel, fx, FL + 4.9, fz, 24); B.cyl(2.72, 2.72, 0.12, F.molten, fx, FL + 4.78, fz, 24);
+    for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2, px = fx + Math.cos(a) * 0.7, pz = fz + Math.sin(a) * 0.7; B.cyl(0.2, 0.2, 4.6, MAT.black, px, FL + 5.9, pz, 8); B.box(Math.abs(fx - 4 - px), 0.4, 0.45, X.copper, (px + fx - 4) / 2, FL + 9.6 + k * 0.6, pz); }
+    B.box(1.0, 11, 1.0, F.blueP, fx - 4, FL, fz); B.solid(fx - 4, fz, 1, 1, 0, 11);
+  }
+  // ---- the caster: a tower under the ladle, the tundish, a curved strand down to the roller table ----
+  { const cx = -66, cz = -30, PY = 7.6;
+    for (const [dx, dz] of [[-3.5, -3], [3.5, -3], [-3.5, 3], [3.5, 3]]) { B.box(0.5, PY, 0.5, F.blueP, cx + dx, FL, cz + dz); B.solid(cx + dx, cz + dz, 0.5, 0.5, 0, PY); }
+    B.box(8, 0.35, 7, M.darkAlu, cx, PY - 0.35, cz); B.box(8.1, 0.12, 0.12, M.paint, cx, PY + 1.0, cz - 3.5); B.box(8.1, 0.12, 0.12, M.paint, cx, PY + 1.0, cz + 3.5);
+    for (const dx of [-4, 4]) B.box(0.12, 0.12, 7, M.paint, cx + dx, PY + 1.0, cz);
+    B.box(5, 1.2, 1.7, M.red2, cx, PY, cz); B.box(4.4, 0.05, 1.2, F.molten, cx, PY + 1.15, cz);
+    const R = CR, pts = []; for (let i = 0; i <= 10; i++) { const t = i / 10 * Math.PI / 2; pts.push([cz + R - R * Math.cos(t), PY - 0.4 - R * Math.sin(t)]); }
+    for (let i = 0; i < 10; i++) { const [za, ya] = pts[i], [zb, yb] = pts[i + 1];
+      beam(B, F.hot, [cx, ya, za], [cx, yb, zb], 1.3, 0.25);
+      for (const sx of [-1, 1]) beam(B, M.steel, [cx + sx * 0.95, ya, za], [cx + sx * 0.95, yb, zb], 0.25, 0.9); }
+    B.solid(cx, cz + 2, 8, 9, 0, PY + 1.5);
+  }
+  // ---- the rolling line: a roller table, two rolling stands with their drives, a coiler ----
+  { const lx = -66, z0 = -30 + CR, z1 = 25, ty = TY;
+    for (const sx of [-1, 1]) B.box(0.3, 0.8, z1 - z0, M.steel, lx + sx * 1.3, FL, (z0 + z1) / 2);
+    for (let z = z0 + 0.4; z < z1; z += 0.75) B.add(new THREE.CylinderGeometry(0.16, 0.16, 2.4, 10), M.steel, lx, ty, z, 0, 0, Math.PI / 2);
+    for (let z = z0 + 1; z < z1; z += 3) if (Math.abs(z + 5) > 2 && Math.abs(z - 3) > 2) B.box(1.2, 0.4, 0.3, M.darkAlu, lx + 1.9, FL, z); // drive motors along the table
+    B.solid(lx, (z0 + z1) / 2, 3.0, z1 - z0, 0, ty + 0.3);
+    B.box(1.7, 0.24, 9, F.hot, lx, ty + 0.16, -16); B.box(1.9, 0.07, 14, F.hot, lx, ty + 0.16, 13);
+    for (const sz of [-5, 3]) {
+      for (const sx of [-1, 1]) { B.box(1.3, 7.2, 2.6, F.blueP, lx + sx * 2.3, FL, sz); B.box(1.0, 0.5, 2.0, M.steel, lx + sx * 2.3, FL + 7.2, sz); }
+      B.box(5.9, 1.3, 2.6, F.blueP, lx, FL + 7.2, sz);
+      for (const [y, r] of [[ty - 0.26, 0.42], [ty + 0.68, 0.42], [ty + 1.95, 0.85]]) B.add(new THREE.CylinderGeometry(r, r, 3.4, 18), M.steel, lx, y, sz, 0, 0, Math.PI / 2);
+      for (const y of [ty - 0.26, ty + 0.68]) rod(B, M.steel, [lx + 2.9, y, sz], [lx + 7.5, y, sz], 0.18, 10);
+      B.box(3.0, 3.2, 3.0, M.white, lx + 8.8, FL, sz); B.box(3.1, 0.3, 3.1, X.copper, lx + 8.8, FL + 3.2, sz);
+      B.add(new THREE.CylinderGeometry(1.3, 1.3, 3.2, 20), F.blueP, lx + 11.9, FL + 1.5, sz, 0, 0, Math.PI / 2);
+      B.solid(lx, sz, 6, 2.6, 0, FL + 8.6); B.solid(lx + 9.6, sz, 6.4, 3.2, 0, FL + 3.5);
+    }
+    // the coiler at the end of the line, a hot coil on its mandrel
+    B.box(4.4, 3.4, 4.4, F.blueP, lx, FL, z1 + 1.6); B.add(new THREE.CylinderGeometry(1.15, 1.15, 1.9, 24), F.hot, lx + 3.2, FL + 1.7, z1 + 1.6, 0, 0, Math.PI / 2);
+    B.add(new THREE.CylinderGeometry(0.4, 0.4, 2.0, 12), MAT.black, lx + 3.25, FL + 1.7, z1 + 1.6, 0, 0, Math.PI / 2);
+    B.solid(lx + 1.0, z1 + 1.6, 6.6, 4.4, 0, FL + 3.4);
+  }
+  // coils and plate stacks by the door, a pulpit post by the line
+  for (const [x0, z0, n] of [[-53.5, 11.5, 4], [-53.5, 22, 5]]) for (let i = 0; i < n; i++) for (const dx of [0, 2.4]) {
+    const x = x0 + dx, z = z0 + i * 1.75; B.box(1.8, 0.35, 1.4, M.darkAlu, x, FL, z); B.add(new THREE.CylinderGeometry(0.85, 0.85, 1.3, 22), M.steel, x, FL + 1.1, z, 0, Math.PI / 2);
+    B.add(new THREE.CylinderGeometry(0.3, 0.3, 1.32, 10), MAT.black, x, FL + 1.1, z, 0, Math.PI / 2);
+  }
+  B.solid(-52.3, 14.1, 4.4, 7.2, 0, FL + 2); B.solid(-52.3, 25.5, 4.4, 9, 0, FL + 2);
+  for (const [x, z] of [[-80, 27], [-80, 21]]) { for (let k = 0; k < 7; k++) B.box(3.2 - (k % 2) * 0.1, 0.12, 4.5, k % 3 ? M.steel : M.darkAlu, x, FL + 0.2 + k * 0.13, z); for (const dz of [-1.6, 1.6]) B.box(3.4, 0.2, 0.25, M.wood, x, FL, z + dz); B.solid(x, z, 3.4, 4.5, 0, FL + 1.2); }
+
+  // ---- high-bay lamps under the rafters, and two lamps (the hall's light and the furnace's glow) ----
+  for (const x of [-82, -58]) for (let k = 0; k < 12; k++) { const z = Z0 + 4 + k * 8, y = 18.2;
+    B.cyl(0.55, 0.28, 0.6, M.darkAlu, x, y, z, 12); B.cyl(0.5, 0.5, 0.04, F.bay, x, y - 0.04, z, 12); rod(B, M.steel, [x, y + 0.6, z], [x, roofY(x) - 0.6, z], 0.02, 4); }
+  for (let k = 0; k < 6; k++) { const z = Z0 + 8 + k * 16; B.cyl(0.6, 0.3, 0.6, M.darkAlu, CX, 22.6, z, 12); B.cyl(0.55, 0.55, 0.04, F.bay, CX, 22.56, z, 12); }
+  B.light(CX, 17.5, -8, 0xfff0dc, 1100, 450, 85, 0);
+  B.light(-60, 7, -48, 0xff7a2a, 420, 160, 30, 0);
+
+  // ---- the mezzanine along the west wall: offices under it, a control room and a break room on it ----
+  const MX0 = X0 + 0.15, MX1 = -84, MZ0 = -31, MZ1 = 17, OX = -86.5; // the deck, the office fronts
+  B.box(OX - MX0, MZ - 0.3 - FL, MZ1 - MZ0, M.white, (MX0 + OX) / 2, FL, (MZ0 + MZ1) / 2); B.solid((MX0 + OX) / 2, (MZ0 + MZ1) / 2, OX - MX0, MZ1 - MZ0, 0, MZ - 0.45);
+  for (let z = MZ0 + 3; z < MZ1; z += 6) { // office fronts: a window and a door each
+    B.box(0.06, 1.4, 3.2, M.cool, OX + 0.02, FL + 1.0, z - 0.6); B.box(0.1, 0.1, 3.3, M.darkAlu, OX + 0.04, FL + 2.4, z - 0.6);
+    B.box(0.08, 2.2, 1.0, M.darkAlu, OX + 0.03, FL, z + 1.9); B.box(0.04, 0.15, 0.6, X.strip, OX + 0.05, FL + 2.35, z + 1.9);
+  }
+  B.slab(MX1 - MX0, MZ1 - MZ0, 0.3, M.concrete, (MX0 + MX1) / 2, MZ, (MZ0 + MZ1) / 2);
+  B.box(0.3, 0.5, MZ1 - MZ0, M.steel, MX1 - 0.15, MZ - 0.8, (MZ0 + MZ1) / 2); B.box(0.06, 0.3, MZ1 - MZ0, X.copper, MX1 + 0.01, MZ - 0.3, (MZ0 + MZ1) / 2);
+  for (const z of [MZ0 + 0.3, -22.7, -14.7, -6.7, 1.3, 9.3, MZ1 - 0.3]) { ibeam(B, M.steel, MX1 - 0.3, z, FL, MZ - 0.8 - FL, 0.3, 0.3); B.solid(MX1 - 0.3, z, 0.35, 0.35, 0, MZ - 0.5); }
+  for (let z = MZ0 + 4; z < MZ1; z += 8) B.box(0.12, 0.06, 6, X.strip, MX1 - 1, MZ - 0.33, z); // lights under the deck's edge
+  inLine(B, S, { x: -90, z: MZ1, ry: Math.PI, y0: FL, y1: MZ, w: 1.4 });
+  inLine(B, S, { x: -90, z: MZ0, ry: 0, y0: FL, y1: MZ, w: 1.4 });
+  rails(B, S, [[MX0, MZ1], [-90.75, MZ1]], MZ); rails(B, S, [[-89.25, MZ1], [MX1, MZ1], [MX1, MZ0], [-89.25, MZ0]], MZ); rails(B, S, [[-90.75, MZ0], [MX0, MZ0]], MZ);
+  // the control room over the line: glass toward the hall, doors at both ends
+  const RZ0 = -7, RZ1 = 9, RH = 3.4;
+  for (const z of [RZ0, RZ1]) B.wall(MX0, z, OX, z, RH, 0.15, F.sand, MZ, [{ u: 5.4, w: 1.1, h: 2.2, type: 'flat' }]);
+  B.box(0.15, 1.0, RZ1 - RZ0, F.sand, OX, MZ, (RZ0 + RZ1) / 2); B.box(0.04, RH - 1.0, RZ1 - RZ0, X.glazing, OX, MZ + 1.0, (RZ0 + RZ1) / 2);
+  for (let z = RZ0; z <= RZ1; z += 2) B.box(0.1, RH - 1.0, 0.1, M.darkAlu, OX, MZ + 1.0, z);
+  B.solid(OX, (RZ0 + RZ1) / 2, 0.2, RZ1 - RZ0, 0, MZ + RH, MZ - 0.2);
+  B.box(OX - MX0 + 0.3, 0.3, RZ1 - RZ0 + 0.3, M.darkAlu, (MX0 + OX) / 2, MZ + RH, (RZ0 + RZ1) / 2);
+  for (const z of [-3, 5]) B.box(1.6, 0.05, 0.4, X.strip, -90.2, MZ + RH - 0.06, z);
+  for (const z of [-4, 1, 6]) { // consoles at the glass, a chair at each, screens on the back wall
+    B.box(0.9, 0.8, 3.2, M.darkAlu, OX - 0.6, MZ, z); B.add(new THREE.BoxGeometry(0.05, 0.5, 2.8), M.screen, OX - 0.75, MZ + 1.05, z, 0, 0, 0.35);
+    B.solid(OX - 0.6, z, 0.9, 3.2, 0, MZ + 0.9, MZ - 0.2);
+    for (const dz of [-0.8, 0.8]) chair(B, M, M.darkAlu, OX - 1.75, MZ, z + dz, Math.PI / 2);
+  }
+  B.box(0.05, 1.6, 9, M.screen, MX0 + 0.05, MZ + 1.2, 1); B.box(0.08, 1.8, 9.2, M.darkAlu, MX0 + 0.02, MZ + 1.1, 1);
+  B.box(1.6, 0.75, 2.4, M.white, -91, MZ, 1); B.box(1.7, 0.05, 2.5, M.darkWood, -91, MZ + 0.75, 1); B.solid(-91, 1, 1.6, 2.4, 0, MZ + 0.8, MZ - 0.2); // the shift desk
+  chair(B, M, M.darkAlu, -92.3, MZ, 1, Math.PI / 2);
+  // the break room at the north end: two tables with benches, a counter, vending machines
+  for (const tz of [11.4, 14.6]) {
+    B.box(2.6, 0.05, 0.9, M.darkWood, -88.6, MZ + 0.74, tz); B.box(0.1, 0.72, 0.6, M.steel, -88.6, MZ, tz); B.solid(-88.6, tz, 2.6, 0.9, 0, MZ + 0.8, MZ - 0.2);
+    for (const [dz, ry] of [[-0.75, 0], [0.75, Math.PI]]) { B.box(2.4, 0.06, 0.36, M.wood, -88.6, MZ + 0.42, tz + dz); for (const dx of [-1, 1]) B.box(0.06, 0.42, 0.3, M.steel, -88.6 + dx, MZ, tz + dz); B.seatRow(-89.8, tz + dz, -87.4, tz + dz, MZ + 0.48, ry, 0.6); }
+  }
+  for (const [z, mat] of [[10.6, M.red2], [12.0, F.blueP]]) { B.box(0.9, 1.9, 1.0, mat, MX0 + 0.5, MZ, z); B.box(0.04, 1.0, 0.6, M.screen, MX0 + 0.97, MZ + 0.7, z); B.solid(MX0 + 0.5, z, 0.9, 1.0, 0, MZ + 1.9, MZ - 0.2); }
+  B.box(0.7, 0.9, 3.2, M.white, MX0 + 0.4, MZ, 14.6); B.box(0.75, 0.05, 3.3, M.darkWood, MX0 + 0.4, MZ + 0.9, 14.6); B.solid(MX0 + 0.4, 14.6, 0.7, 3.2, 0, MZ + 1, MZ - 0.2);
+  for (const z of [11.5, 14.5]) B.box(1.2, 0.05, 0.3, X.strip, -89, 13.4, z);
+  // the offices at the south end: desks with chairs, a bench at the rail to look over the hall
+  for (const z of [-27, -22.5, -18, -13.5]) { B.box(1.6, 0.05, 0.8, M.white, -88.6, MZ + 0.74, z); for (const dx of [-0.7, 0.7]) B.box(0.05, 0.72, 0.7, M.steel, -88.6 + dx, MZ, z); B.box(0.05, 0.4, 0.6, M.screen, -88.95, MZ + 0.8, z);
+    B.solid(-88.6, z, 1.6, 0.8, 0, MZ + 0.8, MZ - 0.2); chair(B, M, M.darkAlu, -87.6, MZ, z, -Math.PI / 2); }
+  B.box(0.4, 0.06, 3.0, M.wood, MX1 - 0.9, MZ + 0.42, -20); for (const dz of [-1.3, 1.3]) B.box(0.36, 0.42, 0.06, M.steel, MX1 - 0.9, MZ, -20 + dz);
+  B.seatRow(MX1 - 0.9, -21.5, MX1 - 0.9, -18.5, MZ + 0.48, Math.PI / 2, 0.6);
+  // ---- the crane walkway at rail level along the west wall, and the stair up to it from the mezzanine ----
+  const WX0 = MX0, WX1 = RW - 0.35, WZ0 = -11.5, WZ1 = 31, SX = WX1 - 0.65;
+  inLine(B, S, { x: SX, z: WZ0, ry: 0, y0: MZ, y1: CY, w: 1.2 });
+  B.slab(WX1 - WX0, WZ1 - WZ0, 0.2, X.grate, (WX0 + WX1) / 2, CY, (WZ0 + WZ1) / 2);
+  rails(B, S, [[WX1, WZ0], [WX1, WZ1], [WX0, WZ1]], CY); rails(B, S, [[WX0, WZ0], [SX - 0.65, WZ0]], CY);
+  for (let k = 0; k < 6; k++) B.box(0.1, 0.06, 4, X.strip, WX1 - 0.2, CY + 2.8, WZ0 + 4 + k * 7);
+
+  // ---- the fabrication annex: sawtooth roof, columns, bays with a cutting table, a press, welding booths ----
+  B.wall(AX0, Z0, AX1, Z0, AEV, T, F.sand); B.wall(AX0, AZ1, AX1, AZ1, AEV, T, F.sand, 0, [-40, -34, -28].map((x) => ({ u: x - AX0, w: 3.6, h: 4.4, y0: FL + 1.2, type: 'flat', door: true })));
+  const prof = [[Z0, 0], [AZ1, 0], [AZ1, AEV + ATH]]; for (let z = AZ1 - 8; z >= Z0; z -= 8) prof.push([z, AEV], [z, AEV + ATH]); prof.pop();
+  sideShape(B, F.sand, prof, AX1, T); B.solid(AX1, (Z0 + AZ1) / 2, T, AZ1 - Z0, 0, AEV);
+  for (let za = Z0; za < AZ1 - 0.1; za += 8) {
+    const zb = za + 8, L = Math.hypot(8, ATH), a = Math.atan2(ATH, 8), cx = (AX0 + AX1) / 2, w = AX1 - AX0;
+    B.add(new THREE.BoxGeometry(w + 0.6, 0.2, L + 0.2), X.roof, cx, AEV + ATH / 2 + 0.1, (za + zb) / 2, 0, -a);
+    B.box(w, ATH, 0.06, X.sky, cx, AEV, zb - 0.1);
+    for (let x = AX0 + 2; x < AX1; x += 2) B.box(0.1, ATH, 0.14, M.darkAlu, x, AEV, zb - 0.08);
+    B.box(w + 0.6, 0.35, 0.5, M.darkAlu, cx, AEV - 0.1, za + 0.1); // the valley gutter, the truss's bottom chord
+    B.box(w, 0.25, 0.25, M.steel, cx, AEV - 0.5, zb - 0.2); B.box(w, 0.25, 0.25, M.steel, cx, AEV + ATH - 0.2, zb - 0.2);
+    for (let x = AX0 + 1; x < AX1 - 1; x += 3) beam(B, M.steel, [x, AEV - 0.3, zb - 0.2], [x + 1.5, AEV + ATH - 0.1, zb - 0.2], 0.15);
+    for (let x = AX0 + 4; x < AX1 - 2; x += 6) { B.box(0.25, 0.06, 4.5, X.strip, x, AEV - 1.0, za + 4); rod(B, M.steel, [x, AEV - 0.95, za + 4], [x, AEV + ATH * 0.5, za + 4], 0.015, 4); }
+    ibeam(B, M.steel, AX1 - 0.6, zb, FL, AEV - FL, 0.6, 0.4); B.solid(AX1 - 0.6, zb, 0.6, 0.4, 0, AEV);
+  }
+  // the dock strip inside the front wall at truck-bed height, a ramp down to the floor
+  const DY = FL + 1.2, RX = -26, RWd = 3.6;
+  B.slab(AX1 - AX0 - 0.6, 6, 1.2, M.concrete, (AX0 + AX1) / 2, DY, AZ1 - 3.15);
+  B.box(AX1 - AX0 - 0.6, 0.02, 0.3, X.hazard, (AX0 + AX1) / 2, DY, AZ1 - 6.0);
+  sideShape(B, M.concrete, [[AZ1 - 6.15 - 8, FL], [AZ1 - 6.15, FL], [AZ1 - 6.15, DY]], RX, RWd); // the ramp
+  B.ramp(RX, AZ1 - 6.15 - 4, RWd, 8, 0, FL, DY);
+  for (const sx of [-1, 1]) { const xr = RX + sx * (RWd / 2 + 0.05), za = AZ1 - 6.15 - 8, zb = AZ1 - 6.15; rod(B, M.paint, [xr, FL + 1.0, za], [xr, DY + 1.0, zb], 0.03, 6); for (let t = 0; t <= 1.001; t += 0.25) B.cyl(0.025, 0.025, 1.0, M.paint, xr, FL + (DY - FL) * t, za + 8 * t, 6); B.solid(RX + sx * (RWd / 2 + 0.05), AZ1 - 6.15 - 3, 0.1, 6, 0, FL + 1.6, FL + 0.2); }
+  rails(B, S, [[AX0 + 0.3, AZ1 - 6.2], [RX - RWd / 2, AZ1 - 6.2]], DY); rails(B, S, [[RX + RWd / 2, AZ1 - 6.2], [AX1 - 0.3, AZ1 - 6.2]], DY);
+  for (const x of [-37, -31]) { B.box(1.6, 1.2, 1.2, M.wood, x, DY, AZ1 - 3); B.box(1.2, 1.0, 1.0, M.white, x, DY + 1.2, AZ1 - 3); B.solid(x, AZ1 - 3, 1.6, 1.2, 0, DY + 2.2); } // pallets waiting
+  // bay 1: a plasma cutting table under a gantry
+  { const x = -34, z = -51; B.box(4.5, 0.8, 9, M.darkAlu, x, FL, z); B.box(4.3, 0.06, 8.8, X.grate, x, FL + 0.8, z); B.box(3.8, 0.04, 6, M.steel, x, FL + 0.86, z - 1);
+    for (const sx of [-1, 1]) B.box(0.3, 2.2, 0.4, M.paint, x + sx * 2.5, FL + 0.8, z + 1.5); B.box(5.4, 0.4, 0.5, M.paint, x, FL + 3.0, z + 1.5); B.box(0.5, 0.9, 0.6, M.darkAlu, x - 0.5, FL + 2.2, z + 1.5);
+    B.solid(x, z, 5.4, 9, 0, FL + 3.4); }
+  // bay 2: a press brake and steel stock on racks
+  { const x = -30, z = -34; B.box(6, 1.0, 1.6, F.blueP, x, FL, z); for (const sx of [-1, 1]) B.box(0.8, 3.6, 1.8, F.blueP, x + sx * 2.8, FL, z); B.box(6.4, 1.2, 1.4, F.blueP, x, FL + 2.6, z); B.box(5.6, 0.3, 0.3, M.steel, x, FL + 1.3, z);
+    B.solid(x, z, 6.4, 1.8, 0, FL + 3.8);
+    for (let k = 0; k < 4; k++) { B.box(7, 0.35, 0.3, M.steel, -40, FL + 0.6 + k * 0.4, -38 + (k % 2) * 0.4); } for (const dx of [-3, 0, 3]) B.box(0.2, 2.0, 1.6, M.paint, -40 + dx, FL, -37.8); B.solid(-40, -37.8, 7, 1.6, 0, FL + 2); }
+  // bay 3: welding booths with curtains along the east wall, a bench in each
+  for (const z of [-24, -17, -10]) {
+    for (const dz of [-2.8, 2.8]) B.box(4, 2.2, 0.05, M.paint, AX1 - 2.6, FL + 0.2, z + dz);
+    B.box(2.2, 0.9, 1.0, M.darkAlu, AX1 - 1.6, FL, z); B.box(0.6, 0.9, 0.6, M.red2, AX1 - 3.4, FL, z + 1.6); B.solid(AX1 - 1.6, z, 2.2, 1.0, 0, FL + 1);
+    for (const dz of [-2.8, 2.8]) B.solid(AX1 - 2.6, z + dz, 4, 0.2, 0, FL + 2.4);
+    B.box(0.1, 0.1, 5.6, M.steel, AX1 - 4.6, FL + 2.4, z);
+  }
+  // fabricated sections waiting to go out
+  for (let k = 0; k < 3; k++) { B.box(1.2, 0.9, 10, M.white, -38 + k * 2, FL + 0.3, -18); B.box(1.0, 0.3, 0.6, M.wood, -38 + k * 2, FL, -22); B.box(1.0, 0.3, 0.6, M.wood, -38 + k * 2, FL, -14); }
+  B.solid(-36, -18, 6.2, 10, 0, FL + 1.3);
+
+  // ---- the rooms: upper storeys first, then the hall (not under the mezzanine) and the annex ----
+  B.zone((WX0 - 80) / 2, (WZ0 - 4.5 + WZ1) / 2, -80 - WX0, WZ1 - WZ0 + 4.5, EV - 0.7, 0, 'The Foundry · crane walkway', 3.2, CY);
+  B.zone((MX0 + OX) / 2, (RZ0 + RZ1) / 2, OX - MX0 - 0.2, RZ1 - RZ0 - 0.2, MZ + RH - 0.15, 0, 'The Foundry · control room', 2.4, MZ);
+  B.zone((MX0 + MX1) / 2, (MZ0 + MZ1) / 2, MX1 - MX0, MZ1 - MZ0, CY - 0.8, 0, 'The Foundry · mezzanine', 3.5, MZ);
+  B.zone((MX1 + X1 - 0.15) / 2, CZ, X1 - 0.15 - MX1, LEN - 0.3, EV - 0.8, 0, 'The Foundry', 8);
+  for (const [z0, z1] of [[MZ1, Z1 - 0.15], [Z0 + 0.15, MZ0]]) B.zone((MX0 + MX1) / 2, (z0 + z1) / 2, MX1 - MX0, z1 - z0, EV - 0.8, 0, 'The Foundry', 6);
+  B.zone((AX0 + AX1 - 0.3) / 2, (Z0 + AZ1) / 2, AX1 - AX0, AZ1 - Z0 - 0.3, AEV - 0.4, 0, 'The Foundry · fabrication', 5);
+  // the rover's coarse circles
+  for (const z of [-40, -15, 10]) circle(ctx, B, CX, z, 26, EV + 7);
+  for (const z of [-48, -27, -6]) circle(ctx, B, -34, z, 14, AEV + ATH);
+}
+
+// ---------- the yard round the hall: the loading dock, silos and their conveyors, a baghouse and two stacks ----------
+function foundryYard(ctx, kit, B, X, G) {
+  const { M } = kit, F = fmats(M, X), S = steel(M, X);
+  const { X0, X1, Z0, FL, AX1, AZ1, AEV } = FD, AX0 = X1, DY = FL + 1.2;
+  // ---- the loading dock along the annex front: platform, seals, bumpers, a canopy, trailers backed up to it ----
+  const PZ1 = AZ1 + 4.2;
+  B.slab(AX1 - AX0 - 0.6, PZ1 - AZ1 - 0.15, DY - G + 0.1, M.concrete, (AX0 + AX1) / 2, DY, (AZ1 + 0.15 + PZ1) / 2);
+  B.box(AX1 - AX0 - 0.6, 0.02, 0.3, X.hazard, (AX0 + AX1) / 2, DY, PZ1 - 0.2);
+  B.box(AX1 - AX0 + 1, 0.35, 5.6, M.darkAlu, (AX0 + AX1) / 2, 7.2, AZ1 + 2.8); B.box(AX1 - AX0 + 1, 0.2, 0.25, X.copper, (AX0 + AX1) / 2, 7.2, AZ1 + 5.6);
+  for (let x = AX0 + 1; x <= AX1 - 1 + 0.01; x += (AX1 - AX0 - 2) / 3) rod(B, M.steel, [x, 9.4, AZ1 + 0.2], [x, 7.5, AZ1 + 5.0], 0.05, 6);
+  for (const x of [-40, -34, -28]) {
+    for (const sx of [-1, 1]) B.box(0.5, 4.8, 0.6, MAT.black, x + sx * 2.05, DY, AZ1 + 0.4); B.box(4.6, 0.6, 0.6, MAT.black, x, DY + 4.4, AZ1 + 0.4);
+    for (const sx of [-1, 1]) { B.box(0.3, 0.5, 0.3, MAT.black, x + sx * 1.2, DY - 0.6, PZ1 + 0.1); B.solid(x + sx * 1.2, PZ1 + 0.1, 0.3, 0.3, 0, DY); }
+    B.box(2.2, 0.03, 2.4, X.grate, x, DY, PZ1 - 1.3); // the leveller
+    B.add(new THREE.BoxGeometry(0.8, 0.3, 0.4), M.darkAlu, x + 2.6, 6.6, AZ1 + 0.4, 0, 0.6); B.add(new THREE.PlaneGeometry(0.7, 0.26), X.flood, x + 2.6, 6.45, AZ1 + 0.62, 0, 0.6);
+  }
+  B.box(3.6, 4.4, 0.12, M.clad, -34, DY, AZ1 - 0.05); for (let k = 1; k < 9; k++) B.box(3.6, 0.05, 0.16, M.darkAlu, -34, DY + k * 0.5, AZ1 - 0.05); // the middle door shut
+  B.solid(-34, AZ1, 3.6, 0.3, 0, DY + 4.4);
+  { const n = Math.max(2, Math.round((DY - G) / 0.18)), L = n * 0.29; B.staircase({ ...S, plan: 'straight', x: AX1 - 0.5 + L, z: AZ1 + 2.2, ry: -Math.PI / 2, y0: G, y1: DY, w: 1.3 }); }
+  rails(B, S, [[AX0 + 0.3, AZ1 + 0.4], [AX0 + 0.3, PZ1 - 0.1]], DY);
+  for (const x of [-40, -28]) { // a semi-trailer and its tractor
+    const z0 = PZ1 + 0.3, z1 = z0 + 12.5;
+    B.box(2.5, 2.9, 12.5, M.white, x, 1.35, (z0 + z1) / 2); B.box(2.52, 0.3, 12.5, X.copper, x, 1.35, (z0 + z1) / 2); B.box(2.0, 0.4, 12, M.darkAlu, x, 0.95, (z0 + z1) / 2);
+    for (const dz of [1.2, 2.5]) for (const sx of [-1, 1]) B.add(new THREE.CylinderGeometry(0.5, 0.5, 0.35, 14), MAT.black, x + sx * 1.0, G + 0.5, z0 + dz, 0, 0, Math.PI / 2);
+    B.box(2.5, 1.0, 5.2, M.darkAlu, x, G + 0.4, z1 + 2.2); B.box(2.5, 2.8, 2.2, M.red2, x, G + 1.0, z1 + 3.6); B.box(2.4, 0.9, 0.06, M.glass, x, G + 2.6, z1 + 4.72);
+    for (const dz of [0.5, 3.8]) for (const sx of [-1, 1]) B.add(new THREE.CylinderGeometry(0.5, 0.5, 0.35, 14), MAT.black, x + sx * 1.05, G + 0.5, z1 + dz, 0, 0, Math.PI / 2);
+    B.solid(x, (z0 + z1 + 4.7) / 2, 2.6, z1 + 4.7 - z0, 0, G + 4.3); circle(ctx, B, x, (z0 + z1 + 4.7) / 2, 8, G + 4.3);
+  }
+  // a bench by the door into the hall, out of the way of the trucks
+  B.box(0.45, 0.06, 2.2, M.wood, X1 + 0.9, G + 0.44, AZ1 + 17); for (const dz of [-0.9, 0.9]) B.box(0.4, 0.44, 0.08, M.steel, X1 + 0.9, G, AZ1 + 17 + dz);
+  B.seatRow(X1 + 0.9, AZ1 + 16, X1 + 0.9, AZ1 + 18, G + 0.48, Math.PI / 2, 0.6, 'bench'); B.solid(X1 + 0.9, AZ1 + 17, 0.5, 2.2, 0, G + 0.5);
+
+  // ---- the silos west of the hall, a bucket elevator, a gallery over their tops and one down into the hall ----
+  const SXc = -110, SR = 4.6, SH = 24, SB = 3;
+  const sil = [-52, -40, -28, -16];
+  for (const z of sil) {
+    B.cyl(SR + 0.3, SR + 0.3, SB, M.concrete, SXc, G, z, 28); B.cyl(SR, SR, SH, F.sand, SXc, G + SB, z, 32);
+    for (const y of [8, 15, 22]) B.cyl(SR + 0.06, SR + 0.06, 0.25, M.darkAlu, SXc, G + SB + y, z, 32);
+    B.lathe([[SR + 0.2, 0], [SR * 0.25, 2.6], [0.6, 2.8], [0.01, 2.8]], M.alu, SXc, G + SB + SH, z, 32);
+    for (let y = G + 2; y < G + SB + SH; y += 0.5) B.box(0.04, 0.04, 0.5, M.steel, SXc + SR + 0.3, y, z); // the ladder
+    B.solid(SXc, z, 2 * SR + 0.6, 2 * SR + 0.6, 0); circle(ctx, B, SXc, z, SR + 0.4, G + SB + SH + 3);
+  }
+  const GY = G + SB + SH + 3.4, EZ = -64; // the gallery's floor, the elevator
+  beam(B, F.sand, [SXc, GY, EZ], [SXc, GY, sil[3] - 2], 2.4, 2.6); B.box(2.5, 0.2, sil[3] - 2 - EZ, M.darkAlu, SXc, GY + 1.3, (EZ + sil[3] - 2) / 2);
+  for (let i = 0; i < 3; i++) { const z = (sil[i] + sil[i + 1]) / 2; for (const sx of [-1, 1]) beam(B, M.steel, [SXc + sx * 1.1, GY - 1.2, z], [SXc + sx * 2.8, G + SB + SH, z + 0.01], 0.2); }
+  B.box(3.4, GY + 3 - G, 3.4, X.orange, SXc, G, EZ); B.box(4.6, 3.4, 4.6, F.sand, SXc, GY, EZ); B.box(4.8, 0.3, 4.8, M.darkAlu, SXc, GY + 3.4, EZ);
+  for (let y = G + 2; y < GY; y += 6) B.box(3.6, 0.15, 3.6, M.darkAlu, SXc, y, EZ);
+  B.solid(SXc, EZ, 3.6, 3.6, 0); circle(ctx, B, SXc, EZ, 3, GY + 4);
+  B.box(5, 2.2, 4, M.darkAlu, SXc, G, EZ - 4.5); B.lathe([[2.2, 0], [0.5, -1.6]].reverse().map(([r, y]) => [r, y + 1.6]), M.steel, SXc, G + 2.2, EZ - 4.5, 4); B.solid(SXc, EZ - 4.5, 5, 4, 0, G + 3.8); // the truck hopper
+  // the charging gallery: from the elevator head down to the melt shop's west wall
+  { const a = [SXc + 1.5, GY + 1.2, EZ + 1], b = [X0 - 0.4, 17.0, -55];
+    beam(B, F.sand, a, b, 2.2, 2.2);
+    for (let t = 0.25; t < 0.95; t += 0.25) { const x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t - 1.2, z = a[2] + (b[2] - a[2]) * t;
+      for (const sx of [-1, 1]) beam(B, M.steel, [x, G, z + sx * 1.6], [x, y, z + sx * 0.9], 0.3); beam(B, M.steel, [x, y, z - 0.9], [x, y, z + 0.9], 0.25);
+      B.solid(x, z, 0.5, 3.4, 0); }
+  }
+  // ---- the baghouse behind the melt shop, its fan, and two stacks ----
+  const BX = -68, BZ = -84;
+  for (const dx of [-8, -2.7, 2.7, 8]) for (const dz of [-4, 4]) { B.box(0.5, 7, 0.5, M.steel, BX + dx, G, BZ + dz); B.solid(BX + dx, BZ + dz, 0.5, 0.5, 0, G + 7); }
+  for (const dx of [-5.4, 0, 5.4]) B.add(new THREE.ConeGeometry(3.6, 3.2, 4, 1), M.steel, BX + dx, G + 5.4, BZ, Math.PI / 4, Math.PI);
+  B.box(17, 9, 9, F.sand, BX, G + 7, BZ); B.box(17.4, 0.4, 9.4, M.darkAlu, BX, G + 16, BZ);
+  for (let k = 0; k < 6; k++) B.box(0.5, 0.6, 9.2, M.alu, BX - 7 + k * 2.8, G + 16.4, BZ);
+  pipe(B, M.alu, [[-67, 17.5, Z0 - 0.4], [-67, 17.5, BZ + 5], [-67, G + 16.4, BZ + 5]].map(([x, y, z]) => [x, y, z]), 1.0, 14);
+  B.box(5, 4, 4, F.blueP, BX - 13, G, BZ); B.add(new THREE.CylinderGeometry(1.8, 1.8, 2.2, 20), M.steel, BX - 13, G + 4.6, BZ, 0, 0, Math.PI / 2);
+  pipe(B, M.alu, [[BX - 8.5, G + 10, BZ], [BX - 13, G + 10, BZ], [BX - 13, G + 6, BZ]], 0.9, 12);
+  pipe(B, M.alu, [[BX - 15.5, G + 3, BZ], [BX - 19, G + 3, BZ]], 0.9, 12);
+  B.solid(BX - 13, BZ, 5, 4, 0, G + 6); B.solid(BX, BZ, 17, 9, 0, G + 17, G + 6.5);
+  const stack = (x, z, h, r0, r1) => {
+    B.box(r0 * 2 + 2, 1.2, r0 * 2 + 2, M.concrete, x, G - 0.2, z); B.cyl(r0, r1, h, M.steel, x, G + 1, z, 24);
+    for (let k = 0; k < 4; k++) { const y = h - 9 + k * 2.2, r = r0 + (r1 - r0) * (y / h); B.cyl(r + 0.03, r + 0.03 - 0.02, 2.2, k % 2 ? M.white : X.orange, x, G + 1 + y, z, 24); }
+    const yr = h * 0.82, rr = r0 + (r1 - r0) * 0.82; B.cyl(rr + 1.2, rr + 1.2, 0.25, X.grate, x, G + 1 + yr, z, 24);
+    B.cyl(r1 + 0.1, r1 + 0.1, 0.6, MAT.black, x, G + 1 + h, z, 24);
+    for (let y = G + 2; y < G + 1 + yr; y += 0.5) B.box(0.04, 0.04, 0.5, M.steel, x + r0 + 0.25 - (r0 - r1) * (y / h), y, z);
+    beacon(ctx, B, x + r1 + 0.2, G + 1 + h + 0.4, z, x * 0.01, 0.45);
+    B.solid(x, z, r0 * 2 + 2, r0 * 2 + 2, 0, G + 1); B.solid(x, z, r0 * 2, r0 * 2, 0); circle(ctx, B, x, z, r0 + 1, G + h + 2);
+  };
+  stack(BX - 21, BZ, 62, 2.5, 1.8); stack(-50, -80, 44, 1.7, 1.3);
+  pipe(B, M.alu, [[-58, 6, Z0 - 0.4], [-58, 6, -80], [-51.6, 6, -80]], 0.6, 10); // a second flue from the melt shop
+  // ---- floodlights on the hall's corners, aimed down its walls ----
+  for (const [x, z, ry] of [[X0 - 0.4, Z0 + 2, -Math.PI / 2], [X0 - 0.4, 30, -Math.PI / 2], [AX1 + 0.4, Z0 + 2, Math.PI / 2], [AX1 + 0.4, -30, Math.PI / 2]]) {
+    B.add(new THREE.BoxGeometry(1.4, 0.8, 0.4), M.darkAlu, x, AEV - 1.2, z, ry, 0.5); B.add(new THREE.PlaneGeometry(1.2, 0.6), X.flood, x + Math.sin(ry) * 0.22, AEV - 1.3, z + Math.cos(ry) * 0.22, ry, 0.5);
+  }
+}
+
+// =====================================================================================================
 // THE FOUNDRY: a launch complex on its apron, 2.9 km out. Local +z faces the landing pad.
 // =====================================================================================================
 function foundry(ctx, kit, X) {
@@ -849,33 +1268,9 @@ function foundry(ctx, kit, X) {
   for (const sx of [-1, 1]) { B.add(new THREE.BoxGeometry(3, 2, 0.5), M.darkAlu, GX + sx * 3.5, G + GH + 1.5, GZ + 5.8, 0, -0.5); B.add(new THREE.PlaneGeometry(2.6, 1.6), X.flood, GX + sx * 3.5, G + GH + 1.4, GZ + 6.08, 0, -0.5); }
   B.solid(GX, GZ, 4, 4, 0, G + GH); circle(ctx, B, GX, GZ, 8.5, G + GH + 24); // the lift shaft circle(ctx, B, LX, LZ, 14, G + 80);
   B.solid(LX, LZ, 26, 26, 0, G + 11.8); for (let k = 0; k < 4; k++) B.solid(LX, LZ, 9.2, 3.8, k * Math.PI / 4); // the mount, the vehicle on it (the gantry platforms reach out over the mount)
-  // ---- the main hall: a vaulted assembly building, door toward the pad ----
-  const HX = -70, HZ = -15, SPAN = 64, LEN = 120, SPR = 16, VR = SPAN / 2; // a semicircular vault from 16 m
-  const hz0 = HZ - LEN / 2, hz1 = HZ + LEN / 2;
-  for (const sx of [-1, 1]) { B.box(0.6, SPR, LEN, X.wall, HX + sx * VR, G, HZ); for (let k = 0; k < 10; k++) B.box(0.1, 3, 8, M.cool, HX + sx * (VR + 0.31), G + 8, hz0 + 6 + k * 12); }
-  const vault = new THREE.CylinderGeometry(VR, VR, LEN, 48, 1, true, -Math.PI / 2, Math.PI); vault.rotateX(-Math.PI / 2); B.add(vault, X.roof, HX, G + SPR, HZ);
-  for (const t of [-0.55, 0.55]) { const g = new THREE.CylinderGeometry(VR + 0.06, VR + 0.06, LEN - 6, 3, 1, true, t - 0.05, 0.1); g.rotateX(-Math.PI / 2); B.add(g, X.sky, HX, G + SPR, HZ); }
-  for (let k = 0; k <= 10; k++) {
-    const z = hz0 + k * LEN / 10, r = VR + 0.7;
-    for (let i = 0; i < 20; i++) { const a0 = -Math.PI / 2 + Math.PI * i / 20, a1 = -Math.PI / 2 + Math.PI * (i + 1) / 20; beam(B, M.steel, [HX + r * Math.sin(a0), G + SPR + r * Math.cos(a0), z], [HX + r * Math.sin(a1), G + SPR + r * Math.cos(a1), z], 1.4, 1.0); }
-    for (const sx of [-1, 1]) B.box(1.4, SPR, 1.0, M.steel, HX + sx * (VR + 0.7), G, z);
-  }
-  // the gable ends: the front with a tall vehicle door (lit inside), the sign above it
-  for (const [z, door] of [[hz1, true], [hz0, false]]) {
-    const s = new THREE.Shape(); s.moveTo(-VR, 0); s.lineTo(VR, 0); s.lineTo(VR, SPR);
-    for (let i = 1; i <= 32; i++) { const a = Math.PI / 2 - Math.PI * i / 32; s.lineTo(VR * Math.sin(a), SPR + VR * Math.cos(a)); }
-    s.lineTo(-VR, 0);
-    if (door) s.holes.push(new THREE.Path([new THREE.Vector2(-15, 0.05), new THREE.Vector2(-15, 34), new THREE.Vector2(15, 34), new THREE.Vector2(15, 0.05)]));
-    const g = new THREE.ExtrudeGeometry(s, { depth: 0.6, bevelEnabled: false, curveSegments: 4 }); g.translate(0, 0, -0.3); B.add(g, X.wall, HX, G, z);
-  }
-  B.box(30, 34, 0.3, M.warm, HX, G, hz1 - 6); // the lit hall beyond, seen through the gap between the leaves
-  for (const sx of [-1, 1]) { B.box(10.5, 33.8, 0.5, M.clad, HX + sx * 9.75, G, hz1 + 0.1); B.box(10.5, 1.2, 0.55, X.hazard, HX + sx * 9.75, G, hz1 + 0.1); for (let k = 1; k < 6; k++) B.box(10.5, 0.2, 0.6, M.darkAlu, HX + sx * 9.75, G + k * 5.6, hz1 + 0.1); }
-  B.box(30, 0.5, 6, M.dark, HX, G + 33.6, hz1 - 3); for (const sx of [-1, 1]) B.box(0.5, 34, 6, M.dark, HX + sx * 15, G, hz1 - 3);
-  for (const sx of [-1, 1]) { B.box(16, 35, 1.2, X.wall, HX + sx * 23, G, hz1 + 1.0); B.box(16, 1.4, 1.3, X.hazard, HX + sx * 23, G, hz1 + 1.0); }
-  B.box(31, 1.5, 1.6, M.steel, HX, G + 34, hz1 + 1.0);
-  B.box(41, 5.6, 0.3, M.darkAlu, HX, G + 36.2, hz1 + 0.5);
-  { const m = B.plain(new THREE.Mesh(new THREE.PlaneGeometry(40, 5), X.foundrySign)); m.position.set(HX, G + 39, hz1 + 0.7); }
-  B.solid(HX, HZ, SPAN + 2, LEN + 2, 0); circle(ctx, B, HX, HZ - 30, 34, G + 50); circle(ctx, B, HX, HZ + 30, 34, G + 50);
+  // ---- the main hall (a steel mill: melt shop, caster, rolling line), its fabrication annex and its yard ----
+  foundryHall(ctx, kit, B, X, G);
+  foundryYard(ctx, kit, B, X, G);
   // ---- the tank farm: two spheres and four tall tanks ----
   for (const [tx, tz] of [[72, 40], [100, 40]]) {
     const R = 11, cy = G + 15; B.add(new THREE.SphereGeometry(R, 40, 24), M.white, tx, cy, tz);
@@ -896,7 +1291,7 @@ function foundry(ctx, kit, X) {
     [[-1.6, 5.9, 0.45, M.alu], [-0.5, 5.9, 0.6, M.white], [0.7, 5.9, 0.45, X.copper], [1.7, 5.9, 0.3, M.alu], [-1, 8.0, 0.35, M.steel], [1, 8.0, 0.35, M.alu]].forEach(([sd, y, r, mat]) => rod(B, mat, [x0 - uz * sd, G + y + r, z0 + ux * sd], [x1 - uz * sd, G + y + r, z1 + ux * sd], r, 10));
   };
   rack(60, 24, LX + 13, 24); rack(LX + 13, 24, LX + 13, LZ + 13);
-  rack(HX + VR + 2, 30, LX - 13, 30);
+  rack(-43, 38, LX - 13, 38);
   // ---- the flare stack, its flame flickering, and the cooling tower behind ----
   const FX = 112, FZ = -62, FH = 72;
   B.box(6, 1.5, 6, M.concrete, FX, G - 0.5, FZ); B.cyl(1.8, 1.1, FH, M.steel, FX, G, FZ, 16); B.cyl(1.3, 1.3, 3, MAT.black, FX, G + FH, FZ, 16);
