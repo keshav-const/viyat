@@ -581,78 +581,252 @@ function buildFort(kit, lightsLeft) {
 }
 
 // ---------- the amphitheatre ----------
+// lamplight on floors and walls: warm soft discs, added on top of what is there, that only show at night
+let POOL = null;
+function poolMat() {
+  if (POOL) return POOL;
+  const c = document.createElement('canvas'); c.width = c.height = 128; const x = c.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, 128, 128);
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); g.addColorStop(0, 'rgb(255,255,255)'); g.addColorStop(0.3, 'rgb(150,150,150)'); g.addColorStop(0.65, 'rgb(40,40,40)'); g.addColorStop(1, 'rgb(0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 128, 128);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  POOL = new THREE.MeshLambertMaterial({ color: 0x000000, emissive: 0xff9a4a, emissiveMap: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
+  POOL.userData.glow = [0, 0.85]; return POOL;
+}
+// a sweep seen from both sides (thin eaves and bands)
+function sweep2(prof, p0, p1, seg) { const g = sweep(prof, p0, p1, seg), h = sweep([...prof].reverse(), p0, p1, seg); return mergeTwo(g, h); }
+function mergeTwo(a, b) {
+  const g = new THREE.BufferGeometry(), cat = (k) => { const x = a.attributes[k].array, y = b.attributes[k].array, o = new Float32Array(x.length + y.length); o.set(x); o.set(y, x.length); return new THREE.BufferAttribute(o, 3); };
+  g.setAttribute('position', cat('position')); g.setAttribute('normal', cat('normal')); return g;
+}
+
+// A grand open-air theatre in the fort's sandstone and marble. Its frame: the orchestra's centre at the origin, the
+// seats round +z, the stage toward -z.
+//  - the cavea: a stepped bowl a little more than a half circle. The lower tiers (ima cavea) rise from the orchestra to
+//    a walkway (the praecinctio); a low wall (balteus) and the upper tiers (summa cavea) rise from it to a covered
+//    colonnade round the top. Radial stairs (two half-steps to a tier) climb between the wedges of seats; four
+//    vomitoria, stepped tunnels vaulted under the upper tiers, come in from arched doors in the outer wall and open
+//    onto the praecinctio; at the two ends of the bowl open passages (parodoi) lead in past gateways at orchestra level.
+//  - the stage: raised, with steps up at its front and ends; behind it the scaenae frons, three storeys of columns,
+//    cusped arches, a balcony and jharokhas, crowned with chhatris between two tall towers; behind that the backstage
+//    hall with its mirrored stairs up to the balcony.
+//  - the structure shows: coursed stone, the outer wall's two storeys of arches and pilasters, the cavea's ends opened
+//    by the arches of the vaults under the tiers, the vomitoria's stepped vaults.
+//  - at night: torches round the praecinctio, lanterns in the colonnade and the tunnels, lamp pillars (deepstambha)
+//    by the stage and the gateways, glowing niches, warm pools of light, one lamp over the stage.
 function buildAmphi(kit, lightsLeft) {
-  const ST = stoneMats(kit.M), M = { ...kit.M, sand: ST.wall };
+  const ST = stoneMats(kit.M), PM = poolMat();
+  if (!ST.redWall) { ST.redWall = ST.wall.clone(); ST.redWall.color.set(0xdc8a6c); } // red sandstone in the same big blocks
+  const M = { ...kit.M, sand: ST.wall, red: ST.redWall };
   const [ax, az] = AMPHI; const B = kit.building(ax, az, 2.4, E_AY);
-  const R0 = 18, ROWS = 14, TREAD = 2.0, RISE = 0.5, RT = R0 + ROWS * TREAD, YT = ROWS * RISE + 0.5, RW = RT + 5, PH = 100 / 180 * PI; // the seats span -PH..PH round +z
-  const WEDGES = 8, GAP = 0.05, wedge = (2 * PH) / WEDGES;
-  // the orchestra
-  B.cyl(R0 - 0.4, R0 - 0.4, 0.15, M.marble, 0, 0, 0, 64); B.cyl(R0, R0, 0.12, M.red, 0, 0, 0, 64);
-  B.cyl(3, 3.2, 0.4, M.marbleWhite, 0, 0.1, 0, 32);
-  // tiers in wedges, aisle stairs between them
-  const prof = [[R0, 0]]; for (let i = 0; i < ROWS; i++) prof.push([R0 + i * TREAD, (i + 1) * RISE], [R0 + (i + 1) * TREAD, (i + 1) * RISE]);
-  for (let k = 0; k < WEDGES; k++) {
-    const a0 = -PH + k * wedge + (k ? GAP / 2 : 0), a1 = -PH + (k + 1) * wedge - (k < WEDGES - 1 ? GAP / 2 : 0);
-    B.add(sweep(prof, a0, a1, 10), M.sand);
-    for (const a of [a0, a1]) { const S = soup(), P = (r, y) => [r * Math.sin(a), y, r * Math.cos(a)], n = a === a0 ? [-Math.cos(a), 0, Math.sin(a)] : [Math.cos(a), 0, -Math.sin(a)];
-      for (let i = 0; i < ROWS; i++) S.face(P(R0 + i * TREAD, 0), P(R0 + (i + 1) * TREAD, 0), P(R0 + (i + 1) * TREAD, (i + 1) * RISE), P(R0 + i * TREAD, (i + 1) * RISE), n);
-      B.add(S.geo(), M.sand); }
-    for (let i = 0; i < ROWS; i++) { const r = R0 + i * TREAD, y = (i + 1) * RISE; B.add(sweep([[r - 0.06, y - 0.12], [r - 0.06, y + 0.04], [r + 0.45, y + 0.04]], a0, a1, 8), M.sandFine); } // dressed seat lips
+  const F = frame(B, 0, 0, 0, 0), sn = Math.sin, cs = Math.cos;
+  const P = (r, a) => [r * sn(a), r * cs(a)];
+  // the bowl: tier rise and depth; lower tiers from R0 to RL, the praecinctio to RP, upper tiers to RU, the colonnade to RA, the outer wall to RW
+  const PH = 95 / 180 * PI, H = 0.42, T = 0.9, R0 = 15, N1 = 12, N2 = 10;
+  const RL = R0 + N1 * T, Y1 = (N1 + 0.5) * H, RP = RL + 2.8, RU = RP + N2 * T, YT = Y1 + 11.5 * H, RA = RU + 4.4, RW = RA + 1.0, YR = YT + 3.6;
+  const rowL = (i) => (i + 1) * H, rowU = (j) => Y1 + (j + 2) * H; // tier tops (the upper tiers start two tiers above the walkway: the balteus)
+  const W7 = 2 * PH / 7, NB = 35, BAY = 2 * PH / NB; // seven wedges below; 35 bays of the colonnade and the outer wall
+  const hgL = 0.8 / 20, hgU = 0.8 / 33, hgV = 1.5 / 33; // half-angles of the lower stairs, the upper stairs and the vomitoria
+  const lowStairs = [1, 2, 3, 4, 5, 6].map((k) => -PH + k * W7);
+  const upStairs = [...lowStairs, -PH + 1.5 * W7, 0, -PH + 5.5 * W7];
+  const voms = [0, 2, 4, 6].map((k) => -PH + (k + 0.5) * W7);
+  const VR = RP + 3 * T; // the vomitoria are open to the sky over the first three upper tiers, vaulted beyond
+  const vomY = (r) => Y1 * Math.max(0, Math.min(1, (RW + 0.6 - r) / (RW + 0.6 - RP))); // the tunnel floor
+  const pool = (x, y, z, r) => B.add(new THREE.PlaneGeometry(2 * r, 2 * r), PM, x, y + 0.03, z, 0, -PI / 2);
+  const wallPool = (x, y, z, r, ry) => B.add(new THREE.PlaneGeometry(2 * r, 2 * r), PM, x, y, z, ry);
+  const faceOut = (a, s) => [s * cs(a), 0, -s * sn(a)]; // the normal of a radial face at angle a, toward increasing (s=1) or decreasing angle
+  const radialFace = (a, s, r0, r1, y0, y1, mat) => { const S = soup(), Q = (r, y) => [r * sn(a), y, r * cs(a)]; S.face(Q(r0, y0), Q(r1, y0), Q(r1, y1), Q(r0, y1), faceOut(a, s)); B.add(S.geo(), mat); };
+
+  // ---- the orchestra: polished marble with an inlaid rosette and a red stone drain ring
+  B.cyl(R0, R0, 0.06, M.marble, 0, -0.02, 0, 72); B.cyl(R0 + 0.05, R0 + 0.05, 0.05, ST.redPolish, 0, -0.03, 0, 72);
+  for (const [r, m] of [[5.2, ST.redPolish], [4.9, M.marbleWhite], [3.2, ST.redPolish], [2.9, M.marble], [1.0, ST.redPolish]]) B.cyl(r, r, 0.07 + (5.2 - r) * 0.002, m, 0, -0.02, 0, 48);
+  for (let k = 0; k < 16; k++) { const a = k / 16 * 2 * PI; B.box(0.22, 0.09, 2.0, k % 2 ? M.marbleWhite : ST.redPolish, sn(a) * 4.0, -0.02, cs(a) * 4.0, a); }
+
+  // ---- the tiers
+  const sector = (a0, a1, max = 0.11) => { const n = Math.max(1, Math.ceil((a1 - a0) / max)), out = []; for (let k = 0; k < n; k++) out.push([a0 + (a1 - a0) * k / n, a0 + (a1 - a0) * (k + 1) / n]); return out; };
+  // a walkable ring piece between radii r0 and r1, angles a0..a1, its top y (boxes inscribed, as in the kit)
+  const ringFloor = (r0, r1, a0, a1, y, t = 1e4, max = 0.11) => { for (const [b0, b1] of sector(a0, a1, max)) { const h = (b1 - b0) / 2, a = (b0 + b1) / 2, rc = (r0 + r1) / 2;
+    const [x, z] = P(rc * cs(h), a); B.floor(x, z, 2 * r1 * sn(h) + 0.1, r1 - r0 + 0.04, a, y, t); } };
+  const lipRow = (r, y, a0, a1, seg) => B.add(sweep([[r - 0.05, y - 0.1], [r - 0.05, y + 0.03], [r + 0.32, y + 0.03]], a0, a1, seg), M.sandFine); // the dressed nosing of a seat
+  // the lower wedges, between the lower stairs
+  const lowEdges = [-PH, ...lowStairs, PH];
+  for (let k = 0; k + 1 < lowEdges.length; k++) {
+    const a0 = lowEdges[k] + (k ? hgL : 0), a1 = lowEdges[k + 1] - (k + 2 < lowEdges.length ? hgL : 0), seg = Math.ceil((a1 - a0) / 0.04);
+    const prof = [[R0, 0]]; for (let i = 0; i < N1; i++) prof.push([R0 + i * T, rowL(i)], [R0 + (i + 1) * T, rowL(i)]);
+    B.add(sweep(prof, a0, a1, seg), ST.pave);
+    for (let i = 0; i < N1; i++) { lipRow(R0 + i * T, rowL(i), a0, a1, seg); ringFloor(R0 + i * T, R0 + (i + 1) * T, a0, a1, rowL(i)); }
+    for (const [a, s] of [[a0, -1], [a1, 1]]) if (Math.abs(Math.abs(a) - PH) > 0.01) for (let i = 0; i < N1; i++) radialFace(a, s, R0 + i * T, R0 + (i + 1) * T, 0, rowL(i), ST.pave);
   }
-  for (let k = 1; k < WEDGES; k++) { const a = -PH + k * wedge;
-    for (let i = 0; i < ROWS; i++) for (let s = 0; s < 2; s++) { const r = R0 + i * TREAD + (s + 0.5) * TREAD / 2, w = GAP * r + 0.1;
-      B.box(w, i * RISE + (s + 1) * RISE / 2, TREAD / 2, M.sandFine, Math.sin(a) * r, 0, Math.cos(a) * r, a); } }
-  // walkable: a box per row per half-wedge
-  { const n = WEDGES * 2, h = PH / n;
-    for (let i = 0; i < ROWS; i++) { const r = R0 + (i + 0.5) * TREAD;
-      for (let j = 0; j < n; j++) { const a = -PH + (j + 0.5) * 2 * h, ch = 2 * (R0 + (i + 1) * TREAD) * Math.sin(h) + 0.3;
-        B.floor(Math.sin(a) * r * Math.cos(h), Math.cos(a) * r * Math.cos(h), ch, TREAD + 0.05, a, (i + 1) * RISE); } } }
-  // the rim: a walk, the outer wall, a crowning arcade
-  B.add(sweep([[RT, ROWS * RISE], [RT, YT], [RW, YT], [RW, 0]], -PH, PH, 72), M.sand);
-  B.add(sweep([[RW, 0.9], [RW + 0.25, 0.9], [RW + 0.25, 0]], -PH, PH, 72), M.sandFine); // plinth
-  B.add(sweep([[RW, YT - 0.2], [RW + 0.3, YT - 0.2], [RW + 0.3, YT - 0.7], [RW, YT - 0.7]], -PH, PH, 72), M.sandFine); // cornice
-  { const n = 16, h = PH / n; for (let j = 0; j < n; j++) { const a = -PH + (j + 0.5) * 2 * h, r = (RT + RW) / 2, ch = 2 * RW * Math.sin(h) + 0.3;
-    B.floor(Math.sin(a) * r * Math.cos(h), Math.cos(a) * r * Math.cos(h), ch, RW - RT, a, YT);
-    B.solid(Math.sin(a) * (RW + 0.2), Math.cos(a) * (RW + 0.2), ch, 1.2, a, YT + 5); } }
-  for (const s of [-1, 1]) { const a = s * PH, rm = (R0 + 3 * TREAD + RW) / 2; B.solid(Math.sin(a) * rm, Math.cos(a) * rm, 0.8, RW - R0 - 3 * TREAD, a, YT + 5);
-    const S = soup(), P = (r, y) => [r * Math.sin(a), y, r * Math.cos(a)];
-    S.face(P(RT, 0), P(RW, 0), P(RW, YT), P(RT, YT), [s * Math.cos(a), 0, -s * Math.sin(a)]); B.add(S.geo(), M.sand); }
-  const NA = 30, step = 2 * PH / NA, rA = RW - 0.35, archW = 2 * rA * Math.sin(step / 2);
-  for (let j = 0; j < NA; j++) { const a = -PH + (j + 0.5) * step;
-    B.arch(archW - 1.4, 5.2, 0.7, 0.3, M.sandFine, Math.sin(a) * (RW + 0.15), 0.9, Math.cos(a) * (RW + 0.15), a); // blind arcade outside
-    B.arch(archW - 0.9, 3.9, 0.45, 0.6, ST.redPolish, Math.sin(a) * rA, YT, Math.cos(a) * rA, a); } // the crowning arcade
-  for (let j = 0; j <= NA; j++) { const a = -PH + j * step; B.column(0.3, 3.2, ST.redPolish, Math.sin(a) * (rA - 0.55), YT, Math.cos(a) * (rA - 0.55), { seg: 10 }); }
-  B.add(sweep([[rA - 0.6, YT + 4.35], [rA - 0.6, YT + 5.0], [rA + 0.55, YT + 5.0], [rA + 0.55, YT + 4.35], [rA - 0.6, YT + 4.35]], -PH, PH, 72), M.sandFine);
-  for (let j = 0; j < NA * 2; j++) { const a = -PH + (j + 0.5) * step / 2; B.add(MERLON_S, M.sandFine, Math.sin(a) * (rA + 0.2), YT + 5.0, Math.cos(a) * (rA + 0.2), a); }
-  for (const a of [-PH + 0.04, 0, PH - 0.04]) { const big = 1, x = Math.sin(a) * rA, z = Math.cos(a) * rA;
-    B.box(3.4 * big, 0.5, 3.4 * big, M.sandFine, x, YT + 5.0, z, a); B.chhatri(1.6 * big, 2.4 * big, M.sandFine, x, YT + 5.5, z, { cols: 8, domeMat: M.marbleWhite }); }
-  // torches along the rim (they glow at night)
-  for (let j = 0; j <= NA; j += 3) { const a = -PH + j * step, r = RT + 0.8, x = Math.sin(a) * r, z = Math.cos(a) * r;
-    B.cyl(0.08, 0.1, 2.0, M.dark, x, YT, z, 6); B.lathe([[0.05, 0], [0.32, 0.15], [0.34, 0.28], [0.001, 0.28]], M.brass, x, YT + 2.0, z, 10); B.lathe([[0.22, 0], [0.16, 0.3], [0.001, 0.75]], M.warm, x, YT + 2.2, z, 8); }
-  // the stage (toward -z) and its two-storey arcaded backdrop
-  const SZ0 = -R0 + 1, SZ1 = -27, SW = 22, YS = 1.4;
+  // the praecinctio: a paved walkway right round, its front edge dressed
+  B.add(sweep([[RL, rowL(N1 - 1)], [RL, Y1], [RP, Y1]], -PH, PH, 120), ST.pave); lipRow(RL, Y1, -PH, PH, 120);
+  ringFloor(RL, RP, -PH, PH, Y1, 1e4, 0.1);
+  // the upper wedges, between the upper stairs and the vomitoria
+  const gaps = [...upStairs.map((a) => [a, hgU]), ...voms.map((a) => [a, hgV])].sort((p, q) => p[0] - q[0]);
+  const upEdges = [[-PH, 0], ...gaps, [PH, 0]];
+  const upProf = (j0) => { const p = j0 ? [] : [[RP, Y1]]; for (let j = j0; j < N2; j++) p.push([RP + j * T, rowU(j)], [RP + (j + 1) * T, rowU(j)]); return p; };
+  for (let k = 0; k + 1 < upEdges.length; k++) {
+    const a0 = upEdges[k][0] + upEdges[k][1], a1 = upEdges[k + 1][0] - upEdges[k + 1][1], seg = Math.ceil((a1 - a0) / 0.035);
+    B.add(sweep(upProf(0), a0, a1, seg), ST.pave);
+    B.add(sweep([[RP - 0.02, Y1 + 0.3], [RP - 0.08, Y1 + 0.42], [RP - 0.02, Y1 + 0.54]], a0, a1, seg), M.sandFine); // a moulding along the balteus
+    for (let j = 0; j < N2; j++) { lipRow(RP + j * T, rowU(j), a0, a1, seg); ringFloor(RP + j * T, RP + (j + 1) * T, a0, a1, rowU(j)); }
+    for (const [a, s] of [[a0, -1], [a1, 1]]) if (Math.abs(Math.abs(a) - PH) > 0.01) for (let j = 0; j < N2; j++) radialFace(a, s, RP + j * T, RP + (j + 1) * T, 0, rowU(j), ST.pave);
+  }
+  // the cavea's two ends: closed by walls opened with the arches of the vaults inside; parapets along the tiers' ends
+  for (const s of [-1, 1]) {
+    const a = s * PH, n = faceOut(a, s), ry = Math.atan2(n[0], n[2]);
+    for (let i = 0; i < N1; i++) radialFace(a, s, R0 + i * T, R0 + (i + 1) * T, 0, rowL(i), M.sand);
+    radialFace(a, s, RL, RP, 0, Y1, M.sand);
+    for (let j = 0; j < N2; j++) radialFace(a, s, RP + j * T, RP + (j + 1) * T, 0, rowU(j), M.sand);
+    radialFace(a, s, RU, RW, 0, YR + 0.9, M.sand); radialFace(a, -s, RU, RA, YT, YR - 0.2, M.sand); // (and its inner face, seen from the colonnade)
+    const at = (r, o = 0) => [r * sn(a) + n[0] * o, r * cs(a) + n[2] * o];
+    // parapets: from the fourth lower tier up, along the praecinctio's end and the upper tiers
+    const par = (r0, r1, y) => { const [x, z] = at((r0 + r1) / 2, -0.18); B.box(0.36, 0.95, r1 - r0, M.sandFine, x, y, z, a); B.box(0.46, 0.08, r1 - r0, M.sandFine, x, y + 0.95, z, a); B.solid(x, z, 0.4, r1 - r0, a, y + 1.05); };
+    for (let i = 3; i < N1; i++) par(R0 + i * T, R0 + (i + 1) * T, rowL(i));
+    par(RL, RP, Y1); for (let j = 0; j < N2; j++) par(RP + j * T, RP + (j + 1) * T, rowU(j));
+    // the arches of the substructure: tall vaults under the upper tiers, smaller ones under the lower
+    for (const [r, w, h] of [[20.5, 1.8, 1.9], [24.2, 2.0, 3.0], [31.0, 2.6, 4.4], [35.0, 2.8, 5.6], [39.8, 3.0, 6.4]]) {
+      const [x, z] = at(r, 0.25); B.arch(w, h, 0.45, 0.5, M.sandFine, x, 0, z, ry, r > 30 ? 'pointed' : 'round');
+      const [dx, dz] = at(r, 0.02); B.box(w + 0.1, h, 0.04, M.dark, dx, 0, dz, ry);
+    }
+    // the colonnade's end: a wall
+    { const [x, z] = at((RU + RW) / 2, -0.25); B.solid(x, z, 0.5, RW - RU, a, YR + 0.5); }
+  }
+
+  // ---- radial stairs: two half-steps to a tier, on ramps
+  for (const a of lowStairs) {
+    for (let k = 1; k <= 2 * N1; k++) { const r = R0 + (k - 0.5) * 0.45, w = 2 * r * sn(hgL) + 0.06, [x, z] = P(r, a); B.box(w, k * H / 2, 0.45, ST.pave, x, 0, z, a); const [nx, nz] = P(r - 0.2, a); B.box(w, 0.035, 0.08, M.sandFine, nx, k * H / 2, nz, a); }
+    const r0 = R0 - 0.45, [x, z] = P((r0 + RL) / 2, a); B.ramp(x, z, 2 * R0 * sn(hgL), RL - r0, a, 0, Y1);
+  }
+  for (const a of upStairs) {
+    const step = (r0, d, top) => { const r = r0 + d / 2, w = 2 * r * sn(hgU) + 0.06, [x, z] = P(r, a); B.box(w, top, d, ST.pave, x, 0, z, a); };
+    for (let k = 1; k <= 4; k++) step(RP + (k - 1) * 0.225, 0.225, Y1 + k * H / 2);
+    for (let k = 5; k <= 22; k++) step(RP + T + (k - 5) * 0.45, 0.45, Y1 + k * H / 2);
+    { const r0 = RP - 0.225, [x, z] = P((r0 + RP + T) / 2, a); B.ramp(x, z, 2 * RP * sn(hgU), RP + T - r0, a, Y1, Y1 + 2.5 * H); }
+    { const [x, z] = P((RP + T + RU) / 2, a); B.ramp(x, z, 2 * (RP + T) * sn(hgU), RU - RP - T, a, Y1 + 2.5 * H, YT); }
+  }
+
+  // ---- the vomitoria: from an arched door in the outer wall up a stepped tunnel, vaulted under the upper tiers, out onto the praecinctio
+  for (const a of voms) {
+    const gw = (r) => 2 * r * sn(hgV), n = Math.round(Y1 / 0.2), go = (RW + 0.6 - RP) / n;
+    for (let k = 1; k <= n; k++) { const r = RW + 0.6 - (k - 0.5) * go, [x, z] = P(r, a); B.box(gw(r) + 0.1, k * Y1 / n, go, ST.pave, x, 0, z, a); }
+    { const [x, z] = P((RP + RW + 0.6) / 2, a); B.ramp(x, z, gw(RP) - 0.1, RW + 0.6 - RP, a + PI, 0, Y1); }
+    // its sides: parapets over the open mouth, then walls up to the tiers bridging over it, and under the colonnade
+    for (const s of [-1, 1]) { const e = a + s * hgV, n2 = faceOut(e, s), at = (r, o) => [r * sn(e) + n2[0] * o, r * cs(e) + n2[2] * o];
+      for (let j = 0; j < N2; j++) { const r0 = RP + j * T, [x, z] = at(r0 + T / 2, 0.15), top = j < 3 ? rowU(j) + 1.0 : rowU(j);
+        if (j < 3) { const [px, pz] = at(r0 + T / 2, -0.15); B.box(0.34, 0.95, T + 0.02, M.sandFine, px, rowU(j), pz, e); B.box(0.44, 0.08, T + 0.02, M.sandFine, px, rowU(j) + 0.95, pz, e); }
+        B.solid(x, z, 0.3, T, e, top); }
+      const [x, z] = at((RU + RA) / 2, 0.15); B.solid(x, z, 0.3, RA - RU, e, YT); }
+    // the tiers carried over it on stepped vaults: each tier's piece of vault an arch of its own depth
+    for (let j = 3; j < N2; j++) { const r0 = RP + j * T, rc = r0 + T / 2, y0 = vomY(r0), top = rowU(j), [x, z] = P(rc, a);
+      B.arch(gw(rc), top - 0.35 - y0, 0.35, T + 0.02, M.sandFine, x, y0, z, a, 'round');
+      ringFloor(r0, r0 + T, a - hgV - 0.01, a + hgV + 0.01, rowU(j), 0.45, 0.2); }
+    { const p = upProf(3); B.add(sweep(p, a - hgV, a + hgV, 4), ST.pave); for (let j = 3; j < N2; j++) lipRow(RP + j * T, rowU(j), a - hgV, a + hgV, 4); }
+    // under the colonnade: a tall vaulted passage to the door, a header wall over its inner end
+    { const rc = (RU + RA) / 2, [x, z] = P(rc, a); B.arch(gw(RU), 4.8, 0.6, RA - RU, M.sand, x, 0, z, a, 'pointed');
+      const [hx, hz] = P(RU + 0.2, a); B.box(gw(RU) + 1.2, YT - 5.4, 0.4, M.sand, hx, 5.4, hz, a); }
+    // a lantern in the passage
+    { const [x, z] = P(RU + 2.2, a); lantern(F, M, x, 4.5, z, 0.5); pool(x, vomY(RU + 2.2), z, 2.2); }
+    // camera rooms: the passage and the stepped vault
+    { const [x, z] = P((RU + RW + 0.6) / 2, a); B.zone(x, z, gw(RU) - 0.2, RW + 0.6 - RU, 4.9, a, 'Vomitorium', 2.6); }
+    { const [x, z] = P((VR + RU) / 2, a); B.zone(x, z, gw(VR) - 0.2, RU - VR, rowU(3) - 0.5, a, 'Vomitorium', 2.6); }
+  }
+
+  // ---- the colonnade crowning the cavea: a walk under a flat roof on columns and cusped arches, the outer wall behind
+  const vomBay = (j) => voms.some((a) => Math.abs(-PH + (j + 0.5) * BAY - a) < BAY / 2);
+  for (let j = 0; j < NB; j++) { const b0 = -PH + j * BAY, b1 = b0 + BAY; ringFloor(RU, RA + 0.3, b0, b1, YT, vomBay(j) ? 0.6 : 1e4, 0.1); }
+  B.add(sweep([[RU, rowU(N2 - 1)], [RU, YT], [RA, YT]], -PH, PH, 140), ST.pave); lipRow(RU, YT, -PH, PH, 140);
+  const RC = RU + 0.4;
+  const stairHead = (j) => lowStairs.some((a) => Math.abs(-PH + j * BAY - a) < 0.01); // no column where a stair comes up: a wide arch spans two bays there
+  for (let j = 0; j <= NB; j++) { const a = -PH + j * BAY, [x, z] = P(RC, a); if (stairHead(j)) continue; B.column(0.26, 3.2, ST.redPolish, x, YT, z, { seg: 8 }); B.box(0.62, 0.3, 0.62, M.sandFine, x, YT, z, a); B.solid(x, z, 0.5, 0.5, a, YT + 3.6, YT - 0.3); }
+  for (let j = 0; j < NB; j++) { if (stairHead(j)) continue; const two = stairHead(j + 1), a = -PH + (j + (two ? 1 : 0.5)) * BAY, w = 2 * RC * sn(two ? BAY : BAY / 2) - 0.5, [x, z] = P(RC, a); spandrel(B, w, 3.3, 0.18, 0.36, M.sandFine, x, YT, z, a); }
+  B.add(sweep([[RC - 0.3, YR - 0.2], [RC - 0.3, YR + 0.9]], -PH, PH, 140), M.sandFine); // the beam over the arches
+  B.add(sweep([[RA, YR - 0.2], [RC - 0.3, YR - 0.2]], -PH, PH, 140), M.sandFine); // the ceiling
+  B.add(sweep([[RC - 0.3, YR + 0.9], [RW + 0.3, YR + 0.9]], -PH, PH, 140), M.sandFine); // the roof
+  B.add(sweep2([[RC - 0.3, YR + 0.25], [RC - 1.5, YR - 0.25]], -PH, PH, 140), M.sandFine); // the chhajja (sloping eave)
+  B.add(sweep([[RC - 0.3, YR + 0.95], [RC - 0.3, YR + 1.35], [RC - 0.1, YR + 1.35]], -PH, PH, 140), M.sandFine);
+  for (let j = 0; j < NB; j++) { const a = -PH + (j + 0.5) * BAY, [x, z] = P(RC - 0.1, a); B.add(MERLON_S, M.sandFine, x, YR + 1.35, z, a); } // little kanguras along the eave
+  // camera rooms under the roof, a bay each
+  for (let j = 0; j < NB; j++) { const a = -PH + (j + 0.5) * BAY, rc = (RU + RA) / 2, [x, z] = P(rc * cs(BAY / 2), a); B.zone(x, z, 2 * RA * sn(BAY / 2), RA - RU, YR - 0.3, a, 'Colonnade', 3.2, YT - 0.2); }
+  // lanterns hanging in alternate bays, with pools of light
+  for (let j = 0; j < NB; j += 2) { const a = -PH + (j + 0.5) * BAY, [x, z] = P(RU + 2.2, a); lantern(F, M, x, YR - 0.2, z, 0.6); pool(x, YT, z, 2.4); }
+
+  // ---- the outer wall: chords, a bay each; blind arches below, windows into the colonnade above, doors at the vomitoria
+  const RO = RA + 0.5;
+  for (let j = 0; j < NB; j++) {
+    const b0 = -PH + j * BAY, b1 = b0 + BAY, am = (b0 + b1) / 2, [x0, z0] = P(RO, b0), [x1, z1] = P(RO, b1), L = Math.hypot(x1 - x0, z1 - z0), vb = vomBay(j);
+    const open = [{ u: L / 2, w: 1.5, h: 2.5, y0: YT + 0.75, type: 'cusped' }]; if (vb) open.push({ u: L / 2, w: 3.0, h: 4.6, type: 'cusped' });
+    B.wall(x0, z0, x1, z1, YR + 0.9, 1.0, M.sand, 0, open);
+    const fx = (r) => P(r, am); const ry = am;
+    { const [x, z] = fx(RW + 0.17); B.arch(1.5, 2.5, 0.22, 0.4, M.sandFine, x, YT + 0.75, z, ry); B.box(1.9, 0.18, 0.7, M.sandFine, x, YT + 0.6, z, ry); }
+    if (vb) { const [x, z] = fx(RW + 0.3); B.arch(3.0, 4.6, 0.5, 0.6, M.sandFine, x, 0, z, ry); B.add(new THREE.BoxGeometry(5.2, 0.14, 1.3), M.sandFine, x, 5.75, z, ry, 0.25); B.arch(4.6, 6.0, 0.25, 0.3, ST.redPolish, ...fx(RW + 0.18).flatMap((v, i) => (i ? [0, v] : [v])), ry);
+      for (const e of [-1, 1]) { const [cx, cz] = fx(RW + 0.5), tx = cs(am) * e * 3.0, tz = -sn(am) * e * 3.0, x = cx + tx, z = cz + tz; // torches on brackets either side of the door
+        B.box(0.12, 0.12, 0.7, M.dark, x, 3.0, z, ry); B.lathe([[0.05, 0], [0.26, 0.12], [0.28, 0.22], [0.001, 0.22]], M.brass, x, 3.1, z, 8); B.lathe([[0.16, 0], [0.11, 0.24], [0.001, 0.6]], M.warm, x, 3.3, z, 8);
+        wallPool(x - sn(am) * 0.4, 3.4, z - cs(am) * 0.4, 2.4, ry); pool(x + sn(am) * 1.6, 0.05, z + cs(am) * 1.6, 2.6); } }
+    else { const [x, z] = fx(RW + 0.2); B.arch(2.2, 5.0, 0.35, 0.5, M.sandFine, x, 1.0, z, ry); const [dx, dz] = fx(RW + 0.02); B.box(2.2, 5.0, 0.04, M.dark, dx, 1.0, dz, ry); const [jx, jz] = fx(RW + 0.1); B.box(2.2, 5.0, 0.06, M.jali, jx, 1.0, jz, ry); // a jali screen in each arch
+      if (j % 5 === 0) jharokha(frame(B, ...fx(RW + 0.05).flatMap((v, i) => (i ? [0, v] : [v])), am), M, 0, 7.3, 1.6, 0.8, { roof: 'dome' }); }
+  }
+  for (let j = 0; j <= NB; j++) { const a = -PH + j * BAY, [x, z] = P(RW + 0.25, a); B.box(0.9, YR + 0.9, 0.5, M.sand, x, 0, z, a); B.box(1.1, 0.5, 0.7, M.sandFine, x, 0, z, a); }
+  B.add(sweep([[RW + 0.25, 1.0], [RW + 0.55, 1.0], [RW + 0.55, 0]], -PH, PH, 140), M.sandFine); // plinth
+  for (const [y, h, o] of [[6.6, 0.35, 0.45], [YT + 0.45, 0.3, 0.45], [YR + 0.6, 0.5, 0.6]]) B.add(sweep([[RW + 0.25, y + h], [RW + o, y + h], [RW + o, y], [RW + 0.25, y]], -PH, PH, 140), M.sandFine); // string courses, cornice
+  for (let j = 0; j < 2 * NB; j++) { const a = -PH + (j + 0.5) * BAY / 2, [x, z] = P(RW - 0.1, a); B.add(MERLON, M.sand, x, YR + 0.9, z, a); }
+  // chhatris on the roof: at the ends, over the vomitoria and on the axis
+  for (const a of [-PH + 0.03, ...voms, 0, PH - 0.03]) { const big = a === 0 ? 1.35 : 1, [x, z] = P((RC + RW) / 2, a); B.box(3.6 * big, 0.5, 3.6 * big, M.sandFine, x, YR + 0.9, z, a); B.chhatri(1.6 * big, 2.4 * big, M.sandFine, x, YR + 1.4, z, { cols: 8, domeMat: M.marbleWhite }); }
+
+  // ---- torches round the praecinctio (one to a wedge, against the balteus) and round the orchestra
+  for (let k = 0; k + 1 < upEdges.length; k++) { const a = (upEdges[k][0] + upEdges[k + 1][0]) / 2, [x, z] = P(RP - 0.35, a);
+    B.cyl(0.07, 0.1, 1.9, M.dark, x, Y1, z, 6); B.lathe([[0.05, 0], [0.3, 0.14], [0.32, 0.26], [0.001, 0.26]], M.brass, x, Y1 + 1.9, z, 10); B.lathe([[0.2, 0], [0.14, 0.3], [0.001, 0.72]], M.warm, x, Y1 + 2.1, z, 8);
+    B.solid(x, z, 0.3, 0.3, a, Y1 + 2.4); pool(x, Y1, z, 2.6);
+    // and its glow spilling over the tiers below and above (a plane along the line of the seats' edges)
+    const th = Math.atan2(H, T); for (const [r, y] of [[RL - 2.6, rowL(0) + (RL - 2.6 - R0) * H / T], [RP + 2.2, rowU(0) + 2.2 * H / T]]) { const [px, pz] = P(r, a); B.add(new THREE.PlaneGeometry(6, 5.6), PM, px, y + 0.05, pz, a, -(PI / 2 + th)); } }
+  for (let k = 0; k < 10; k++) { const a = -PH + (k + 0.5) * 2 * PH / 10, [x, z] = P(R0 - 0.5, a);
+    B.cyl(0.18, 0.22, 0.9, M.sandFine, x, 0, z, 8); B.lathe([[0.1, 0], [0.34, 0.1], [0.36, 0.2], [0.001, 0.2]], M.brass, x, 0.9, z, 10); B.lathe([[0.18, 0], [0.12, 0.26], [0.001, 0.6]], M.warm, x, 1.08, z, 8);
+    B.solid(x, z, 0.4, 0.4, a, 1.2); pool(x, 0, z, 2.6); }
+  // deepstambha: a lamp pillar ringed with little flames
+  const deep = (x, z) => { B.box(1.3, 0.6, 1.3, M.sandFine, x, 0, z); B.cyl(0.42, 0.3, 5.2, M.sand, x, 0.6, z, 8);
+    for (let k = 0; k < 5; k++) { const y = 1.6 + k * 0.9, r = 0.62 - k * 0.05; B.cyl(r, r - 0.04, 0.1, M.sandFine, x, y, z, 16); for (let q = 0; q < 8; q++) { const p = q / 8 * 2 * PI + k * 0.4; B.lathe([[0.06, 0], [0.035, 0.08], [0.001, 0.2]], M.warm, x + sn(p) * (r - 0.08), y + 0.1, z + cs(p) * (r - 0.08), 6); } }
+    B.lathe([[0.34, 0], [0.4, 0.2], [0.18, 0.5], [0.001, 0.9]], M.brass, x, 5.8, z, 12); B.solid(x, z, 1.3, 1.3, 0, 6.5); pool(x, 0, z, 4.2); };
+
+  // ---- the stage (toward -z): raised on an arcaded front, steps up at its front and both ends
+  const SZ0 = -10, SZ1 = -18, SW = 22, YS = 1.4;
   B.slab(2 * SW, SZ0 - SZ1, YS + 0.2, M.sandFine, 0, YS, (SZ0 + SZ1) / 2);
-  B.box(2 * SW - 0.4, 0.04, SZ0 - SZ1 - 0.4, M.darkWood, 0, YS, (SZ0 + SZ1) / 2);
-  for (let i = 0; i < 9; i++) B.arch(1.5, 1.0, 0.3, 0.12, M.red, -18 + i * 4.5, 0.1, SZ0 + 0.05);
+  B.box(2 * SW - 0.4, 0.04, SZ0 - SZ1 - 0.4, M.wood, 0, YS, (SZ0 + SZ1) / 2);
+  B.box(2 * SW + 0.3, 0.14, 0.35, M.sandFine, 0, YS - 0.14, SZ0 + 0.05); // the stage's lip
+  for (let i = 0; i < 10; i++) { const x = -19.8 + i * 4.4; if (Math.abs(x) < 3.2) continue; B.arch(1.5, 0.95, 0.3, 0.12, ST.redPolish, x, 0.05, SZ0 + 0.05); B.box(1.5, 0.95, 0.04, M.dark, x, 0.05, SZ0 + 0.02); }
   for (const s of [-1, 1]) B.staircase({ plan: 'straight', style: 'masonry', mat: M.sand, trim: M.sandFine, x: s * (SW + Math.round(YS / 0.18) * 0.29), z: (SZ0 + SZ1) / 2, ry: -s * PI / 2, y0: 0, y1: YS, w: 3, sides: ['rail', 'rail'], base: 0 }); // up onto the stage at its ends
-  B.solid(0, SZ0 - 0.1, 2 * SW, 0.3, 0, YS - 0.05); // the stage front: climb by the side steps
-  const BZ = SZ1 - 0.75, BH = 13, niches = [-16, -9, 9, 16], GY = YS + 6.9; // GY: the balcony and the backstage upper floor
-  // the backdrop wall: three doors at stage level into the backstage hall, two doors above onto the balcony
+  B.staircase({ plan: 'straight', style: 'grand', x: 0, z: SZ0 + Math.round(YS / 0.18) * 0.29, ry: PI, y0: 0, y1: YS, w: 5, sides: ['rail', 'rail'], base: 0 }); // and at its front, from the orchestra
+  const BZ = SZ1 - 0.75, BH = 18.5, niches = [-16, -9, 9, 16], GY = YS + 6.9; // GY: the balcony and the backstage upper floor
+  // the scaenae frons: three doors at stage level into the backstage hall, two doors above onto the balcony
   B.wall(-SW - 1, BZ, SW + 1, BZ, BH, 1.5, M.red, YS, [{ u: SW + 1, w: 4.2, h: 6.4, type: 'cusped' }, { u: SW + 1 - 9, w: 2.8, h: 4.8, type: 'cusped' }, { u: SW + 1 + 9, w: 2.8, h: 4.8, type: 'cusped' },
     { u: SW + 1 - 4, w: 1.8, h: 2.9, y0: GY - YS, type: 'cusped', door: true }, { u: SW + 1 + 4, w: 1.8, h: 2.9, y0: GY - YS, type: 'cusped', door: true },
     ...niches.map((x) => ({ u: SW + 1 + x, w: 1.8, h: 3.2, y0: 7.4, type: 'cusped', solid: true }))]);
   B.floor(0, BZ, 2 * SW + 2, 1.6, 0, YS, 0.4); B.floor(0, BZ, 2 * SW + 2, 1.6, 0, GY, 0.4); // through the doorways
   for (const x of niches) B.box(1.8, 3.2, 0.05, M.warm, x, YS + 7.4, BZ - 0.6);
-  // the lower colonnade, and the balcony it carries: a gallery the length of the backdrop, with a balustrade
-  for (const x of [-19.5, -15, -11, -6.5, -3.0, 3.0, 6.5, 11, 15, 19.5]) B.column(0.38, 6.2, M.sandFine, x, YS, BZ + 1.2, { seg: 14, fluted: true });
+  // frames round the doors: marble-white cusped arches with a chhajja over each
+  for (const [x, w, h] of [[0, 4.2, 6.4], [-9, 2.8, 4.8], [9, 2.8, 4.8]]) { F.arch(w, h, 0.35, 0.2, M.marbleWhite, x, YS, BZ + 0.8); if (x) F.add(new THREE.BoxGeometry(w + 1.6, 0.12, 0.9), M.sandFine, x, YS + h + 0.55, BZ + 1.1, 0, 0.25); }
+  // the lower colonnade on pedestals, cusped arches between its columns, and the balcony it carries
+  const LC = [-19.5, -15, -11, -6.5, -3.0, 3.0, 6.5, 11, 15, 19.5];
+  for (const x of LC) { B.box(1.1, 0.7, 1.1, M.sandFine, x, YS, BZ + 1.2); B.column(0.38, 5.5, M.sandFine, x, YS + 0.7, BZ + 1.2, { seg: 14, fluted: true }); B.solid(x, BZ + 1.2, 1.1, 1.1, 0, GY - 0.6, YS - 0.2); }
+  for (let i = 0; i + 1 < LC.length; i++) { const w = LC[i + 1] - LC[i] - 1.0; spandrel(B, w, 6.0 - 0.18, 0.18, 0.3, M.sandFine, (LC[i] + LC[i + 1]) / 2, YS, BZ + 1.2); }
   const GD = 2.6, GZ = BZ + 0.75 + GD / 2; // balcony depth and centre
   B.slab(2 * SW + 2, GD, 0.7, M.sandFine, 0, GY, GZ);
   B.add(new THREE.BoxGeometry(2 * SW + 3, 0.12, 1.2), M.sandFine, 0, GY - 0.8, BZ + 0.75 + GD + 0.45, 0, 0.25); // the eave under it
   for (let i = 0; i <= 22; i++) { const x = -SW - 0.6 + i * (2 * SW + 1.2) / 22; B.lathe([[0.09, 0], [0.13, 0.15], [0.07, 0.45], [0.12, 0.7], [0.08, 0.95], [0.001, 0.95]], M.sandFine, x, GY, BZ + 0.75 + GD - 0.15, 8); }
   B.box(2 * SW + 2, 0.14, 0.3, M.sandFine, 0, GY + 0.95, BZ + 0.75 + GD - 0.15); // balustrade rail
   B.solid(0, BZ + 0.75 + GD - 0.1, 2 * SW + 2, 0.3, 0, GY + 1.1, GY - 0.2); for (const s of [-1, 1]) B.solid(s * (SW + 0.9), GZ, 0.3, GD, 0, GY + 1.1, GY - 0.2);
-  for (const x of [-19.5, -12.5, -6.5, 6.5, 12.5, 19.5]) B.column(0.24, 4.4, M.sandFine, x, GY, BZ + 1.0, { seg: 10 });
+  // the upper storey: slender columns and arches along the balcony, a deep chhajja over them
+  const UC = [-19.5, -15.5, -11.5, -6.2, -1.8, 1.8, 6.2, 11.5, 15.5, 19.5];
+  for (const x of UC) { B.column(0.22, 4.2, M.sandFine, x, GY, BZ + 1.0, { seg: 10 }); B.solid(x, BZ + 1.0, 0.5, 0.5, 0, GY + 4.2, GY - 0.2); }
+  for (let i = 0; i + 1 < UC.length; i++) { const w = UC[i + 1] - UC[i] - 0.6; spandrel(B, w, 4.2 - 0.15, 0.15, 0.24, M.sandFine, (UC[i] + UC[i + 1]) / 2, GY, BZ + 1.0); }
+  B.box(2 * SW + 2, 0.4, 0.6, M.sandFine, 0, GY + 4.2, BZ + 1.0);
+  B.add(new THREE.BoxGeometry(2 * SW + 3, 0.14, 1.9), M.sandFine, 0, GY + 4.55, BZ + 1.5, 0, 0.28); // chhajja
   for (const x of [-18, 0, 18]) B.lathe([[0.05, 0], [0.3, 0.14], [0.32, 0.26], [0.001, 0.26]], M.brass, x, GY + 3.7, BZ + 0.95, 10), B.lathe([[0.2, 0], [0.14, 0.28], [0.001, 0.6]], M.warm, x, GY + 3.2, BZ + 0.95, 8); // lanterns on the balcony
+  for (const x of [-18, 0, 18]) wallPool(x, GY + 3.4, BZ + 0.77, 3.2, 0);
+  // the attic: jharokhas with bangla roofs between string courses
+  for (const y of [GY + 4.9]) B.box(2 * SW + 2.2, 0.3, 1.75, M.sandFine, 0, y, BZ);
+  const FZ = frame(B, 0, 0, BZ + 0.75, 0);
+  for (const x of [-SW - 0.3, -19, -11.25, -3.75, 3.75, 11.25, 19, SW + 0.3]) { B.box(0.9, YS + BH - 0.6 - (GY + 5.2), 0.3, M.sandFine, x, GY + 5.2, BZ + 0.85); B.box(1.1, 0.3, 0.45, M.sandFine, x, GY + 5.2, BZ + 0.9); } // pilasters in the attic
+  for (const x of [-SW - 0.3, SW + 0.3]) B.box(0.9, GY - YS - 0.7, 0.3, M.sandFine, x, YS, BZ + 0.85);
+  for (const [x, w] of [[-15, 2.4], [-7.5, 2.4], [0, 3.6], [7.5, 2.4], [15, 2.4]]) jharokha(FZ, M, x, GY + 6.3, w, 1.2, { roof: 'bangla' });
   B.box(2 * SW + 2, 0.6, 1.8, M.sandFine, 0, YS + BH - 0.6, BZ + 0.4); B.parapet(-SW - 1, BZ + 0.5, SW + 1, BZ + 0.5, YS + BH, 0.6, M.sandFine, { h: 1.2, every: 1.4 });
   for (const x of [-12, 0, 12]) { const big = x === 0 ? 1.3 : 1; B.box(4.6 * big, 0.5, 4.6 * big, M.sandFine, x, YS + BH, BZ); B.chhatri(2.0 * big, 2.8 * big, M.sandFine, x, YS + BH + 0.5, BZ, { cols: 8, domeMat: M.marbleWhite }); }
   // the backstage hall: a long room behind the backdrop, lit by lanterns and a slot of sky in its roof, with stairs
@@ -680,14 +854,32 @@ function buildAmphi(kit, lightsLeft) {
     for (const x of [17.5, 20.5]) { B.box(1.4, 1.9, 0.6, M.fabric, x, YS, Z1 + 0.65); B.solid(x, Z1 + 0.65, 1.4, 0.6, 0, YS + 1.9); } // costume chests and hangings
     B.zone(0, ZM, 2 * X - 0.5, Z0 - Z1 - 0.3, H - 0.1, 0, 'Backstage', 5);
   }
-  for (const s of [-1, 1]) { const x = s * (SW + 3.5), z = BZ - 1;
-    B.cyl(3.6, 3.0, 17, M.red, x, 0, z, 28); B.cyl(3.2, 3.5, 0.6, M.sandFine, x, 9, z, 28); B.cyl(3.0, 3.6, 0.8, M.sandFine, x, 16.2, z, 28);
-    ringMerlons(B, x, 17, z, 3.3, 1.0, MERLON_S, M.sandFine); B.chhatri(2.0, 2.6, M.sandFine, x, 17, z, { cols: 6, domeMat: M.marbleWhite });
-    B.solid(x, z, 6.6, 6.6, 0, 18); B.solid(x, z, 6.6, 6.6, PI / 4, 18); }
+  // the flanking towers: tall drums of red stone in stages, a balcony gallery, jharokhas toward the stage, a chhatri on top
+  for (const s of [-1, 1]) { const x = s * (SW + 5), z = BZ - 1.2, r = 3.4, top = 24;
+    B.cyl(r + 0.4, r, top, M.red, x, 0, z, 28); B.cyl(r + 0.7, r + 0.7, 1.0, M.sandFine, x, 0, z, 28);
+    for (const y of [7.2, 15.2]) B.cyl(r + 0.12, r + 0.12, 0.4, M.sandFine, x, y, z, 28);
+    B.cyl(r, r + 0.8, 0.9, M.sandFine, x, top - 2.4, z, 28); B.cyl(r + 0.8, r + 0.8, 0.3, M.sandFine, x, top - 1.5, z, 28);
+    B.cyl(r + 0.1, r + 0.1, 0.9, M.sandFine, x, top - 0.9, z, 28);
+    ringMerlons(B, x, top, z, r + 0.1, 1.0, MERLON_S, M.sandFine); B.chhatri(2.1, 2.8, M.sandFine, x, top, z, { cols: 8, domeMat: M.marbleWhite });
+    const toward = Math.atan2(-x, 6 - z); // jharokhas facing the cavea
+    for (const y of [10.4, 17.6]) jharokha(frame(B, x + sn(toward) * (r + 0.05), 0, z + cs(toward) * (r + 0.05), toward), M, 0, y, 1.8, 1.0, { roof: 'bangla' });
+    B.solid(x, z, 2 * r + 0.6, 2 * r + 0.6, 0, top + 3); B.solid(x, z, 2 * r + 0.6, 2 * r + 0.6, PI / 4, top + 3); }
+  // the parodoi: open passages at the bowl's ends, each with a gateway: a cusped arch on piers, merlons and two chhatris
+  for (const s of [-1, 1]) { const gx = s * 35.5, gz = -8.2, w = 6.2, h = 6.6;
+    B.arch(w, h, 1.0, 1.8, M.sandFine, gx, 0, gz, PI / 2, 'cusped'); B.box(1.8, 0.5, w + 2.6, M.sandFine, gx, h + 1.0, gz);
+    for (let k = 0; k < 5; k++) B.add(MERLON_S, M.sandFine, gx, h + 1.5, gz - 2.8 + k * 1.4, PI / 2);
+    for (const e of [-1, 1]) { B.solid(gx, gz + e * (w / 2 + 0.5), 1.8, 1.0, 0, h + 1.5); B.chhatri(0.9, 1.4, M.sandFine, gx, h + 1.5, gz + e * (w / 2 + 0.5), { cols: 4, domeMat: M.marbleWhite }); }
+    deep(s * 38.5, -14.5); deep(s * 18.8, -7.4); }
   // stage torches, and the one lamp that lights the stage
-  for (const x of [-20, -10, 10, 20]) { B.cyl(0.12, 0.16, 2.2, M.dark, x, YS, SZ0 - 0.6, 6); B.lathe([[0.06, 0], [0.4, 0.18], [0.42, 0.3], [0.001, 0.3]], M.brass, x, YS + 2.2, SZ0 - 0.6, 10); B.lathe([[0.28, 0], [0.2, 0.35], [0.001, 0.9]], M.warm, x, YS + 2.42, SZ0 - 0.6, 8); }
-  if (lightsLeft.n-- > 0) B.light(0, 9, -12, 0xffb070, 140, 0, 70, 0);
-  B.vehicleCircle(RW + 3, YT + 6, true);
+  for (const x of [-20, -10, 10, 20]) { B.cyl(0.12, 0.16, 2.2, M.dark, x, YS, SZ0 - 0.6, 6); B.lathe([[0.06, 0], [0.4, 0.18], [0.42, 0.3], [0.001, 0.3]], M.brass, x, YS + 2.2, SZ0 - 0.6, 10); B.lathe([[0.28, 0], [0.2, 0.35], [0.001, 0.9]], M.warm, x, YS + 2.42, SZ0 - 0.6, 8); B.solid(x, SZ0 - 0.6, 0.35, 0.35, 0, YS + 2.8, YS - 0.2); pool(x, YS, SZ0 - 0.9, 2.8); }
+  if (lightsLeft.n-- > 0) B.light(0, 10, -7, 0xffb070, 160, 0, 75, 0);
+
+  // ---- seats: on every tier, either side of each radial stair, facing the stage
+  const seatsBy = (a, hg, r, y) => { for (const s of [-1, 1]) { const [x0, z0] = P(r, a + s * (hg + 0.3 / r)), [x1, z1] = P(r, a + s * (hg + 1.0 / r)); B.seatRow(x0, z0, x1, z1, y, Math.atan2(-(x0 + x1) / 2, -14 - (z0 + z1) / 2), 0.6, 'bench'); } };
+  for (const a of lowStairs) for (let i = 0; i < N1; i++) seatsBy(a, hgL, R0 + i * T + 0.3, rowL(i));
+  for (const a of upStairs) for (let j = 0; j < N2; j++) seatsBy(a, hgU, RP + j * T + 0.3, rowU(j));
+
+  B.vehicleCircle(RW + 3, YR + 3, true);
   B.done();
   return { x: ax, z: az };
 }
