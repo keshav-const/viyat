@@ -177,6 +177,14 @@ What changed to make it smooth:
     - Technova: the Workshop mezzanine and catwalks, the control tower (a stair inside up to the glazed cab), the habitat modules, the Foundry gantry (a stair in every storey up to a viewing deck at 100 m), a spiral stair round a fuel tank to its crown, and the antenna mast's first platform.
     - The Arena: the pavilion's stair hall, Upper Room and balcony; in the Grand Arena, stairs into the lower stand up to the club walkway, and a stair core to the upper tier and its top rows (one sector, facing the Ground).
     - Cosmos: the Observatory balcony and a new observing gallery at the foot of the dome, a service platform on each Array dish, and a viewing deck off the crater wall at the Great Telescope.
+  - **Staircases are designed** (buildings/stairs.js): straight, dog-leg (two flights and a half landing), imperial (one
+    flight parting into two that return to a gallery) and spiral plans, in solid sandstone with parapets, polished stone
+    with turned balusters and pedestals, timber (stringers, treads and risers, newel posts) or steel (grating, tube
+    rails), at an even 0.18 m rise and 0.29 m going, with landings and stairwells cut in the floors above. They stand in
+    stair halls and cores, on the buildings' axes or in mirrored pairs: twin dog-legs in the fort's audience hall and in
+    both pavilion wings, stair cores in the stadium and the control tower, steel flights in the gantry and mast towers,
+    a spiral in the Observatory. You walk up a staircase smoothly (it is a slope under the treads), steps ease instead
+    of jolting, and going down keeps your feet on the stair. `&stairtest` on Technova shows a yard of every plan.
   - Walls block you (oriented boxes), floors and steps carry you (only within a step of your feet, so you can walk under balconies), and inside a room the camera stays under the ceiling and the daylight dims. Windows and lanterns glow at night.
   - Boards and screens inside show placeholders ("[CONTENT — you supply]") until real content is added.
 

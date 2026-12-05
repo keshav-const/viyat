@@ -77,7 +77,7 @@ function flight(B, F, o, n, y0, sides) {
   // the walking surface: a slope through the treads, from the first nosing to the top
   const [cx, cz] = at(F, 0, L / 2); B.ramp(cx, cz, w + 0.04, L, F.r, y0 + r * 0.5, y0 + H, solidUnder ? (o.depth ?? 1e4) : 0.5); // depth: how far a masonry flight is solid below its treads (stacked stair cores: about 0.6)
   sides.forEach((kind, k) => {
-    const s = k ? 1 : -1, x = s * (w / 2 + (solidUnder ? 0.14 : 0.04));
+    const s = k ? 1 : -1, x = s * (w / 2 + (solidUnder ? 0.14 : 0.04)), xs = s * (w / 2 + 0.1); // the collision's inner face at the stair's edge, not inside it
     if (kind === 'open') return;
     if (kind === 'rail') { // the balustrade follows the line of the nosings, 0.95 m above it
       const T = (z) => y0 + r + z * r / g + 0.95;
@@ -97,7 +97,7 @@ function flight(B, F, o, n, y0, sides) {
     }
     // collision along the side, in pieces that follow the slope (so there is headroom under an open stair)
     const m = Math.max(1, Math.ceil(L / 1.0));
-    for (let k2 = 0; k2 < m; k2++) { const za = k2 * L / m, zb = (k2 + 1) * L / m, [px, pz] = at(F, x, (za + zb) / 2);
+    for (let k2 = 0; k2 < m; k2++) { const za = k2 * L / m, zb = (k2 + 1) * L / m, [px, pz] = at(F, xs, (za + zb) / 2);
       B.solid(px, pz, 0.2, zb - za, F.r, y0 + zb * H / L + 1.05, solidUnder ? base - 0.3 : y0 + za * H / L - 0.3); }
   });
   return { L, H };
@@ -176,7 +176,7 @@ export function staircase(B, opts) {
   B.helix(o.x, o.z, 0.15, R, a0, dir, S, o.y0 + r * 0.5, o.y1, 0.4);
   // the cage: you go in at the bottom (at a0) and out at the top (at a0 + S); a radial wall at the start stops you
   // walking round the wrong way under the last turn
-  const segs = 18, inA = a0, outA = a0 + dir * S, near = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < Math.max(Math.PI / segs * 1.6, 0.55 / R); // a way in and out about 1.2 m wide
+  const segs = 18, inA = a0, outA = a0 + dir * S, near = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < Math.max(Math.PI / segs * 1.6, 0.85 / R); // a way in and out about 1.7 m wide
   for (let k = 0; k < segs; k++) {
     const a = k / segs * Math.PI * 2 + Math.PI / segs, cx = o.x + Math.cos(a) * (R + 0.12), cz = o.z + Math.sin(a) * (R + 0.12), wl = 2 * Math.PI * (R + 0.12) / segs + 0.05, ang = -a + Math.PI / 2;
     const isIn = near(a, inA + dir * 0.3), isOut = near(a, outA - dir * 0.3);
@@ -185,7 +185,7 @@ export function staircase(B, opts) {
     else if (isOut) B.solid(cx, cz, wl, 0.2, ang, o.y1 - 0.1, o.y0 - 0.3);
     else B.solid(cx, cz, wl, 0.2, ang, o.y1 + 1.2, o.y0 - 0.3);
   }
-  { const am = a0 - dir * 0.04, cx = o.x + Math.cos(am) * R / 2, cz = o.z + Math.sin(am) * R / 2; B.solid(cx, cz, R, 0.12, -am, o.y0 + 2 * Math.PI / S * H - 0.35, o.y0 - 0.3); }
+  { const am = a0 - dir * 0.35, cx = o.x + Math.cos(am) * R / 2, cz = o.z + Math.sin(am) * R / 2; B.solid(cx, cz, R, 0.12, -am, o.y0 + Math.max(0.3, Math.min(2.0, (2 * Math.PI - 1.0) / S * H - 0.1)), o.y0 - 0.3); } // low enough to pass over on the next turn
   B.solid(o.x, o.z, 0.3, 0.3, 0, o.y1 + 1.2);
   return { top: [o.x + Math.cos(outA) * R * 0.6, o.z + Math.sin(outA) * R * 0.6], well: { cx: o.x, cz: o.z, w: 2 * R + 0.3, d: 2 * R + 0.3, ry: 0 }, n: o.n, rise: o.rise };
 }
