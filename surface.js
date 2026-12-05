@@ -212,7 +212,7 @@ void main(){
     float rays = 0.35 + 0.65*pow(snoise(vec3(fold*24.0, 0.0, uTime*0.12))*0.5+0.5, 2.0);
     float where = smoothstep(0.1,0.8, snoise(vec3(fold*0.8, 2.0, uTime*0.02))*0.5+0.5)*smoothstep(0.3,-0.5,d.z);
     vec3 ac = mix(vec3(0.15,1.0,0.5), vec3(0.9,0.3,0.55), smoothstep(0.05,0.22,hgt));
-    c += ac*sheet*rays*where*uAurora*(1.0-day)*0.5*(1.0 - uOvercast);
+    c += ac*sheet*rays*where*uAurora*(1.0 - smoothstep(-0.2, -0.06, s.y))*0.5*(1.0 - uOvercast); // only once the sun is well down, never in a low evening sun
   }
   c += vec3(0.55, 0.6, 0.75) * uFlash * 0.35;
   gl_FragColor = vec4(c,1.0);
