@@ -13,7 +13,7 @@ import { buildAstronaut, poseAstronaut, seatAstronaut } from './astronaut.js';
 import { buildRover, createRoverSim, poseRover, SEAT } from './rover.js';
 import { createWater } from './water.js';
 import { ATMO, installAtmosphere } from './atmosphere.js';
-import { createWeather, createRain, canRain } from './weather.js';
+import { createWeather, createRain, canRain, createStars, GALAXY_N, GALAXY_CORE } from './weather.js';
 import { createKit } from './buildings/kit.js';
 import { BUILD } from './buildings/index.js';
 installAtmosphere();
@@ -146,12 +146,52 @@ const clearOf = (W, x, z) => clearOfF(W, x, z);
 // ---------- sky, with day, sunset and night ----------
 const SKY_VERT = `varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }`;
 const SKY_FRAG = `
-uniform vec3 uDZ, uDH, uSH, uNZ, uNH, uSun, uSunCol, uDustCol; uniform float uStars, uClouds, uRing, uAurora, uTime, uHaze, uCover, uOvercast, uDust, uFlash;
+uniform vec3 uDZ, uDH, uSH, uNZ, uNH, uSun, uSunCol, uDustCol; uniform float uStars, uClouds, uRing, uAurora, uTime, uHaze, uCover, uOvercast, uDust, uFlash, uMist, uRain; uniform vec2 uWind; uniform vec3 uFog;
 varying vec3 vDir;
 ${NOISE}
-float h11(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,37.719)))*43758.5453); }
 // Henyey-Greenstein: how much light the air scatters toward you at an angle from the sun
 float hg(float c, float g){ float g2 = g*g; return (1.0 - g2) / (12.566 * pow(1.0 + g2 - 2.0*g*c, 1.5)); }
+// the Milky Way: a faint band round a tilted great circle, clumpy, brightest toward its core, split by a dusty rift
+vec3 milkyWay(vec3 d){
+  vec3 gn = normalize(vec3(${GALAXY_N.join(',')})), core = normalize(vec3(${GALAXY_CORE.join(',')}));
+  vec3 ga = normalize(cross(gn, vec3(0.0,1.0,0.0))), gb = cross(gn, ga);
+  float lat = dot(d, gn), lon = atan(dot(d, gb), dot(d, ga));
+  float k = max(dot(d, core), 0.0), kc = k*k*k;
+  float w = 0.085 + 0.045*snoise(vec3(lon*1.7, 0.5, 3.0)) + 0.1*kc;
+  float off = 0.03*snoise(vec3(lon*1.1, 7.0, 1.0)); // the band wanders a little off its circle
+  float band = exp(-pow((lat - off)/w, 2.0));
+  if (band < 0.01) return vec3(0.0);
+  float cl = f01(d*6.0 + 11.0, 4), fine = f01(d*22.0, 2);
+  float mw = band * (0.25 + 1.1*cl*cl) * (0.75 + 0.5*fine);
+  // the dark rift: a lane of dust down one side of the band, broken and uneven
+  float rc = off + 0.018 + 0.02*snoise(vec3(lon*2.3, 2.0, 5.0));
+  float rift = exp(-pow((lat - rc)/(0.014 + 0.02*f01(d*5.0 + 3.0, 2)), 2.0)) * smoothstep(-0.5, 0.4, sin(lon*0.9 + 1.2));
+  mw *= 1.0 - 0.8*rift*smoothstep(0.25, 0.6, f01(d*14.0 + 5.0, 2));
+  mw *= 1.0 + 2.2*kc; // the bright bulge round the core
+  return mix(vec3(0.7, 0.76, 0.92), vec3(0.98, 0.88, 0.74), clamp(kc*1.3, 0.0, 1.0)) * mw;
+}
+// aurora curtains: two sheets hanging toward the pole, folding and drifting; green below, a faint red-violet top
+vec3 aurora(vec3 d, float t){
+  float lon = atan(d.x, -d.z), y = d.y; vec3 acc = vec3(0.0);
+  for (int i = 0; i < 2; i++) {
+    float fi = float(i), x = lon*(2.0 + fi*0.8) + fi*2.3;
+    // where along the sheet this is: the sheet snakes back and forth, and where it turns we see it edge-on, bright
+    float fx = x + 1.25*snoise(vec3(x*0.6, fi*5.0, t*0.022)) + 0.3*snoise(vec3(x*1.8, fi*3.0 + 2.0, t*0.05));
+    float x2 = x + 0.02, fx2 = x2 + 1.25*snoise(vec3(x2*0.6, fi*5.0, t*0.022)) + 0.3*snoise(vec3(x2*1.8, fi*3.0 + 2.0, t*0.05));
+    float fold = clamp(0.5/(abs(fx2 - fx)/0.02 + 0.2), 0.3, 2.2);
+    float base = 0.04 + 0.11*f01(vec3(fx*0.5, fi*7.0 + 1.0, t*0.018), 2) + fi*0.03;
+    float top = base + 0.08 + 0.34*f01(vec3(fx*0.4, fi*9.0 + 4.0, t*0.013), 2);
+    float h = (y - base)/(top - base);
+    if (h < -0.2 || h > 1.5) continue;
+    float prof = smoothstep(-0.06, 0.03, h) * (0.25 + 0.75*exp(-max(h, 0.0)*2.6)) * (1.0 - smoothstep(0.75, 1.45, h));
+    float rays = 0.35 + 1.0*pow(f01(vec3(fx*15.0, fi*11.0, t*0.18), 2), 1.8); // fine vertical rays
+    float lit = smoothstep(0.28, 0.66, f01(vec3(fx*0.7, fi*13.0, t*0.035), 2)); // some lengths glow, others fade out
+    vec3 col = mix(vec3(0.1, 1.0, 0.42), vec3(0.55, 0.22, 0.65), smoothstep(0.5, 1.2, h));
+    col = mix(col, vec3(0.9, 0.25, 0.32), smoothstep(0.95, 1.4, h)*0.5);
+    acc += col * prof * rays * lit * fold * (1.0 - fi*0.4);
+  }
+  return acc * smoothstep(0.45, -0.35, d.z) * (0.55 + 0.45*f01(vec3(lon*1.2, 4.0, t*0.01), 2));
+}
 void main(){
   vec3 d = normalize(vDir); float y = d.y, yy = clamp(y, 0.0, 1.0); vec3 s = normalize(uSun);
   float day = smoothstep(-0.08, 0.3, s.y), set = smoothstep(-0.2, 0.0, s.y)*(1.0 - smoothstep(0.06, 0.42, s.y));
@@ -167,55 +207,73 @@ void main(){
   c += uSunCol * (hg(cosT, 0.8) * 0.5 + hg(cosT, 0.35) * 0.35) * uHaze * vis * (0.25 + 0.75*day + set) * (0.6 + 0.4*exp(-yy*3.0));
   // at sunset the low sky on the sun's side burns orange
   c = mix(c, uSH * 1.15, set * toward * exp(-yy * 3.5) * 0.65);
+  // the starlight between the stars: the Milky Way (the stars themselves are points behind this dome)
+  float st = clamp((uStars + (1.0 - day)*0.9) * (1.0 - (1.0 - uStars)*smoothstep(-0.12, 0.02, s.y)) * (1.0 - uOvercast) * (1.0 - uDust) * (1.0 - 0.6*uMist), 0.0, 1.0);
+  if (st > 0.02 && y > -0.02) c += milkyWay(d) * 0.022 * st * st * smoothstep(-0.02, 0.2, y) * (1.0 - 0.5*smoothstep(0.0, 0.6, uHaze)*exp(-yy*5.0));
   // the disc
   c += uSunCol * smoothstep(0.99955, 0.9997, cosT) * 30.0 * smoothstep(-0.03, 0.01, y);
+  float alpha = 1.0 - smoothstep(-0.03, 0.01, y); // how much of the stars behind is hidden: the ground, and cloud
   c = mix(c, hor*0.5, smoothstep(0.0, -0.25, y));
-  // the weather: a grey overcast flattens the sky and hides the sun; blown dust turns it brown
-  vec3 grey = mix(hor, vec3(dot(hor, vec3(0.3, 0.55, 0.15))), 0.85) * (0.5 + 0.3*day) * (0.88 + 0.12*yy) * (1.0 - 0.3*uOvercast*uOvercast);
+  // the weather: a grey overcast flattens the sky and hides the sun; blown dust turns it brown; mist pales the low sky
+  vec3 grey = mix(hor, vec3(dot(hor, vec3(0.3, 0.55, 0.15))), 0.85) * (0.5 + 0.3*day) * (0.88 + 0.12*yy) * (1.0 - 0.3*uOvercast*uOvercast) * (1.0 - 0.3*uRain);
   c = mix(c, grey, uOvercast*0.92);
-  c = mix(c, uDustCol * (0.06 + 0.94*day) * (1.2 - 0.5*yy), uDust*0.85);
-  float st = (uStars + (1.0 - day)*0.9) * (1.0 - uOvercast) * (1.0 - uDust);
-  if (st > 0.0) { vec3 g = floor(d*420.0); float h = h11(g); float tw = 0.7+0.3*sin(uTime*2.0+h*50.0); c += vec3(0.95,0.97,1.0)*step(0.9965,h)*(h-0.9965)/0.0035*1.6*min(st,1.0)*tw*smoothstep(-0.02,0.15,y); }
-  if (uClouds > 0.0 && y > 0.0) {
-    // a cloud deck: big shapes with finer billows, lit from the sun's side, with bright edges toward the sun
-    vec2 uv = d.xz/(y + 0.1)*1.2 + vec2(uTime*0.004, uTime*0.0015);
-    float n = fbm(vec3(uv*1.0, 3.0), 5)*0.5 + 0.5;
-    float n2 = fbm(vec3(uv*3.1 + 7.0, 5.0 + uTime*0.01), 3)*0.5 + 0.5;
-    // how much of the sky is cloud: the threshold falls as the cover grows, until the deck closes over
-    float lo = mix(0.66, 0.2, uCover), dens = smoothstep(lo, lo + mix(0.3, 0.45, uCover), n*0.82 + n2*0.24);
-    vec2 toS = normalize(s.xz + 1e-4) * 0.09;
-    float nl = fbm(vec3((uv + toS)*1.0, 3.0), 5)*0.5 + 0.5;
-    float lit = clamp(0.55 + (n - nl)*5.0, 0.0, 1.0);
-    vec3 shadowC = mix(hor, zen, 0.35) * 0.78 * (1.0 - 0.4*uOvercast);
-    vec3 litC = mix(vec3(1.0, 0.97, 0.93), uSunCol, 0.35) * (0.95 + 0.25*day) * (1.0 - 0.5*uOvercast);
-    vec3 cc = mix(shadowC, litC, lit * (0.35 + 0.65*day));
-    cc = mix(cc, uSH*1.35, set * (0.4 + 0.6*toward) * lit * 0.8);
-    cc += uSunCol * pow(max(cosT, 0.0), 10.0) * (1.0 - dens) * 1.6 * vis * (1.0 - uOvercast);
-    cc = mix(cc, grey * (0.9 + 0.2*n), uOvercast*0.85); // under a closed deck the clouds run together, grey
-    cc += vec3(0.75, 0.8, 1.0) * uFlash * (0.4 + 0.6*dens); // lightning inside the cloud
-    cc *= 0.06 + 0.94*smoothstep(-0.12, 0.12, s.y);
-    cc = mix(cc, hor, (1.0 - smoothstep(0.0, 0.25, y)) * 0.65);
-    c = mix(c, cc, dens * uClouds * smoothstep(0.0, 0.1, y));
+  if (uDust > 0.01) { // a storm: brown, thick at the horizon, swirling
+    vec3 q = vec3(d.x*2.2 + uWind.x*12.0, y*5.0 - uTime*0.01, d.z*2.2 + uWind.y*12.0);
+    vec3 wq3 = vec3(snoise(q*0.5 + 3.0), snoise(q*0.5 + 8.0 + uTime*0.03), snoise(q*0.5 + 13.0));
+    float sw = f01(q*vec3(1.0, 1.8, 1.0) + 0.45*wq3, 4); // billows of dust rolling on the wind
+    vec3 dc = uDustCol * (0.06 + 0.94*day) * (1.2 - 0.5*yy) * (0.62 + 0.7*sw) * mix(vec3(1.0), vec3(1.05, 0.95, 0.82), sw);
+    c = mix(c, dc, uDust * (0.75 + 0.25*exp(-yy*4.0)));
   }
+  c = mix(c, vec3(0.74, 0.74, 0.72)*(0.1 + 0.9*day)*(0.85 + 0.15*day), uMist*exp(-yy*7.0)*0.75);
+  if (uClouds > 0.0 && y > 0.0) {
+    float sl = 0.035 + 0.965*smoothstep(-0.12, 0.12, s.y);
+    vec2 pl = d.xz/(y + 0.12);
+    vec3 litC = mix(vec3(1.0, 0.97, 0.93), uSunCol, 0.35) * (0.95 + 0.25*day) * (1.0 - 0.5*uOvercast);
+    // high, thin streaks of ice cloud, combed out by the wind (only when the sky is not closed over)
+    vec2 hv = pl*0.45 + uWind*0.6; hv = vec2(hv.x*0.8 + hv.y*0.6, -hv.x*0.6 + hv.y*0.8) * vec2(0.35, 2.4);
+    float ci = smoothstep(0.58, 0.9, f01(vec3(hv, 9.0 + uTime*0.002), 4)) * (1.0 - uOvercast) * (0.25 + 0.5*(1.0 - uCover)) * smoothstep(0.02, 0.2, y);
+    c = mix(c, litC * (0.75 + 0.35*pow(max(cosT, 0.0), 6.0)) * sl + uSH*set*0.6, ci * uClouds * 0.55);
+    // the main deck: heaped, lopsided shapes (the noise is pushed about by itself), drifting with the wind
+    vec2 uv = pl*0.62 + uWind + vec2(uTime*0.0012, uTime*0.0005);
+    vec2 wq = vec2(snoise(vec3(uv*0.4, 1.0)), snoise(vec3(uv*0.4 + 5.2, 2.0)));
+    vec2 uw = uv + wq*0.22;
+    float n = f01(vec3(uw, 3.0 + uTime*0.003), 4);
+    float bil = f01(vec3(uw*3.4 + 7.0, 5.0 + uTime*0.008), 3); // smaller billows heaped on the big shapes
+    float field = n*0.84 + bil*0.24 + 0.05*snoise(vec3(uw*10.0, 2.0));
+    float lo = mix(0.72, 0.4, pow(uCover, 1.4)), dens = smoothstep(lo, lo + mix(0.07, 0.24, uCover), field);
+    float thick = clamp((field - lo)/0.19, 0.0, 1.0); // how deep the cloud is: deep cloud shows a dark base from below
+    vec2 toS = normalize(s.xz + 1e-4) * 0.07;
+    float nl = f01(vec3(uw + toS, 3.0 + uTime*0.003), 4)*0.84 + bil*0.24;
+    float lit = clamp(0.5 + (field - nl)*5.0, 0.0, 1.0); // the sunward side of each heap is lit
+    vec3 baseC = mix(hor, zen, 0.3) * mix(vec3(0.55, 0.57, 0.63), vec3(0.36, 0.38, 0.43), uRain) * (1.0 - 0.3*uOvercast);
+    vec3 cc = mix(litC, baseC, pow(thick, 0.7) * (0.6 + 0.4*(1.0 - lit)));
+    cc = mix(cc, litC * 1.12, lit * (1.0 - thick) * 0.6 * day);
+    float rim = dens * (1.0 - thick)*(1.0 - thick); // thin edges glow, most of all toward the sun
+    cc += uSunCol * rim * (0.3 + 2.4*pow(max(cosT, 0.0), 8.0)) * vis * (1.0 - uOvercast);
+    cc = mix(cc, uSH*1.4, set * (0.35 + 0.65*toward) * (1.0 - 0.7*thick) * 0.85);
+    cc = mix(cc, grey * (0.8 + 0.35*n - 0.22*thick), uOvercast*0.85); // under a closed deck the clouds run together, soft and grey
+    cc += vec3(0.75, 0.8, 1.0) * uFlash * (0.4 + 0.6*dens); // lightning inside the cloud
+    cc *= sl;
+    cc = mix(cc, mix(hor, grey, uOvercast), (1.0 - smoothstep(0.0, 0.25, y)) * 0.6);
+    float k = dens * uClouds * smoothstep(0.0, 0.1, y);
+    c = mix(c, cc, k);
+    alpha = max(alpha, max(k, ci*uClouds*0.5));
+    // rain: grey shafts hang under the cloud toward the horizon
+    if (uRain > 0.01) c = mix(c, grey*0.8, uRain * exp(-yy*5.0) * (0.35 + 0.35*snoise(vec3(d.x*5.0 + uWind.x*20.0, d.z*5.0 + uWind.y*20.0, uTime*0.02))));
+  }
+  // in thick weather the low sky melts into the air over the land (the fog's colour), so the hills do not stand out pale against it
+  c = mix(c, uFog, clamp(uOvercast + uMist + uDust, 0.0, 1.0) * exp(-yy*5.0));
   if (uRing > 0.0) {
     vec3 n = normalize(vec3(0.25,0.42,1.0)); float r = dot(d,n);
     float band = smoothstep(0.11,0.105,abs(r-0.02));
     float rings = 0.55+0.45*sin(r*340.0)*sin(r*97.0);
     c += vec3(0.85,0.88,0.95)*band*rings*0.5*smoothstep(-0.02,0.05,y)*(0.3+0.7*vis);
   }
-  if (uAurora > 0.0 && y > 0.0) {
-    float lon = atan(d.x,-d.z);
-    float fold = lon*3.0 + 0.6*snoise(vec3(lon*1.5, 0.0, uTime*0.03));
-    float base = 0.08 + 0.05*snoise(vec3(fold*2.0, 1.0, uTime*0.05));
-    float hgt = y - base;
-    float sheet = smoothstep(0.0, 0.02, hgt)*exp(-max(hgt,0.0)*7.0);
-    float rays = 0.35 + 0.65*pow(snoise(vec3(fold*24.0, 0.0, uTime*0.12))*0.5+0.5, 2.0);
-    float where = smoothstep(0.1,0.8, snoise(vec3(fold*0.8, 2.0, uTime*0.02))*0.5+0.5)*smoothstep(0.3,-0.5,d.z);
-    vec3 ac = mix(vec3(0.15,1.0,0.5), vec3(0.9,0.3,0.55), smoothstep(0.05,0.22,hgt));
-    c += ac*sheet*rays*where*uAurora*(1.0 - smoothstep(-0.2, -0.06, s.y))*0.5*(1.0 - uOvercast); // only once the sun is well down, never in a low evening sun
-  }
+  // only once the sun is well down, never in a low evening sun
+  float aur = uAurora * (1.0 - smoothstep(-0.2, -0.06, s.y)) * (1.0 - uOvercast) * (1.0 - alpha);
+  if (aur > 0.0 && y > 0.0) c += aurora(d, uTime) * aur * 0.6;
   c += vec3(0.55, 0.6, 0.75) * uFlash * 0.35;
-  gl_FragColor = vec4(c,1.0);
+  gl_FragColor = vec4(c, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -437,9 +495,13 @@ export function createSurface(renderer, key, opts = {}) {
   scene.fog = new THREE.FogExp2(0x000000, W.fog);
   const sunDir = new THREE.Vector3(...(opts.sun ? opts.sun.toArray() : S.sun)).normalize();
   const col = (h) => new THREE.Color(h);
-  const skyU = { uDZ: { value: col(S.dayZen) }, uDH: { value: col(S.dayHor) }, uSH: { value: col(S.setHor) }, uNZ: { value: col(S.nightZen) }, uNH: { value: col(S.nightHor) }, uSun: { value: sunDir }, uSunCol: { value: new THREE.Color(...S.sunCol) }, uStars: { value: S.stars }, uClouds: { value: S.clouds }, uRing: { value: S.ring }, uAurora: { value: S.aurora }, uTime: { value: 0 }, uHaze: { value: S.haze ?? 1 }, uCover: { value: 0.45 }, uOvercast: { value: 0 }, uDust: { value: 0 }, uFlash: { value: 0 }, uDustCol: { value: new THREE.Color(...(W.stormCol || W.dustCol)) } };
+  const skyU = { uDZ: { value: col(S.dayZen) }, uDH: { value: col(S.dayHor) }, uSH: { value: col(S.setHor) }, uNZ: { value: col(S.nightZen) }, uNH: { value: col(S.nightHor) }, uSun: { value: sunDir }, uSunCol: { value: new THREE.Color(...S.sunCol) }, uStars: { value: S.stars }, uClouds: { value: S.clouds }, uRing: { value: S.ring }, uAurora: { value: S.aurora }, uTime: { value: 0 }, uHaze: { value: S.haze ?? 1 }, uCover: { value: 0.45 }, uOvercast: { value: 0 }, uDust: { value: 0 }, uFlash: { value: 0 }, uDustCol: { value: new THREE.Color(...(W.stormCol || W.dustCol)) }, uWind: { value: new THREE.Vector2() }, uMist: { value: 0 }, uRain: { value: 0 }, uFog: { value: new THREE.Color() } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false }));
   sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
+  // the stars: points behind the sky dome, which lets them through where the sky is clear; they follow the eye
+  sky.material.blending = THREE.CustomBlending; sky.material.blendSrc = THREE.OneFactor; sky.material.blendDst = THREE.OneMinusSrcAlphaFactor;
+  const stars = createStars({ seed: 11, px: renderer.getPixelRatio() }); stars.u.uLim.value = 6.6 + 0.7 * S.stars; stars.u.uTw.value = (S.haze ?? 1) > 0 ? 1 : 0; scene.add(stars.points);
+  const skyWind = new THREE.Vector2(); // where the clouds have drifted to, carried by the wind
   const pm = new THREE.PMREMGenerator(renderer); const envScene = new THREE.Scene(); envScene.add(sky.clone()); let envDir = null, envTex = null;
 
   let q = opts.q || { shadows: true, shadowMap: 2048, grass: { r: 46, sp: 0.42, far: 190, fsp: 1.45, blades: 8, fold: true }, flowers: true, crad: 3, farSeg: 400, relief: 260, tiles: 4, lod: [140, 450], drawFar: 1150, motes: 1500, inflight: 4, workers: 2 };
@@ -649,7 +711,7 @@ export function createSurface(renderer, key, opts = {}) {
 
   // ---------- day and night ----------
   let day = 1, night = 0, indoor = 0; // indoor: 0 outside, 1 inside a room (eased)
-  const tmpC = new THREE.Color(), tmpC2 = new THREE.Color();
+  const tmpC = new THREE.Color(), tmpC2 = new THREE.Color(); const tmpV2 = new THREE.Vector2();
   function applySun() {
     const e = sunDir.y;
     day = ss(-0.08, 0.3, e); night = 1 - ss(-0.2, 0.04, e);
@@ -672,13 +734,15 @@ export function createSurface(renderer, key, opts = {}) {
     ATMO.p.x = 1 / ((W.airH || 450) * wx.low); ATMO.p.y = W.airY ?? 0; ATMO.p.z = 6;
     scene.environmentIntensity = (0.12 + 0.55 * day) * (1 - 0.7 * indoor) * (1 - 0.45 * wx.overcast) * (1 - 0.25 * wx.rain);
     hemi.intensity *= 1 - 0.6 * indoor;
-    renderer.toneMappingExposure = W.expo * (1 + 0.55 * night) * (1 - 0.3 * wx.overcast); // a grey day is a dim one
+    renderer.toneMappingExposure = W.expo * (1 + 0.55 * night) * (1 - 0.3 * wx.overcast) * (1 - 0.18 * wx.rain); // a grey day is a dim one, a wet one dimmer
     for (const l of lamps) { if (l.light) l.light.intensity = l.night !== undefined ? (l.day ?? 0) + ((l.night) - (l.day ?? 0)) * night : l.light.intensity; else if (l.mat) l.mat.emissiveIntensity = l.day + (l.night - l.day) * night; }
     for (const sp of lights) sp.intensity = night * 2600;
     astro.spot.intensity = night * 60; astro.lampM.color.setScalar(0.3 + night * 5);
     for (const lm of lander.userData.lamps) lm.material.color.setScalar(0.3 + night * 6);
     skyU.uCover.value = wx.cover; skyU.uOvercast.value = wx.overcast; skyU.uDust.value = wx.dust; skyU.uFlash.value = flash;
     skyU.uClouds.value = S.clouds > 0 ? S.clouds + (1 - S.clouds) * wx.overcast : 0;
+    skyU.uMist.value = wx.mist; skyU.uRain.value = wx.rain; skyU.uFog.value.copy(scene.fog.color);
+    stars.u.uSt.value = Math.min(1, (S.stars + (1 - day) * 0.9) * (1 - (1 - S.stars) * ss(-0.12, 0.02, e)) * (1 - wx.overcast) * (1 - wx.dust) * (1 - 0.6 * wx.mist)); // the same as the sky shader's st
     // the light reflected in things follows the sky: redrawn as the sun moves or the weather changes
     if (!envDir || envDir.angleTo(sunDir) > 0.06 || Math.abs(wx.overcast + wx.dust - envW) > 0.08) {
       envDir = sunDir.clone(); envW = wx.overcast + wx.dust; const fl = skyU.uFlash.value; skyU.uFlash.value = 0; const old = envTex; envTex = pm.fromScene(envScene, 0.04).texture; scene.environment = envTex; if (old) old.dispose(); skyU.uFlash.value = fl;
@@ -965,6 +1029,8 @@ export function createSurface(renderer, key, opts = {}) {
       }
       { const inside = st.phase === 'walk' && zoneAt(st.pos.x, st.pos.z, st.pos.y) ? 1 : 0; indoor += (inside - indoor) * (1 - Math.exp(-dt * 2.5)); }
       sky.position.copy(camera.position);
+      stars.points.position.copy(camera.position); stars.u.uTime.value = t;
+      skyWind.addScaledVector(tmpV2.set(windNow.x, windNow.z), dt * 0.00035); skyU.uWind.value.copy(skyWind);
       sun.position.copy(focus).addScaledVector(sunDir.y > 0 ? sunDir : new THREE.Vector3(sunDir.x, 0.05, sunDir.z).normalize(), 400); sun.target.position.copy(focus);
       // stream the land, the plants and the rocks around you
       terrain.update(focus); scatter.update(focus); for (const c of covers) c.update(camera.position);
@@ -980,7 +1046,7 @@ export function createSurface(renderer, key, opts = {}) {
       st.roverFar = st.phase === 'walk' && (!roverOut || st.pos.distanceTo(rv.s.pos) > 30);
     },
     dispose() {
-      terrain.dispose(); scatter.dispose(); if (rain) rain.dispose(); covers.forEach((c) => c.dispose()); pool.dispose(); if (water) water.dispose();
+      terrain.dispose(); scatter.dispose(); if (rain) rain.dispose(); stars.dispose(); covers.forEach((c) => c.dispose()); pool.dispose(); if (water) water.dispose();
       scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
       if (envTex) envTex.dispose(); pm.dispose(); renderer.toneMappingExposure = 1.0;
     },

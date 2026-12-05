@@ -248,11 +248,12 @@ void main(){
   float lon = atan(vP.z,vP.x);
   float curtain = 0.35+0.65*smoothstep(-0.2,0.8,snoise(vec3(lon*9.0, lat*14.0, uTime*0.12)));
   vec3 up = normalize(vWP-uCenter); vec3 L = normalize(uSun-uCenter);
-  float night = smoothstep(0.15,-0.25,dot(up,L));
+  float night = smoothstep(-0.05,-0.3,dot(up,L)); // the night side only: nothing on the day side or the twilight line
   vec3 V = normalize(cameraPosition - vWP);
   float edge = 0.35+1.2*pow(1.0-abs(dot(normalize(vWN),V)),2.0);
   vec3 col = mix(vec3(0.15,1.0,0.42), vec3(1.0,0.22,0.32), smoothstep(0.80,0.90,lat+wob*2.0));
-  gl_FragColor = vec4(col*band*curtain*edge*(night*1.3+0.08),1.0);
+  if (night <= 0.0) discard;
+  gl_FragColor = vec4(col*band*curtain*edge*night*1.3,1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
