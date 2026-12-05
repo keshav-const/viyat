@@ -10,6 +10,7 @@
 //   seatAstronaut(a, steer, dt)                                 in the rover's driving seat
 //   a.gait.phase: the stride phase in cycles (two steps per cycle); a.gait.bob: the pelvis bob in metres
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { label } from './parts.js';
 
@@ -175,10 +176,43 @@ export function buildAstronaut() {
   glove(armL, -1, accent); glove(armR, 1, amber);
   // lights for the dark: helmet lamps
   const spot = new THREE.SpotLight(0xfff2e0, 0, 40, 0.5, 0.5, 1.5); spot.position.set(0, 0.27, -0.12); spot.target.position.set(0, -0.6, -4); head.add(spot, spot.target);
+  mergeStatic(root, new Set(lamps));
   const a = { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, t: 0 };
   a.gait = { phase: 0, airT: 0, airK: 0, landT: 0, lead: 1, yawPrev: null, roll: 0, speed: 0, bound: 0, vy0: 1, lastVy: 0, bob: 0, init: false };
   a.P = { cur: {}, g: {}, air: {}, sit: {} };
   return a;
+}
+
+// The suit is built from many small pieces; drawn one by one (and again for the shadow) they cost a draw call
+// each. Every joint group's own pieces never move relative to it, so they are merged per material into one mesh
+// per joint: the same look and animation for a fraction of the draw calls.
+function mergeStatic(root, keep) {
+  const groups = []; root.traverse((o) => { if (!o.isMesh) groups.push(o); });
+  for (const g of groups) {
+    const by = new Map();
+    for (const c of g.children) {
+      if (!c.isMesh || c.children.length || keep.has(c)) continue;
+      const k = c.material.uuid + (c.castShadow ? 's' : 'n');
+      if (!by.has(k)) by.set(k, []); by.get(k).push(c);
+    }
+    for (const list of by.values()) {
+      if (list.length < 2) continue;
+      const geos = list.map((m) => {
+        m.updateMatrix(); let geo = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+        for (const n of Object.keys(geo.attributes)) if (!['position', 'normal', 'uv'].includes(n)) geo.deleteAttribute(n);
+        if (!geo.attributes.uv) geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 2), 2));
+        if (!geo.attributes.normal) geo.computeVertexNormals();
+        return geo.applyMatrix4(m.matrix);
+      });
+      const merged = mergeGeometries(geos, false); if (!merged) continue;
+      const m = new THREE.Mesh(merged, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow;
+      for (const c of list) { g.remove(c); c.geometry.dispose(); }
+      for (const geo of geos) geo.dispose();
+      g.add(m);
+    }
+  }
+  // small pieces (finger segments, rings, lamp pods) cast no shadow you could see: leave them out of the shadow pass
+  root.traverse((o) => { if (o.isMesh) { o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius < 0.06) o.castShadow = false; } });
 }
 
 // ---------- the pose channels ----------
