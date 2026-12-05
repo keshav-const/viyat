@@ -90,7 +90,7 @@ export const FIELDS = {
       const dg = Math.hypot((x - GROUND[0]) / 1.12, z - GROUND[1]), db = Math.hypot((x - GRAND[0]) / 1.25, z - GRAND[1]);
       const fl = ss(0.48, 0.58, fbm(x * 0.003 + 7, z * 0.003 + 2, 3, 35)) * (1 - ss(0.25, 0.4, slope));
       const dpv = Math.hypot(Math.max(Math.abs(x - GROUND[0]) - 30, 0), Math.max(Math.abs(z - GROUND[1] + 105) - 13, 0));
-      return [fl, Math.max(ss(80, 76, dg), ss(150, 144, db), ss(3, 0, dpv)), ss(-11, -13.5, h)];
+      return [fl, Math.max(ss(80, 76, dg), ss(226, 218, Math.hypot(x - GRAND[0], z - GRAND[1])), ss(3, 0, dpv)), ss(-11, -13.5, h)];
     },
     cover(x, z, h, slope, m) { const g = (1 - m[1]) * (1 - m[2]) * ss(0.45, 0.3, slope) * ss(260, 220, h); return [g, m[0] * (1 - m[1]) * (1 - m[2]), fbm(x * 0.01, z * 0.01, 2, 38)]; },
     scatter: [

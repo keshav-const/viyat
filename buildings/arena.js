@@ -352,7 +352,8 @@ function sideStand(ctx, kit, M, K, count, x, z) {
   const ry = Math.atan2(GROUND[0] - x, GROUND[1] - z);
   const B = kit.building(x, z, ry, ctx.at(x, z) - 0.2);
   const W = 30, rows = 8, run = 0.9, rise = 0.42, z0 = 3.6; // front row at z0, rows climb towards -z
-  for (let i = 0; i < rows; i++) { const top = 0.5 + rise * i, zc = z0 - i * run; B.slab(W, run, top + 0.3, K.concrete, 0, top, zc); seatRow(B, M, -W / 2 + 0.4, W / 2 - 0.4, top, zc + 0.05); }
+  for (let i = 0; i < rows; i++) { const top = 0.5 + rise * i, zc = z0 - i * run; B.slab(W, run, top + 0.3, K.concrete, 0, top, zc); seatRow(B, M, -W / 2 + 0.4, W / 2 - 0.4, top, zc + 0.05);
+    for (const sx of [-1, 1]) B.seatRow(sx * (W / 2 - 0.5), zc + 0.05, sx * (W / 2 - 3.5), zc + 0.05, top + 0.44, 0, 0.6, 'bench'); } // seats to sit on, near the ends of each row
   const back = z0 - rows * run + run / 2, hT = 0.5 + rise * rows;
   B.box(W + 0.8, hT + 3.4, 0.5, M.brick, 0, 0, back - 0.25); B.box(W + 1.0, 0.3, 0.7, M.stone, 0, hT + 3.4, back - 0.25);
   for (const s of [-1, 1]) { B.box(0.5, hT + 1.0, rows * run + 0.9, M.brick, s * (W / 2 + 0.15), 0, (z0 + back) / 2 + 0.2); B.box(0.7, 0.25, rows * run + 1.1, M.stone, s * (W / 2 + 0.15), hT + 1.0, (z0 + back) / 2 + 0.2); }
@@ -722,253 +723,392 @@ function festoons(ctx, kit, M, count) {
 }
 
 // ---------- The Grand Arena ----------
+// A super-stadium for athletics and football. Its plan is a rounded rectangle (straight sides, quarter-circle corners)
+// and every line of the bowl is an offset of the pitch wall, so a point is given by its cell (one structural bay of
+// the ring), how far out it lies (s, metres from the pitch wall) and its offset across the bay (w). 78 bays: 12 m on the
+// sides, 13 to a corner. Each bay line carries a raker beam under the tiers, a leaning column of the steel
+// exoskeleton outside and a spoke of the cable roof above.
+// Section, from the pitch outward: the lower tier (24 rows) rises from the pitch wall; behind it the ground concourse
+// (L1, +6 m, on a podium reached by grand stairs) under the middle tier (14 rows) and its concourse (L2, +18 m); over
+// them the steep upper tier (26 rows) with the top concourse (L3, +31.8 m) under its back. Vomitories lead from each
+// concourse into its tier; helical ramp towers at the four corners climb from the podium to L2 and L3. A spoke-wheel
+// roof (a compression ring on the exoskeleton, a tension ring over the pitch edge carrying the floodlight gantry, radial
+// cables) holds a translucent membrane over the stands; twisted metal ribbons wrap the concourses as the facade.
+// Walking: each tier is a sloping floor from its front row to its back (as a stair is), cut round the vomitory tunnels;
+// the concourses are flat floors, rooms for the camera; rails and parapets are walls.
+let GMAT = null;
+function grandMaterials(K) {
+  if (GMAT) return GMAT;
+  const DS = THREE.DoubleSide;
+  const S = (o, glow) => { const m = new THREE.MeshStandardMaterial({ side: DS, ...o }); if (glow) m.userData.glow = glow; return m; };
+  GMAT = {
+    fin: S({ color: 0xe9e1d2, roughness: 0.3, metalness: 0.6, emissive: 0xffc488, emissiveIntensity: 0 }, [0, 0.16]),
+    steel: S({ color: 0xeef0f1, roughness: 0.38, metalness: 0.4 }),
+    membrane: S({ color: 0xf7f4ee, roughness: 0.5, transparent: true, opacity: 0.52, depthWrite: false, emissive: 0xfff3e0, emissiveIntensity: 0 }, [0, 0.16]),
+    strip: S({ color: 0x202020, emissive: 0xfff0d8, emissiveIntensity: 1 }, [0.8, 3.0]),
+    led: S({ color: 0x0c0c0c, emissive: 0xffb45a, emissiveIntensity: 1 }, [0.9, 2.0]),
+    flood: S({ color: 0x303030, emissive: 0xfffbf0, emissiveIntensity: 1 }, [0.5, 7]),
+    track: S({ color: 0xa4432e, roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -1 }),
+    apron: S({ color: 0x587a42, roughness: 0.95 }),
+    line: S({ color: 0xf2f2ee, roughness: 0.6, polygonOffset: true, polygonOffsetFactor: -3 }),
+    podium: (() => { const m = K.concrete.clone(); m.color.set(0xeadfcd); m.side = DS; return m; })(),
+  };
+  return GMAT;
+}
+
 function grand(ctx, kit, M, K, count) {
-  const [bx, bz] = GRAND, KX = 1.25, N = 200;
-  const B = kit.building(bx, bz, 0, A_BY);
-  const Q = quads();
-  const E = (th, r, y) => [KX * r * Math.cos(th), y, r * Math.sin(th)];
-  const TH = (k) => k / N * PI * 2;
-  const arc = (k, r) => Math.hypot(KX * r * (Math.cos(TH(k + 1)) - Math.cos(TH(k))), r * (Math.sin(TH(k + 1)) - Math.sin(TH(k))));
-  // a vertical wall or a sloped band between two profile points, all round (or over a range of segments)
-  const band = (mat, r0, y0, r1, y1, k0 = 0, k1 = N) => { for (let k = k0; k < k1; k++) Q.quad(mat, E(TH(k), r0, y0), E(TH(k + 1), r0, y0), E(TH(k + 1), r1, y1), E(TH(k), r1, y1)); };
+  const [bx, bz] = GRAND, RY = Math.atan2(GROUND[0] - bx, GROUND[1] - bz); // the main front (local +z) faces the Ground
+  const B = kit.building(bx, bz, RY, A_BY), Q = quads(), G = grandMaterials(K);
+  const Lx = 60, Lz = 18, R0 = 48; // the pitch wall: straights of 2Lx and 2Lz between corners of radius R0
 
-  // the turf, the pitch wall with its LED ribbon
-  { const g = new THREE.CircleGeometry(1, 128); g.applyMatrix4(new THREE.Matrix4().makeRotationX(-PI / 2)); g.applyMatrix4(new THREE.Matrix4().makeScale(KX * 156, 1, 156)); B.add(g, M.turf, 0, 0.12, 0); }
-  band(M.standC, 156, 0, 156, 1.48); band(M.ribbon, 155.9, 0.35, 155.9, 1.25); band(M.standC, 156, 1.48, 157, 1.48);
+  // ---- the bays ----
+  const cells = [];
+  const mk = (c) => {
+    c.t = [-c.n[1], c.n[0]]; c.ang = Math.atan2(c.n[0], c.n[1]); c.face = Math.atan2(-c.n[0], -c.n[1]);
+    c.P = (s, w) => { const r = (R0 + s) * c.kk; return [c.q[0] + c.n[0] * r + c.t[0] * w, c.q[1] + c.n[1] * r + c.t[1] * w]; };
+    c.V = (s, w, y) => { const p = c.P(s, w); return [p[0], y, p[1]]; };
+    return c;
+  };
+  const side = (a0, a1, n, k, name) => { for (let i = 0; i < k; i++) { const l = (t) => [a0[0] + (a1[0] - a0[0]) * t, a0[1] + (a1[1] - a0[1]) * t], a = l(i / k), b = l((i + 1) / k), h = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
+    cells.push(mk({ side: true, name, n, q: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], kk: 1, hw: () => h, i, k, off: (i + 0.5 - k / 2) * 2 * h })); } };
+  const corner = (o, p, k) => { for (let i = 0; i < k; i++) { const p0 = p + i * PI / 2 / k, p1 = p0 + PI / 2 / k, pm = (p0 + p1) / 2, hs = Math.sin((p1 - p0) / 2);
+    cells.push(mk({ side: false, n: [Math.cos(pm), Math.sin(pm)], q: o, kk: Math.cos((p1 - p0) / 2), hw: (s) => (R0 + s) * hs, i, k })); } };
+  side([Lx, -Lz], [Lx, Lz], [1, 0], 3, 'E'); corner([Lx, Lz], 0, 13); side([Lx, Lz], [-Lx, Lz], [0, 1], 10, 'N'); corner([-Lx, Lz], PI / 2, 13);
+  side([-Lx, Lz], [-Lx, -Lz], [-1, 0], 3, 'W'); corner([-Lx, -Lz], PI, 13); side([-Lx, -Lz], [Lx, -Lz], [0, -1], 10, 'S'); corner([Lx, -Lz], PI * 1.5, 13);
+  cells.forEach((c, ci) => { c.ci = ci; });
+  const tower = (c) => !c.side && c.i === 6;
 
-  // stands: three tiers of rows (riser, tread and a strip of seats); vomitories through the lower and upper tiers
-  const tiers = [];
-  { const lower = []; for (let j = 0; j < 26; j++) lower.push({ r0: 157 + j * 1.1, r1: 157 + (j + 1) * 1.1, yb: 1.48 + j * 0.52, y: 1.48 + (j + 1) * 0.52 }); tiers.push({ rows: lower, band: () => 0, vom: [5, 13], vk: (k) => k % 10 === 0 });
-    const mid = []; for (let j = 0; j < 16; j++) mid.push({ r0: 187.6 + j * 1.1, r1: 187.6 + (j + 1) * 1.1, yb: 22.0 + j * 0.62, y: 22.0 + (j + 1) * 0.62 }); tiers.push({ rows: mid, band: () => 2, vom: null });
-    const up = []; for (let j = 0; j < 24; j++) up.push({ r0: 206.8 + j * 1.15, r1: 206.8 + (j + 1) * 1.15, yb: 36.4 + j * 1.0, y: 36.4 + (j + 1) * 1.0 }); tiers.push({ rows: up, band: (j) => (j > 17 ? 7 : 1), vom: [3, 9], vk: (k) => k % 10 === 5 }); }
-  const SW = 0.55 * 16; // metres of seats per texture repeat
-  // the walkable part of the bowl: a sector of the lower and upper tiers facing the entrance. A stair from the ground under
-  // the stand climbs into a lower vomitory (VL); a stair core behind the upper tier bridges into an upper vomitory (VU), with
-  // stepped aisles either side of it up the upper tier
-  const K0 = 62, K1 = 78, VL = 70, VU = 65;
-  const gth = (th) => Math.hypot(KX * Math.sin(th), Math.cos(th));
-  const LU = (th) => { const ux = KX * Math.cos(th), uz = Math.sin(th), l = Math.hypot(ux, uz); return [ux / l, uz / l, l]; }; // the line of constant θ
-  const dA = 1.5 / (206.8 * gth(TH(VU))); // aisle width in θ (1.5 m at the front of the upper tier)
-  const AISLES = [[TH(VU) - dA, TH(VU)], [TH(VU + 1), TH(VU + 1) + dA]];
-  const pieces = (ti, k) => (ti !== 2 ? [[TH(k), TH(k + 1), false]] : k === VU - 1 ? [[TH(k), AISLES[0][0], false], [AISLES[0][0], TH(k + 1), true]]
-    : k === VU + 1 ? [[TH(k), AISLES[1][1], true], [AISLES[1][1], TH(k + 1), false]] : [[TH(k), TH(k + 1), false]]);
-  for (const [ti, T] of tiers.entries()) {
-    T.rows.forEach((R, j) => { let u = 0; const b = T.band(j), v1 = 1 - b / SEAT_BANDS, v0 = 1 - (b + 1) / SEAT_BANDS, rs = R.r0 + (R.r1 - R.r0) * 0.8, ra = R.r0 + (R.r1 - R.r0) * 0.15;
-      for (let k = 0; k < N; k++) { const L = arc(k, rs) / SW;
-        const inVom = T.vom && T.vk(k) && j >= T.vom[0] && j <= T.vom[1];
-        if (!inVom) for (const [a, c, aisle] of pieces(ti, k)) {
-          if (aisle && j > 0) { // a stepped aisle: each row in two half steps, no seats
-            const rm = (R.r0 + R.r1) / 2, ym = (R.yb + R.y) / 2;
-            Q.quad(M.standC, E(a, R.r0, R.yb), E(c, R.r0, R.yb), E(c, R.r0, ym), E(a, R.r0, ym)); Q.quad(M.standC, E(a, R.r0, ym), E(c, R.r0, ym), E(c, rm, ym), E(a, rm, ym));
-            Q.quad(M.standC, E(a, rm, ym), E(c, rm, ym), E(c, rm, R.y), E(a, rm, R.y)); Q.quad(M.standC, E(a, rm, R.y), E(c, rm, R.y), E(c, R.r1, R.y), E(a, R.r1, R.y));
-            for (const t of [a, c]) Q.quad(M.standC, E(t, R.r0, ym), E(t, rm, ym), E(t, rm, R.y), E(t, R.r0, R.y));
-            continue; }
-          const f0 = (a - TH(k)) / (TH(k + 1) - TH(k)), f1 = (c - TH(k)) / (TH(k + 1) - TH(k));
-          Q.quad(M.standC, E(a, R.r0, R.yb), E(c, R.r0, R.yb), E(c, R.r0, R.y), E(a, R.r0, R.y));
-          Q.quad(M.standC, E(a, R.r0, R.y), E(c, R.r0, R.y), E(c, R.r1, R.y), E(a, R.r1, R.y));
-          if (!aisle) Q.quad(M.seat, E(a, ra, R.y + 0.05), E(c, ra, R.y + 0.05), E(c, rs, R.y + 0.85), E(a, rs, R.y + 0.85), u + L * f0, u + L * f1, v0, v1); }
-        u += L; } });
-    if (!T.vom) continue;
-    const [j0, j1] = T.vom, rows = T.rows, yF = rows[j0 - 1].y;
-    for (let k = 0; k < N; k++) { if (!T.vk(k)) continue;
-      Q.quad(M.standC, E(TH(k), rows[j0].r0, yF), E(TH(k + 1), rows[j0].r0, yF), E(TH(k + 1), rows[j1].r1, yF), E(TH(k), rows[j1].r1, yF));
-      for (const kk of [k, k + 1]) for (let j = j0; j <= j1; j++) Q.quad(M.standC, E(TH(kk), rows[j].r0, yF), E(TH(kk), rows[j].r1, yF), E(TH(kk), rows[j].r1, rows[j].y + 0.9), E(TH(kk), rows[j].r0, rows[j].y + 0.9));
-      if ((ti === 0 && k === VL) || (ti === 2 && k === VU)) { // these two open at the back, onto the stair and the bridge: a lintel over the opening
-        Q.quad(M.standC, E(TH(k), rows[j1].r1, yF + 3.2), E(TH(k + 1), rows[j1].r1, yF + 3.2), E(TH(k + 1), rows[j1].r1, rows[j1].y), E(TH(k), rows[j1].r1, rows[j1].y));
-        Q.quad(M.flood, E(TH(k), rows[j1].r1 - 0.05, yF + 3.2), E(TH(k + 1), rows[j1].r1 - 0.05, yF + 3.2), E(TH(k + 1), rows[j1].r1 - 0.05, yF + 3.3), E(TH(k), rows[j1].r1 - 0.05, yF + 3.3));
-        continue; }
-      Q.quad(M.darkDS, E(TH(k), rows[j1].r1, yF), E(TH(k + 1), rows[j1].r1, yF), E(TH(k + 1), rows[j1].r1, rows[j1].y), E(TH(k), rows[j1].r1, rows[j1].y)); }
+  // a bay offset: a number (metres from the bay's middle line), 'L' / 'R' (its edges) or { r, a } (r half widths + a metres)
+  const W = (c, e, s) => (e === 'L' ? -c.hw(s) : e === 'R' ? c.hw(s) : typeof e === 'object' ? e.r * c.hw(s) + (e.a || 0) : e);
+  // a quad in a bay from (s0, y0) to (s1, y1), across from e0 to e1
+  const face = (mat, c, s0, y0, s1, y1, e0, e1, uv = []) => Q.quad(mat, c.V(s0, W(c, e0, s0), y0), c.V(s0, W(c, e1, s0), y0), c.V(s1, W(c, e1, s1), y1), c.V(s1, W(c, e0, s1), y1), ...uv);
+  // a wall along the bay at offset w, from s0 to s1, between heights y0 and y1
+  const wallS = (mat, c, w, s0, s1, y0, y1) => Q.quad(mat, c.V(s0, w, y0), c.V(s1, w, y0), c.V(s1, w, y1), c.V(s0, w, y1));
+  // a box (floor, ramp, wall) over s0..s1 and e0..e1, squared to the bay (widths taken at the outer end)
+  const rect = (c, s0, s1, e0, e1) => { const wa = W(c, e0, s1), wb = W(c, e1, s1), p = c.P((s0 + s1) / 2, (wa + wb) / 2); return [p[0], p[1], wb - wa, (s1 - s0) * c.kk, c.ang]; };
+  const floorR = (c, s0, s1, e0, e1, y, t) => { const [x, z, w, d, a] = rect(c, s0, s1, e0, e1); B.floor(x, z, w + 0.06, d, a, y, t); };
+  const rampR = (c, s0, s1, e0, e1, yA, yB, t) => { const [x, z, w, d, a] = rect(c, s0, s1, e0, e1); B.ramp(x, z, w + 0.06, d, a, yA, yB, t); };
+  const solidR = (c, s0, s1, e0, e1, top, bot, grow = 0.3) => { const [x, z, w, d, a] = rect(c, s0, s1, e0, e1); B.solid(x, z, w + grow, d, a, top, bot); };
+  // a straight beam between two points
+  const beam = (mat, A, C, w, h) => { const dx = C[0] - A[0], dy = C[1] - A[1], dz = C[2] - A[2], hz = Math.hypot(dx, dz);
+    B.add(new THREE.BoxGeometry(w, h, Math.hypot(hz, dy)), mat, (A[0] + C[0]) / 2, (A[1] + C[1]) / 2, (A[2] + C[2]) / 2, Math.atan2(dx, dz), -Math.atan2(dy, hz)); };
+  const E0 = (c, s, y) => c.V(s, -c.hw(s), y); // on the bay line at the start of a bay
+  // spans of a bay with gaps cut out (gaps: [w0, w1] in metres), as [e0, e1] pairs
+  const spans = (c, gaps, s = 58) => { let out = [['L', 'R']]; for (const [g0, g1] of gaps) out = out.flatMap(([a, b]) => [[a, g0], [g1, b]]); return out.filter(([a, b]) => W(c, b, s) - W(c, a, s) > 0.05); };
+
+  // ---- the tiers ----
+  const TI = [
+    { n: 24, sW: 0.3, sF: 1.8, yF: 1.5, d: 0.85, rise: 0.375, yV: 6, sC: 22.2, t: 1e4 },
+    { n: 14, sW: 20.2, sF: 21.2, yF: 14.5, d: 0.85, rise: 0.5, yV: 18, sC: 33.1, t: 2 },
+    { n: 26, sW: 31, sF: 32, yF: 26, d: 0.8, rise: 0.58, yV: 31.8, sC: 46, t: 1.5 },
+  ];
+  for (const T of TI) {
+    T.s = (j) => T.sF + j * T.d; T.y = (j) => T.yF + (j + 1) * T.rise; T.sB = T.s(T.n); T.yT = T.y(T.n - 1);
+    T.r = (s) => T.yF + T.rise + (s - T.sF - T.d / 2) / T.d * T.rise; // the walking slope, through the middle of each tread
+    T.j0 = Math.round((T.yV - T.yF) / T.rise) - 1; // the row the vomitories come out on (level with their concourse)
+    T.jc = T.j0 + 1; while (T.y(T.jc) < T.yV + 3.4) T.jc++; // from this row back the vomitory is roofed over
+    T.sof = (s) => T.yF - 1.2 + (s - T.sW) / (T.sB - T.sW) * (T.yT - T.yF); // the underside
   }
-  // ---- how the sector is walked: floors for the rows (half steps in the aisles), the vomitories, the club walkway; rails ----
-  { // a box over θ a..c, r ra..rb: squared to the rows (its depth along the ellipse normal), or, with line, along the line of
-    // constant θ (the vomitories, whose sides are such lines). The two differ by up to ~12° on the long sides of the bowl.
-    const cell = (a, c, ra, rb, line = false) => { const tm = (a + c) / 2, rm = (ra + rb) / 2, m = E(tm, rm, 0), pa = E(a, rm, 0), pb = E(c, rm, 0), qa = E(tm, ra, 0), qb = E(tm, rb, 0);
-      let nx, nz; if (line) [nx, nz] = LU(tm); else { nx = Math.cos(tm) / KX; nz = Math.sin(tm); const l = Math.hypot(nx, nz); nx /= l; nz /= l; }
-      return [m[0], m[2], Math.abs((pb[0] - pa[0]) * nz - (pb[2] - pa[2]) * nx), Math.abs((qb[0] - qa[0]) * nx + (qb[2] - qa[2]) * nz), Math.atan2(nx, nz)]; };
-    const floorC = (a, c, ra, rb, y, t, line) => { const [x, z, w, d, ang] = cell(a, c, ra, rb, line); B.floor(x, z, w, d, ang, y, t); };
-    const solidC = (a, c, ra, rb, top, bot, line) => { const [x, z, w, d, ang] = cell(a, c, ra, rb, line); B.solid(x, z, w, d, ang, top, bot); };
-    const lineWall = (th, ra, rb, top, bot, vis) => { const [ux, uz, l] = LU(th), m = E(th, (ra + rb) / 2, 0), ang = Math.atan2(ux, uz);
-      B.solid(m[0], m[2], 0.3, (rb - ra) * l, ang, top, bot); if (vis !== undefined) B.box(0.3, top - vis, (rb - ra) * l, M.standC, m[0], vis, m[2], ang); };
-    const S0 = TH(K0), S1 = TH(K1), step = PI * 4 / N; // floors at most two segments long (the rows curve)
-    const chunks = (a, c) => { const n = Math.max(1, Math.ceil((c - a) / step - 1e-6)), out = []; for (let i = 0; i < n; i++) out.push([a + (c - a) * i / n, a + (c - a) * (i + 1) / n]); return out; };
-    const minus = (cuts) => { let out = [[S0, S1]]; for (const [c0, c1] of cuts) out = out.flatMap(([a, c]) => (c1 <= a || c0 >= c) ? [[a, c]] : [...(c0 > a ? [[a, c0]] : []), ...(c1 < c ? [[c1, c]] : [])]); return out.flatMap(([a, c]) => chunks(a, c)); };
-    for (const ti of [0, 2]) {
-      const T = tiers[ti], rows = T.rows, [j0, j1] = T.vom, yF = rows[j0 - 1].y, voms = []; for (let k = K0; k < K1; k++) if (T.vk(k)) voms.push(k);
-      rows.forEach((R, j) => {
-        const cuts = (j >= j0 && j <= j1 ? voms.map((k) => [TH(k), TH(k + 1)]) : []).concat(ti === 2 ? AISLES : []);
-        for (const [a, c] of minus(cuts)) floorC(a, c, R.r0, R.r1, R.y, R.y - R.yb + 0.4);
-        if (ti === 2) for (const [a, c] of AISLES) { const rm = (R.r0 + R.r1) / 2;
-          if (j === 0) floorC(a, c, R.r0, R.r1, R.y, 1.4); else { floorC(a, c, R.r0, rm, (R.yb + R.y) / 2, 0.9); floorC(a, c, rm, R.r1, R.y, 0.9); } }
-        // the ends of the sector: a low dividing wall down each side
-        for (const th of [S0, S1]) lineWall(th, R.r0, R.r1, R.y + 1.1, R.y - 0.4, R.yb);
-      });
-      for (const k of voms) { const open = (ti === 0 && k === VL) || (ti === 2 && k === VU);
-        // (it runs on over the row in front, which is at the same height, and over the stair's top step / onto the bridge)
-        floorC(TH(k), TH(k + 1), rows[j0].r0 - 0.9, rows[j1].r1 + (open ? (ti === 0 ? 0.2 : 0.7) : 0), yF, 0.6, true);
-        for (let j = j0; j <= j1; j++) for (const th of [TH(k), TH(k + 1)]) lineWall(th, rows[j].r0, rows[j].r1, rows[j].y + 0.9, yF - 0.3);
-        if (!open) solidC(TH(k), TH(k + 1), rows[j1].r1 - 0.1, rows[j1].r1 + 0.2, yF + 3, yF - 0.3, true); }
+  const vomOf = (c, ti) => (c.side ? (c.k === 3 ? c.i === 1 : (ti === 2 ? [2, 4, 5, 7] : [1, 3, 6, 8]).includes(c.i)) : (ti === 2 ? [2, 6, 10] : [3, 9]).includes(c.i));
+  const SW = 0.55 * 16, AW = 1.1, HT = 1.5, A = { r: -1, a: AW };
+  const bandOf = (ti, j) => (ti === 1 ? 3 : ti === 0 ? 0 : j < 17 ? 0 : j < 21 ? 5 : 2); // red below, white in the middle, red to amber to gold above
+  const sf = (y) => 50 + (y - 6) * 0.3; // the facade line, leaning out
+  const sofAt = (s) => (s < 33.1 ? TI[1].sof(s) : TI[2].sof(s));
+
+  for (const [ti, T] of TI.entries()) for (const c of cells) {
+    const vom = vomOf(c, ti), cutW = HT + 0.3;
+    // the front: fascia (the pitch wall for the lower tier) with an LED band, a walkway behind it
+    const yFt = T.yF + 1.05, yFb = ti ? T.yF - 1.2 : 0;
+    face(M.standC, c, T.sW - 0.3, yFb, T.sW - 0.3, yFt, 'L', 'R'); face(M.standC, c, T.sW - 0.3, yFt, T.sW, yFt, 'L', 'R'); face(M.standC, c, T.sW, T.yF, T.sW, yFt, 'L', 'R');
+    face(G.led, c, T.sW - 0.33, ti ? T.yF - 1.0 : 0.35, T.sW - 0.33, ti ? T.yF - 0.25 : 1.25, 'L', 'R');
+    face(M.standC, c, T.sW, T.yF, T.sF, T.yF, 'L', 'R');
+    if (ti) face(M.standC, c, T.sW - 0.3, T.yF - 1.2, T.sB, T.yT - 1.2, 'L', 'R'); // the underside
+    for (let j = 0; j < T.n; j++) {
+      const s0 = T.s(j), s1 = s0 + T.d, y = T.y(j), yb = y - T.rise;
+      const sp = vom && j >= T.j0 && j < T.jc ? [['L', -cutW], [cutW, 'R']] : [['L', 'R']];
+      if (vom && j === T.j0) face(M.standC, c, s0, yb, s0, y, -cutW, cutW);
+      for (const [e0, e1] of sp) {
+        const st = e0 === 'L' ? A : e0;
+        if (e0 === 'L') { // the aisle at the start of the bay: each row in two half steps
+          const sm = s0 + T.d / 2, ym = yb + T.rise / 2;
+          face(M.standC, c, s0, yb, s0, ym, 'L', A); face(M.standC, c, s0, ym, sm, ym, 'L', A); face(M.standC, c, sm, ym, sm, y, 'L', A); face(M.standC, c, sm, y, s1, y, 'L', A);
+          Q.quad(M.standC, c.V(s0, W(c, A, s0), ym), c.V(sm, W(c, A, sm), ym), c.V(sm, W(c, A, sm), y), c.V(s0, W(c, A, s0), y)); // the cheeks beside the half step
+          Q.quad(M.standC, c.V(s0, -c.hw(s0), ym), c.V(sm, -c.hw(sm), ym), c.V(sm, -c.hw(sm), y), c.V(s0, -c.hw(s0), y));
+        }
+        face(M.standC, c, s0, yb, s0, y, st, e1); face(M.standC, c, s0, y, s1, y, st, e1);
+        const ra = s0 + T.d * 0.16, rs = s0 + T.d * 0.78, b = bandOf(ti, j), L = (W(c, e1, rs) - W(c, st, rs)) / SW, v1 = 1 - b / SEAT_BANDS, v0 = 1 - (b + 1) / SEAT_BANDS;
+        Q.quad(M.seat, c.V(ra, W(c, st, ra), y + 0.05), c.V(ra, W(c, e1, ra), y + 0.05), c.V(rs, W(c, e1, rs), y + 0.86), c.V(rs, W(c, st, rs), y + 0.86), 0, L, v0, v1);
+      }
     }
-    const L0r = tiers[0].rows, U = tiers[2].rows, yW = L0r[L0r.length - 1].y; // the club walkway runs on from the top of the lower tier
-    for (const th of [S0, S1]) lineWall(th, 185.6, 187.6, yW + 1.1, yW - 0.4, yW - 0.4);
-    for (const [a, c] of minus([])) {
-      floorC(a, c, 185.5, 187.6, yW, 0.5); solidC(a, c, 187.6, 187.95, 22.0, yW - 0.4); // the walkway, and the glass of the boxes behind it
-      solidC(a, c, 156.5, 156.95, L0r[0].y + 1.1, L0r[0].yb - 0.5); // a rail along the front of each tier
-      solidC(a, c, U[0].r0 - 0.1, U[0].r0 + 0.25, U[0].y + 1.1, U[0].yb - 0.3);
-      solidC(a, c, 234.4, 234.8, 64.5, U[U.length - 1].y - 0.5); // the back wall at the top of the upper tier
+    // the aisle's handrail
+    { const w = -c.hw(T.sF) + AW / 2, a = c.V(T.sF + 0.4, w, T.r(T.sF + 0.4) + 0.95), b = c.V(T.sB - 0.4, -c.hw(T.sB) + AW / 2, T.r(T.sB - 0.4) + 0.95);
+      beam(K.steel, a, b, 0.05, 0.05); }
+    // the back: a wall up to a rail's height over the top row (open over the vomitory), glazed boxes above it
+    const yBk = T.yT + 1.1, yBb = ti === 2 ? T.yT - 1.2 : T.yV, tunnelBack = vom && Math.abs(T.sC - T.sB) < 0.01;
+    if (tunnelBack) { for (const [e0, e1] of [['L', -HT], [HT, 'R']]) face(M.standC, c, T.sB, yBb, T.sB, yBk, e0, e1); face(M.standC, c, T.sB, T.yV + 3.2, T.sB, yBk, -HT, HT); }
+    else face(M.standC, c, T.sB, yBb, T.sB, yBk, 'L', 'R');
+    face(M.standC, c, T.sB, yBk, T.sB + 0.3, yBk, 'L', 'R');
+    if (ti < 2) face(M.glaze, c, T.sB + 0.05, yBk, T.sB + 0.05, TI[ti + 1].sof(T.sB + 0.05), 'L', 'R');
+    // walking: the slope of the rows, the front walkway; rails at the front and the back
+    const r = T.r, t = T.t;
+    floorR(c, T.sW, T.sF + 0.3, 'L', 'R', T.yF, ti ? 1 : 1e4);
+    if (!vom) rampR(c, T.sF, T.sB, 'L', 'R', r(T.sF), r(T.sB), t);
+    else {
+      const sm = T.s(T.j0), sc = T.s(T.jc);
+      rampR(c, T.sF, sm, 'L', 'R', r(T.sF), r(sm), t);
+      rampR(c, sm, T.sB, 'L', -cutW, r(sm), r(T.sB), t); rampR(c, sm, T.sB, cutW, 'R', r(sm), r(T.sB), t);
+      rampR(c, sc, T.sB, -cutW, cutW, r(sc), r(T.sB), 0.5);
     }
-    // the rails you see: steel posts and a top rail along the front of both tiers in the sector
-    for (const [r, y] of [[156.75, L0r[0].y], [U[0].r0 + 0.1, U[0].y]]) for (let k = K0; k < K1; k++) {
-      const p0 = E(TH(k), r, 0), p1 = E(TH(k + 1), r, 0), len = Math.hypot(p1[0] - p0[0], p1[2] - p0[2]), ang = Math.atan2(-(p1[2] - p0[2]), p1[0] - p0[0]);
-      B.box(len + 0.05, 0.06, 0.08, K.steel, (p0[0] + p1[0]) / 2, y + 1.02, (p0[2] + p1[2]) / 2, ang); B.box(len, 0.04, 0.04, K.steel, (p0[0] + p1[0]) / 2, y + 0.5, (p0[2] + p1[2]) / 2, ang);
-      for (let i = 0; i < 3; i++) { const t = i / 3; B.box(0.06, 1.05, 0.06, K.steel, p0[0] + (p1[0] - p0[0]) * t, y, p0[2] + (p1[2] - p0[2]) * t, ang); } }
-    // handrails up the middle of each upper aisle
-    for (const [a, c] of AISLES) { const th = (a + c) / 2;
-      for (let j = 1; j < U.length; j++) { const R = U[j], p0 = E(th, R.r0, R.yb + 1.0), p1 = E(th, R.r1, R.y + 1.0), [ux, uz] = LU(th), len = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]);
-        boxR(B, 0.06, 0.06, len, K.steel, (p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2, (p0[2] + p1[2]) / 2, Math.atan2(ux, uz), -Math.atan2(p1[1] - p0[1], Math.hypot(p1[0] - p0[0], p1[2] - p0[2])));
-        if (j % 2) B.box(0.06, 1.0, 0.06, K.steel, p0[0], R.yb + (R.y - R.yb) / 2, p0[2]); } }
-  }
-  // the club level: a walkway, a glazed band of boxes and an LED ribbon; the upper fascia
-  band(M.standC, 185.6, 15.0, 187.6, 15.0); band(M.standC, 187.6, 15.0, 187.6, 15.4); band(M.glaze, 187.6, 15.4, 187.6, 20.2); band(M.membrane, 187.6, 20.2, 187.6, 20.6); band(M.ribbon, 187.6, 20.6, 187.6, 21.7); band(M.membrane, 187.6, 21.7, 187.6, 22.0);
-  for (let k = 0; k < N; k += 2) { const [x, , z] = E(TH(k), 187.45, 0); B.box(0.12, 4.8, 0.12, MAT.darkAlu, x, 15.4, z); }
-  band(M.standC, 205.2, 31.92, 206.8, 31.92); band(M.membrane, 206.8, 31.92, 206.8, 33.4); band(M.ribbon, 206.8, 33.4, 206.8, 35.2); band(M.membrane, 206.8, 35.2, 206.8, 36.4);
-  // the back of the bowl, the outer skin of glass behind white fins, the podium
-  const RO = 238.5;
-  band(M.standC, 234.4, 60.4, 234.4, 64.5); band(M.standC, 234.4, 64.5, RO, 64.5);
-  // the entrance faces the Ground (θ0); its middle gate is open, a doorway through the base of the outer wall
-  const th0 = Math.atan2(GROUND[1] - bz, (GROUND[0] - bx) / KX), dG = 3.25 / (RO * gth(th0)), gA = th0 - dG, gB = th0 + dG;
-  const bandTh = (mat, r0, y0, r1, y1, a, c) => { const n = Math.max(1, Math.ceil((c - a) / (PI * 2 / N))); for (let i = 0; i < n; i++) { const t0 = a + (c - a) * i / n, t1 = a + (c - a) * (i + 1) / n; Q.quad(mat, E(t0, r0, y0), E(t1, r0, y0), E(t1, r1, y1), E(t0, r1, y1)); } };
-  bandTh(M.standC, RO, 0, RO, 9, gB, gA + PI * 2); bandTh(M.standC, RO, 6.4, RO, 9, gA, gB);
-  band(M.skin, RO, 9, RO, 12); band(M.glaze, RO, 12, RO, 20.5); band(M.skin, RO, 20.5, RO, 22); band(M.clad, RO, 22, RO, 64.5); band(M.membrane, RO, 64.5, RO, 67.2);
-  for (let k = 0; k < N; k += 2) { const th = TH(k), [x, , z] = E(th, RO + 1.4, 0), tx = -KX * Math.sin(th), tz = Math.cos(th), a = Math.atan2(-tz, tx);
-    B.box(0.9, 57.5, 2.6, M.membrane, x, 8.5, z, a); }
-  // the roof: a cantilevered ring canopy, white above and below, lit along its inner edge, with ribs on top
-  const RI = 194;
-  band(M.membrane, RO, 66.8, RI, 72.4); band(M.membrane, RO + 1.2, 68.6, RI, 73.6); band(M.membrane, RI, 72.4, RI, 73.6); band(M.membrane, RO + 1.2, 66.8, RO + 1.2, 68.6);
-  band(M.floodDS, RI + 2.4, 72.0, RI + 1.2, 72.15);
-  for (let k = 0; k < N; k += 2) { const th = TH(k), rm = (RO + RI) / 2, [x, , z] = E(th, rm, 0), dx = KX * Math.cos(th), dz = Math.sin(th), a = Math.atan2(-dz, dx), L = (RO - RI) * Math.hypot(KX * Math.cos(th), Math.sin(th));
-    boxR(B, L + 2, 1.6, 0.7, MAT.alu, x, 72.0, z, a, 0, -Math.atan2(5.6, L)); }
-  { const ring = (r, y, rad, mat) => { const pts = []; for (let k = 0; k < N; k++) pts.push(new THREE.Vector3(...E(TH(k), r, y))); B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), N, rad, 8, true), mat); };
-    ring(RI, 73.9, 0.8, MAT.alu); ring(RO + 1.2, 69.0, 1.1, MAT.alu); }
-  // two big screens hung from the roof at the ends
-  for (const th of [0, PI]) { const [x, , z] = E(th, 199, 0), ry = Math.atan2(-x, -z);
-    B.box(38, 15, 2.2, MAT.darkAlu, x, 50, z, ry); const [ox, oz] = rot(0, 1.12, ry); pic(B, M, 'escr', 36, 13.5, x + ox, 57.5, z + oz, ry, M.glowAtlas);
-    for (const d of [-15, 15]) { const [px, pz] = rot(d, 0, ry); B.box(0.3, 7.5, 0.3, K.steel, x + px, 65, z + pz); } }
-
-  // floodlight masts round the bowl, heads tilted to the middle, red beacons on top
-  const o = new THREE.Object3D();
-  for (let k = 0; k < 6; k++) {
-    const th = k / 6 * PI * 2 + 0.3, [x, , z] = E(th, 262, 0), H = 124;
-    B.box(6, 2, 6, K.concrete, x, -0.5, z); B.cyl(2.4, 1.2, H, MAT.alu, x, 1.5, z, 12);
-    for (let i = 1; i < 6; i++) B.cyl(2.5 - i * 0.22, 2.5 - i * 0.22, 0.6, MAT.darkAlu, x, i * 20, z, 12);
-    o.position.set(x, H + 6, z); o.lookAt(0, 0, 0); o.updateMatrix();
-    const put = (g, mat, gx, gy, gz) => { g.translate(gx, gy, gz); B.addM(g, mat, o.matrix); };
-    put(new THREE.BoxGeometry(22, 13, 1.0), MAT.darkAlu, 0, 0, -0.6);
-    for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { const lx = -8.75 + i * 3.5, ly = -4.5 + j * 3; put(new THREE.BoxGeometry(3.1, 2.6, 1.2), K.steel, lx, ly, 0.3); put(new THREE.CircleGeometry(1.15, 16), M.flood, lx, ly, 0.92); }
-    put(new THREE.BoxGeometry(22, 0.3, 2.6), K.steel, 0, -7.0, -0.6);
-    B.add(new THREE.SphereGeometry(0.9, 10, 8), M.beacon, x, H + 14, z); B.cyl(0.25, 0.25, 7, MAT.alu, x, H + 6.5, z, 8);
-    ctx.colliders.push({ x: bx + x, z: bz + z, r: 3.2, top: A_BY + H + 14 }); B.solid(x, z, 6, 6, 0, H);
+    solidR(c, T.sW - 0.3, T.sW, 'L', 'R', yFt, ti ? T.yF - 0.6 : -1e4);
+    solidR(c, T.sB - 0.1, T.sB + 0.2, 'L', 'R', yBk, T.yT - 0.6);
+    // the vomitory: a concrete tunnel from the concourse, open between parapets where it comes out among the rows
+    if (vom) {
+      const sm = T.s(T.j0), sE = T.sC, yV = T.yV, yH = yV + 3.2, sc = T.s(T.jc);
+      face(G.podium, c, sm, yV, sE + 0.3, yV, -cutW, cutW);
+      floorR(c, sm - T.d / 2, sE + 0.6, -cutW, cutW, yV, ti ? 0.6 : 1e4);
+      for (const sg of [-1, 1]) {
+        const wi = sg * HT, wo = sg * cutW;
+        for (let j = T.j0 + 1; j < T.jc; j += 2) { // the parapets, two rows at a time
+          const a = T.s(j), b = Math.min(T.s(j + 2), sc), top = T.y(Math.min(j + 1, T.jc - 1)) + 1.0;
+          wallS(M.standC, c, wi, a, b, yV, top); wallS(M.standC, c, wo, a, b, T.y(j), top);
+          Q.quad(M.standC, c.V(a, wi, top), c.V(b, wi, top), c.V(b, wo, top), c.V(a, wo, top));
+          Q.quad(M.standC, c.V(a, wi, yV), c.V(a, wo, yV), c.V(a, wo, top), c.V(a, wi, top)); // its end
+          const [px, pz] = c.P((a + b) / 2, sg * (HT + 0.15)); B.solid(px, pz, 0.3, (b - a) * c.kk, c.ang, top, yV - 0.5);
+        }
+        wallS(M.standC, c, wi, sc, sE, yV, yH);
+        { const [px, pz] = c.P((sc + sE) / 2, sg * (HT + 0.15)); B.solid(px, pz, 0.3, (sE - sc) * c.kk, c.ang, yH, yV - 0.5); }
+        // the cheek at the mouth, between the floor and the first row beside it
+        wallS(M.standC, c, wi, sm, T.s(T.j0 + 1), yV, T.y(T.j0) + 0.01);
+      }
+      face(M.standC, c, sc, yH, sE, yH, -HT, HT); // the soffit
+      face(M.standC, c, sc, yH, sc, T.y(T.jc) - T.rise, -cutW, cutW); // the head wall over the mouth
+      face(G.strip, c, sc - 0.02, yH - 0.25, sc - 0.02, yH - 0.1, -HT + 0.2, HT - 0.2);
+      face(G.strip, c, (sc + sE) / 2 - 0.15, yH - 0.03, (sc + sE) / 2 + 0.15, yH - 0.03, -0.9, 0.9);
+      if (ti) { face(M.standC, c, sm, yV - 0.5, sE, yV - 0.5, -cutW, cutW); for (const sg of [-1, 1]) wallS(M.standC, c, sg * cutW, sm, sE, yV - 0.5, yV); }
+    }
   }
 
-  // the entrance concourse on the side facing the Ground: a plaza, a run of gates under canopies, the name above
-  const kc = Math.round(th0 / (PI * 2) * N), span = 16;
-  for (let k = kc - span; k < kc + span; k++) { const kk = ((k % N) + N) % N; band(K.concrete, RO, 0.18, RO + 46, 0.18, kk, kk + 1); band(M.standC, RO + 46, 0, RO + 46, 0.18, kk, kk + 1); }
-  const nrm = (th) => { const nx = Math.cos(th) / KX, nz = Math.sin(th), l = Math.hypot(nx, nz); return [nx / l, nz / l]; };
-  for (let i = -5; i <= 5; i++) {
-    const th = th0 + i * 0.05, [x, , z] = E(th, RO, 0), [nx, nz] = nrm(th), ry = Math.atan2(nx, nz);
-    const P = (ox, oz) => { const [a, b] = rot(ox, oz, ry); return [x + a, z + b]; };
-    let px, pz;
-    if (i === 0) { // the open gate: a dark frame round the doorway, a lit soffit, turnstiles only at the sides
-      for (const d of [-1, 1]) { [px, pz] = P(d * 3.75, 0.25); B.box(1.0, 6.8, 0.6, K.dark, px, 0.18, pz, ry); [px, pz] = P(d * 3.35, -0.6); B.box(0.25, 6.2, 2.0, K.dark, px, 0, pz, ry); }
-      [px, pz] = P(0, 0.25); B.box(8.5, 0.6, 0.6, K.dark, px, 6.38, pz, ry); [px, pz] = P(0, -0.6); B.box(6.5, 0.2, 2.0, K.dark, px, 6.2, pz, ry); B.box(5.5, 0.05, 0.3, M.flood, px, 6.16, pz, ry);
-      for (const t of [-3, 3]) { [px, pz] = P(t, 2.4); B.box(0.35, 1.05, 0.9, K.steel, px, 0.18, pz, ry); }
-    } else {
-      [px, pz] = P(0, 0.25); B.box(8.5, 6.8, 0.6, K.dark, px, 0.18, pz, ry);
-      [px, pz] = P(0, 0.6); B.box(8.0, 6.0, 0.08, M.skin, px, 0.18, pz, ry);
-      for (let t = -3; t <= 3; t += 1.5) { [px, pz] = P(t, 2.4); B.box(0.35, 1.05, 0.9, K.steel, px, 0.18, pz, ry); }
+  // ---- concourses: floors, edges, ceilings and their lights; the podium ----
+  const STAIR = { N: 30, S: 30, E: 20, W: 20 };
+  const stairGap = (c) => { if (!c.side) return []; const h = STAIR[c.name] / 2, a = Math.max(-c.hw(0), -h - c.off), b = Math.min(c.hw(0), h - c.off); return b > a ? [[a - 0.3, b + 0.3]] : []; };
+  for (const c of cells) {
+    const tw = tower(c) ? [[-1.7, 1.7]] : [];
+    // L1 and the podium deck in front of it
+    face(G.podium, c, TI[0].sB, 6, 58, 6, 'L', 'R'); floorR(c, TI[0].sB, 58, 'L', 'R', 6, 1e4);
+    face(G.podium, c, 58, 0, 58, 6, 'R', 'L'); face(G.strip, c, 58.04, 5.25, 58.04, 5.4, 'R', 'L'); face(K.dark, c, 58.02, 0.05, 58.02, 0.5, 'R', 'L');
+    if (!stairGap(c).length) for (const f of [-1, 0]) { const w = f * c.hw(58) + (f ? 0.4 : 0), p = c.P(58.25, w); B.box(0.8, 5.2, 0.5, G.podium, p[0], 0, p[1], c.ang); } // pilasters on the podium wall
+    for (const [e0, e1] of spans(c, [...stairGap(c), ...tw])) {
+      face(G.podium, c, 57.7, 6, 57.7, 7.1, e0, e1); face(G.podium, c, 58, 6, 58, 7.1, e0, e1); face(G.podium, c, 57.7, 7.1, 58, 7.1, e0, e1);
+      if (W(c, e1, 58) - W(c, e0, 58) > 0.05) solidR(c, 57.7, 58, e0, e1, 7.1, 5.4, e0 === 'L' && e1 === 'R' ? 0.3 : 0);
     }
-    [px, pz] = P(0, 4.0); B.box(11.5, 0.5, 7.6, M.membrane, px, 7.2, pz, ry); [px, pz] = P(0, 7.6); B.box(10.5, 0.06, 0.4, M.flood, px, 7.17, pz, ry);
-    if (Math.abs(i) % 2 === 1) { [px, pz] = P(0, 22); B.cyl(0.12, 0.09, 16, MAT.alu, px, 0.18, pz, 8); const fg = region(new THREE.PlaneGeometry(3.6, 2.2, 8, 1), 'flag'); const pp = fg.attributes.position; for (let q = 0; q < pp.count; q++) { const u = (pp.getX(q) + 1.8) / 3.6; pp.setZ(q, Math.sin(u * 5) * 0.25 * u); } fg.computeVertexNormals(); const [fx, fz] = rot(1.85, 0, ry); B.add(fg, M.atlas, px + fx, 14.8, pz + fz, ry); }
-    if (i % 2 === 0) { [px, pz] = P(0, 32); B.cyl(0.12, 0.1, 9, K.steel, px, 0.18, pz, 8); B.box(1.6, 0.25, 0.6, K.steel, px, 9.1, pz, ry); B.box(1.4, 0.06, 0.4, M.flood, px, 9.05, pz, ry); }
+    // L2
+    const e2 = sf(18) - 0.3, e3 = sf(31.8) - 0.3;
+    face(G.podium, c, TI[1].sB, 18, e2, 18, 'L', 'R'); face(M.standC, c, TI[1].sB, 17.4, e2, 17.4, 'L', 'R'); face(M.standC, c, e2, 17.4, e2, 18, 'L', 'R');
+    floorR(c, TI[1].sB, e2, 'L', 'R', 18, 0.6);
+    // L3, walled on its inner side (under the upper tier) except at the vomitories
+    face(G.podium, c, TI[2].sC, 31.8, e3, 31.8, 'L', 'R'); face(M.standC, c, TI[2].sC, 31.2, e3, 31.2, 'L', 'R'); face(M.standC, c, e3, 31.2, e3, 31.8, 'L', 'R');
+    floorR(c, TI[2].sC, e3, 'L', 'R', 31.8, 0.6);
+    for (const [e0, e1] of spans(c, vomOf(c, 2) ? [[-HT, HT]] : [])) { face(M.standC, c, TI[2].sC, 31.2, TI[2].sC, TI[2].sof(TI[2].sC), e0, e1); solidR(c, TI[2].sC - 0.3, TI[2].sC, e0, e1, 33.2, 31.3, e0 === 'L' && e1 === 'R' ? 0.3 : 0); }
+    // the outer edges of L2 and L3: concrete upstands, a light strip under each slab edge
+    for (const [se, y] of [[e2, 18], [e3, 31.8]]) {
+      for (const [e0, e1] of spans(c, tw)) { face(M.standC, c, se - 0.3, y, se - 0.3, y + 1.1, e0, e1); face(M.standC, c, se, y, se, y + 1.1, e0, e1); face(M.standC, c, se - 0.3, y + 1.1, se, y + 1.1, e0, e1);
+        solidR(c, se - 0.3, se, e0, e1, y + 1.1, y - 0.5, e0 === 'L' && e1 === 'R' ? 0.3 : 0); }
+      face(G.strip, c, se - 0.6, y - 0.62, se - 0.3, y - 0.62, 'L', 'R');
+    }
+    // ceiling lights: L1 under the middle tier and the L2 slab, L2 under the upper tier and the L3 slab, L3 under the upper tier
+    for (const s of [27, 30.5]) face(G.strip, c, s - 0.15, TI[1].sof(s - 0.15) - 0.03, s + 0.15, TI[1].sof(s + 0.15) - 0.03, { r: -0.85 }, { r: 0.85 });
+    for (const s of [37, 42]) face(G.strip, c, s - 0.15, TI[2].sof(s - 0.15) - 0.03, s + 0.15, TI[2].sof(s + 0.15) - 0.03, { r: -0.85 }, { r: 0.85 });
+    face(G.strip, c, 41.9, 17.37, 42.1, 17.37, { r: -0.85 }, { r: 0.85 }); face(G.strip, c, 49.9, 31.17, 50.1, 31.17, { r: -0.85 }, { r: 0.85 });
+    face(G.strip, c, 49.85, TI[2].sof(49.85) - 0.03, 50.15, TI[2].sof(50.15) - 0.03, { r: -0.85 }, { r: 0.85 });
+    // rakers under the middle and upper tiers on the bay line, the columns that carry them
+    for (const ti of [1, 2]) { const T = TI[ti], a = T.sW + 0.6, b = T.sB - 0.3; beam(M.standC, E0(c, a, T.sof(a) - 0.75), E0(c, b, T.sof(b) - 0.75), 0.7, 1.5); }
+    for (const [s, y0] of [[25, 6], [31.5, 6], [40, 18]]) {
+      const p = E0(c, s, 0), top = sofAt(s) - 1.4; B.box(0.9, top - y0, 0.9, M.standC, p[0], y0, p[2], c.ang);
+      const [px, pz] = c.P(s, -c.hw(s)); B.solid(px, pz, 0.9, 0.9, c.ang, top, y0 - 1);
+    }
   }
-  { const [x, , z] = E(th0, RO + 2.6, 0), [nx, nz] = nrm(th0), ry = Math.atan2(nx, nz); B.box(104, 14, 2.4, MAT.darkAlu, x, 42, z, ry); const [ox, oz] = rot(0, 1.25, ry); pic(B, M, 'signG', 100, 12.5, x + ox, 49, z + oz, ry, M.glowAtlas); }
-  // a second name board on the far side, where the old sign was
-  { const [x, , z] = E(-PI / 2, RO + 2.6, 0), ry = PI; B.box(96, 12, 2.4, MAT.darkAlu, x, 46, z, ry); const [ox, oz] = rot(0, 1.25, ry); pic(B, M, 'signG', 92, 11.5, x + ox, 52, z + oz, ry, M.glowAtlas); }
+
+  // ---- the exoskeleton, the ribbon facade, the canopy over the podium ----
+  const YF0 = 10, YF1 = 47, NFS = 8;
+  for (const c of cells) {
+    beam(G.steel, E0(c, sf(6), 6), E0(c, sf(55.5), 55.5), 1.2, 1.6);
+    { const [px, pz] = c.P(sf(7), -c.hw(sf(7))); B.solid(px, pz, 1.4, 1.6, c.ang, 14, 0); }
+    // the canopy at the foot of the ribbons, all round, lit underneath
+    face(G.steel, c, sf(YF0) - 1.2, YF0, sf(YF0) + 2.2, YF0, 'L', 'R'); face(G.steel, c, sf(YF0) + 2.2, YF0, sf(YF0) + 2.2, YF0 + 0.5, 'L', 'R');
+    face(G.strip, c, sf(YF0) + 1.6, YF0 - 0.03, sf(YF0) + 1.9, YF0 - 0.03, 'L', 'R');
+    // four twisted ribbons a bay (the middle two left out where a tower's bridges pass)
+    for (const f of [0.125, 0.375, 0.625, 0.875]) {
+      if (tower(c) && (f === 0.375 || f === 0.625)) continue;
+      const ph = (c.ci + f) / cells.length * PI * 2 * 6, amp = 0.75 + 0.6 * Math.sin(ph);
+      let prev = null;
+      for (let k = 0; k <= NFS; k++) {
+        const y = YF0 + (YF1 - YF0) * k / NFS, s = sf(y), w = (2 * f - 1) * c.hw(s), al = amp * (1 - 2 * k / NFS) + 0.25;
+        const p = c.P(s, w), dx = c.t[0] * Math.cos(al) + c.n[0] * Math.sin(al), dz = c.t[1] * Math.cos(al) + c.n[1] * Math.sin(al);
+        const cur = [[p[0] - dx * 1.1, y, p[1] - dz * 1.1], [p[0] + dx * 1.1, y, p[1] + dz * 1.1]];
+        if (prev) Q.quad(G.fin, prev[0], prev[1], cur[1], cur[0]);
+        prev = cur;
+      }
+    }
+  }
+
+  // ---- the roof: a spoke wheel ----
+  const RT = [sf(55.5), 55.5], RB = [sf(46.5), 46.5], IT = [4, 49], IB = [4, 43];
+  const lerpY = (P0, P1, s) => P0[1] + (P1[1] - P0[1]) * (s - P0[0]) / (P1[0] - P0[0]);
+  for (const c of cells) {
+    for (const [P, sz, mat] of [[RT, 1.8, G.steel], [RB, 1.4, G.steel], [IT, 0.8, G.steel], [IB, 1.1, G.steel]]) beam(mat, c.V(P[0], -c.hw(P[0]) - 0.3, P[1]), c.V(P[0], c.hw(P[0]) + 0.3, P[1]), sz, sz);
+    beam(G.steel, E0(c, RT[0], RT[1]), E0(c, IT[0], IT[1]), 0.4, 0.4); beam(G.steel, E0(c, RB[0], RB[1]), E0(c, IB[0], IB[1]), 0.45, 0.45);
+    for (const s of [4, 18, 32, 46]) beam(G.steel, E0(c, s, lerpY(IB, RB, s)), E0(c, s, lerpY(IT, RT, s)), 0.25, 0.25);
+    // the crown: metal cladding between the two outer rings
+    face(M.clad, c, RB[0] + 0.6, RB[1], RT[0] + 0.8, RT[1], 'L', 'R');
+    // the membrane: cushions between the lower spokes
+    const NS = 4;
+    for (let k = 0; k < NS; k++) {
+      const sa = IB[0] + (RB[0] - IB[0]) * k / NS, sb = IB[0] + (RB[0] - IB[0]) * (k + 1) / NS, ya = lerpY(IB, RB, sa) + 0.3, yb = lerpY(IB, RB, sb) + 0.3, bulge = 0.7;
+      Q.quad(G.membrane, c.V(sa, -c.hw(sa), ya), c.V(sa, 0, ya + bulge), c.V(sb, 0, yb + bulge), c.V(sb, -c.hw(sb), yb));
+      Q.quad(G.membrane, c.V(sa, 0, ya + bulge), c.V(sa, c.hw(sa), ya), c.V(sb, c.hw(sb), yb), c.V(sb, 0, yb + bulge));
+    }
+    // the floodlight gantry under the inner ring: a catwalk, three lamp heads a bay aimed into the bowl
+    face(MAT.darkAlu, c, 3.2, 42.2, 6.4, 42.2, 'L', 'R');
+    const o = new THREE.Object3D();
+    for (const f of [-0.6, 0, 0.6]) {
+      const w = f * c.hw(5), p = c.V(5.2, w, 41.4), tgt = c.V(-58, w * 0.4, 0);
+      o.position.set(...p); o.lookAt(...tgt); o.updateMatrix();
+      const put = (g, mat, z) => { g.translate(0, 0, z); B.addM(g, mat, o.matrix); };
+      put(new THREE.BoxGeometry(1.9, 1.1, 0.5), MAT.alu, 0); put(new THREE.PlaneGeometry(1.7, 0.9), G.flood, 0.26);
+    }
+  }
+  // two big screens hung from the inner ring over the ends
+  for (const c of cells.filter((c) => c.side && c.k === 3 && c.i === 1)) {
+    const p = c.P(9, 0), ry = c.face; B.box(31, 13.4, 1.6, MAT.darkAlu, p[0], 28, p[1], ry);
+    const [ox, oz] = rot(0, 0.82, ry); pic(B, M, 'escr', 30, 12.4, p[0] + ox, 34.7, p[1] + oz, ry, M.glowAtlas);
+    for (const d of [-12, 12]) { const q = c.P(9, d); B.box(0.25, 2.6, 0.25, K.steel, q[0], 41.4, q[1]); }
+  }
+
+  // ---- the field: an apron, the running track, the turf with its markings, the goals, LED boards ----
+  {
+    const geo = (shape) => { const g = new THREE.ShapeGeometry(shape, 32); g.rotateX(-PI / 2); return g; };
+    const wall = cells.map((c) => { const p = c.P(0, -c.hw(0)); return new THREE.Vector2(p[0], -p[1]); });
+    B.add(geo(new THREE.Shape(wall)), G.apron, 0, 0.06, 0);
+    const a = 42.195, stad = (r, P = new THREE.Shape()) => { P.moveTo(-a, -r); P.lineTo(a, -r); P.absarc(a, 0, r, -PI / 2, PI / 2, false); P.lineTo(-a, r); P.absarc(-a, 0, r, PI / 2, PI * 1.5, false); return P; };
+    const ring = (r0, r1) => { const s = stad(r1); s.holes.push(stad(r0, new THREE.Path())); return s; };
+    B.add(geo(ring(36.5, 47.2)), G.track, 0, 0.14, 0);
+    for (let i = 0; i <= 8; i++) B.add(geo(ring(36.5 + i * 1.22, 36.56 + i * 1.22)), G.line, 0, 0.17, 0);
+    const turf = geo(stad(36.5)), pp = turf.attributes.position, uv = turf.attributes.uv;
+    for (let i = 0; i < pp.count; i++) uv.setXY(i, pp.getX(i) / 136.5, pp.getZ(i) / 136.5);
+    B.add(turf, M.turf, 0, 0.14, 0);
+    const ln = (x, z, w, d) => B.box(w, 0.02, d, G.line, x, 0.16, z);
+    ln(0, -34, 105.1, 0.12); ln(0, 34, 105.1, 0.12); ln(-52.5, 0, 0.12, 68); ln(52.5, 0, 0.12, 68); ln(0, 0, 0.12, 68);
+    { const g = new THREE.RingGeometry(9.09, 9.21, 64); g.rotateX(-PI / 2); B.add(g, G.line, 0, 0.175, 0); }
+    for (const sx of [-1, 1]) {
+      const gx = sx * 52.5;
+      ln(gx - sx * 8.25, -20.16, 16.5, 0.12); ln(gx - sx * 8.25, 20.16, 16.5, 0.12); ln(gx - sx * 16.5, 0, 0.12, 40.32);
+      ln(gx - sx * 2.75, -9.16, 5.5, 0.12); ln(gx - sx * 2.75, 9.16, 5.5, 0.12); ln(gx - sx * 5.5, 0, 0.12, 18.32);
+      B.cyl(0.12, 0.12, 0.02, G.line, gx - sx * 11, 0.16, 0, 12); B.cyl(0.12, 0.12, 0.02, G.line, 0, 0.16, 0, 12);
+      for (const z of [-3.72, 3.72]) { B.cyl(0.06, 0.06, 2.44, G.line, gx, 0.14, z, 10); B.box(0.04, 2.3, 0.04, K.steel, gx + sx * 2, 0.14, z); boxR(B, 0.04, 0.04, 2.0, K.steel, gx + sx, 2.44, z, PI / 2); }
+      B.box(0.12, 0.12, 7.56, G.line, gx, 2.44, 0); B.box(0.04, 0.04, 7.44, K.steel, gx + sx * 2, 2.42, 0);
+      // LED boards behind the goal line and along the touchline
+      B.box(0.25, 0.9, 50, MAT.darkAlu, sx * 62, 0.14, 0); Q.quad(G.led, [sx * 61.86, 0.25, 25 * sx], [sx * 61.86, 0.25, -25 * sx], [sx * 61.86, 0.98, -25 * sx], [sx * 61.86, 0.98, 25 * sx]);
+      B.box(100, 0.9, 0.25, MAT.darkAlu, 0, 0.14, sx * 35.9); Q.quad(G.led, [-50 * sx, 0.25, sx * 35.76], [50 * sx, 0.25, sx * 35.76], [50 * sx, 0.98, sx * 35.76], [-50 * sx, 0.98, sx * 35.76]);
+    }
+  }
+
+  // ---- the plaza, the grand stairs to the podium, lamp posts ----
+  for (const c of cells) {
+    face(G.podium, c, 58, 0.05, 104, 0.05, 'L', 'R');
+    face(K.dark, c, 103.6, 0.07, 104, 0.07, 'L', 'R');
+    if (c.ci % 3 === 0) { const p = c.P(84, 0); B.cyl(0.14, 0.1, 9, K.steel, p[0], 0, p[1], 8); B.box(2.2, 0.22, 0.5, K.steel, p[0], 9, p[1], c.ang + PI / 2); B.box(2.0, 0.04, 0.36, G.strip, p[0], 8.98, p[1], c.ang + PI / 2); B.solid(p[0], p[1], 0.35, 0.35, 0, 9.2); }
+  }
+  for (const nm of ['N', 'S', 'E', 'W']) {
+    const sc = cells.find((c) => c.name === nm), n = sc.n, mid = cells.filter((c) => c.name === nm), q = [(mid[0].q[0] + mid[mid.length - 1].q[0]) / 2, (mid[0].q[1] + mid[mid.length - 1].q[1]) / 2];
+    const S = mk({ side: true, n, q, kk: 1, hw: () => STAIR[nm] / 2 }), WS = STAIR[nm], NR = 32, rise = 6 / NR, go = 0.3, run = NR * go;
+    for (let i = 0; i < NR; i++) { const s0 = 58 + run - (i + 1) * go, pc = S.P((58 + s0 + go) / 2, 0); B.box(WS, (i + 1) * rise, s0 + go - 58, G.podium, pc[0], 0, pc[1], S.ang);
+      if (i % 4 === 3) face(G.strip, S, s0 + go + 0.01, (i + 1) * rise - rise + 0.03, s0 + go + 0.01, (i + 1) * rise - rise + 0.08, { r: -0.97 }, { r: 0.97 }); } // a light in every fourth riser
+    rampR(S, 58, 58 + run + go, 'L', 'R', 6, 0, 1e4);
+    for (const sg of [-1, 1]) { // the cheek walls, stepping down
+      for (const [a, b, h] of [[57.6, 58 + run * 0.5, 7.1], [58 + run * 0.5, 58 + run + 0.4, 4.2]]) {
+        const p = S.P((a + b) / 2, sg * (WS / 2 + 0.6)); B.box(1.2, h, b - a, G.podium, p[0], 0, p[1], S.ang); B.solid(p[0], p[1], 1.2, b - a, S.ang, h);
+      }
+      const p = S.P(58 + run + 3, sg * (WS / 2 + 2.5)); B.cyl(0.18, 0.12, 12, K.steel, p[0], 0, p[1], 8); B.box(0.7, 0.9, 0.7, G.strip, p[0], 12, p[1]); B.solid(p[0], p[1], 0.4, 0.4, 0, 13);
+    }
+    // the name over the north and south fronts
+    if (nm === 'N' || nm === 'S') { const p = S.P(sf(14) + 1.6, 0), ry = S.ang; B.box(66, 8.8, 1.0, MAT.darkAlu, p[0], 10.6, p[1], ry); const [ox, oz] = rot(0, 0.52, ry); pic(B, M, 'signG', 64, 8, p[0] + ox, 15, p[1] + oz, ry, M.glowAtlas); }
+  }
+
+  // ---- the ramp towers: a helical ramp round a concrete core, from the podium to L2 and L3, bridges to each ----
+  for (const c of cells.filter(tower)) {
+    const r0 = 3.6, r1 = 11, rc = 58.2 + r1, C = [c.q[0] + c.n[0] * (R0 + rc), c.q[1] + c.n[1] * (R0 + rc)], a0 = Math.atan2(-c.n[1], -c.n[0]), dir = 1;
+    const legs = [[6, 18], [18, 31.8]], top = 37.6, at = (r, a) => [C[0] + r * Math.cos(a), C[1] + r * Math.sin(a)];
+    const radA = (a) => PI / 2 - a, tanA = (a) => -a; // box angles whose local z runs along the radius / the tangent at angle a
+    B.cyl(r0, r0, top + 1, M.standC, C[0], 0, C[1], 32); B.cyl(r1 + 1.4, r1 + 1.4, 0.6, M.standC, C[0], top, C[1], 48); B.cyl(r1 + 1.5, r1 + 1.5, 0.12, G.strip, C[0], top - 0.12, C[1], 48);
+    B.cyl(r1 + 0.3, r1 + 0.3, 6, G.podium, C[0], 0, C[1], 48); // the plinth, level with the podium
+    const near = (a) => { let d = (a - a0) % (PI * 2); if (d < 0) d += PI * 2; return Math.min(d, PI * 2 - d); };
+    for (const [y0, y1] of legs) {
+      const S2 = PI * 4, N = 80;
+      B.helix(C[0], C[1], 3.0, r1, a0, dir, S2, y0, y1, 0.45);
+      for (let i = 0; i < N; i++) {
+        const aa = a0 + dir * S2 * i / N, ab = a0 + dir * S2 * (i + 1) / N, ya = y0 + (y1 - y0) * i / N, yb = y0 + (y1 - y0) * (i + 1) / N;
+        const V = (r, a, y) => { const p = at(r, a); return [p[0], y, p[1]]; };
+        Q.quad(G.podium, V(r0, aa, ya), V(r1, aa, ya), V(r1, ab, yb), V(r0, ab, yb));
+        Q.quad(M.standC, V(r0, aa, ya - 0.45), V(r1 + 0.3, aa, ya - 0.45), V(r1 + 0.3, ab, yb - 0.45), V(r0, ab, yb - 0.45));
+        const opening = (Math.abs(ya - y0) < 1.2 || Math.abs(ya - y1) < 1.2) && near((aa + ab) / 2) < 0.16;
+        if (!opening) { // the parapet, with a light strip along its inner face
+          Q.quad(M.standC, V(r1, aa, ya), V(r1, ab, yb), V(r1, ab, yb + 1.1), V(r1, aa, ya + 1.1)); Q.quad(M.standC, V(r1 + 0.3, aa, ya - 0.45), V(r1 + 0.3, ab, yb - 0.45), V(r1 + 0.3, ab, yb + 1.1), V(r1 + 0.3, aa, ya + 1.1));
+          Q.quad(M.standC, V(r1, aa, ya + 1.1), V(r1 + 0.3, aa, ya + 1.1), V(r1 + 0.3, ab, yb + 1.1), V(r1, ab, yb + 1.1));
+          Q.quad(G.strip, V(r1 - 0.02, aa, ya + 0.85), V(r1 - 0.02, ab, yb + 0.85), V(r1 - 0.02, ab, yb + 0.95), V(r1 - 0.02, aa, ya + 0.95));
+        } else Q.quad(M.standC, V(r1 + 0.3, aa, ya - 0.45), V(r1 + 0.3, ab, yb - 0.45), V(r1 + 0.3, ab, yb), V(r1 + 0.3, aa, ya));
+      }
+    }
+    // walls for the walker: a ring round the ramp, open at the three levels on the bridge side; the core; a wall
+    // under the first turn behind the way in; a landing and a stop at the top
+    for (let k = 0; k < 24; k++) {
+      const a = a0 + k * PI * 2 / 24, p = at(r1 + 0.15, a), ln = 2 * (r1 + 0.15) * Math.sin(PI / 24) + 0.25, ang = radA(a);
+      const cuts = k === 0 ? [6, 18, 31.8] : [];
+      let lo = -1e4; for (const y of cuts) { B.solid(p[0], p[1], ln, 0.3, ang, y + 0.02, lo); lo = y + 2.6; } B.solid(p[0], p[1], ln, 0.3, ang, top, lo);
+    }
+    for (const a of [0, PI / 4]) B.solid(C[0], C[1], 2 * 2.7, 2 * 2.7, a, top);
+    { const a = a0 - dir * 0.3, pa = at((r0 + r1) / 2 - 0.3, a), ang = radA(a); B.solid(pa[0], pa[1], 0.3, r1 - 3.0, ang, 6 + 6 * (PI * 2 - 0.3) / (PI * 2) - 0.6, 4);
+      Q.quad(M.standC, (() => { const p = at(r0, a); return [p[0], 6, p[1]]; })(), (() => { const p = at(r1, a); return [p[0], 6, p[1]]; })(), (() => { const p = at(r1, a); return [p[0], 11.3, p[1]]; })(), (() => { const p = at(r0, a); return [p[0], 11.3, p[1]]; })()); }
+    { const a = a0 + dir * 0.32, pa = at((r0 + r1) / 2 - 0.3, a), ang = radA(a); B.solid(pa[0], pa[1], 0.3, r1 - 3.0, ang, 33, 31.4);
+      const pl = at((r0 + r1) / 2 - 0.3, a0 + dir * 0.16); B.floor(pl[0], pl[1], r1 - 3.0, 2.0, tanA(a0 + dir * 0.16), 31.8, 0.5);
+      const V = (r, aa, y) => { const p = at(r, aa); return [p[0], y, p[1]]; }; Q.quad(G.podium, V(r0, a0, 31.8), V(r1, a0, 31.8), V(r1, a, 31.8), V(r0, a, 31.8));
+      Q.quad(M.standC, V(r0, a, 31.35), V(r1, a, 31.35), V(r1, a, 32.9), V(r0, a, 32.9)); }
+    for (const a of [0, PI / 4]) { B.floor(C[0], C[1], 2 * r1 * 0.95, 2 * r1 * 0.42, a, 6, 1e4); B.floor(C[0], C[1], 2 * r1 * 0.42, 2 * r1 * 0.95, a, 6, 1e4); }
+    // bridges from the tower to the podium, L2 and L3
+    for (const [y, s0] of [[6, 57.6], [18, sf(18) - 0.6], [31.8, sf(31.8) - 0.6]]) {
+      const s1 = 58.2 + 0.6; floorR(c, s0, s1, -1.6, 1.6, y, y === 6 ? 1e4 : 0.6);
+      if (y > 6) { face(G.podium, c, s0, y, s1, y, -1.6, 1.6); face(M.standC, c, s0, y - 0.45, s1, y - 0.45, -1.6, 1.6);
+        for (const sg of [-1, 1]) { wallS(M.standC, c, sg * 1.6, s0, s1, y - 0.45, y + 1.1); const [px, pz] = c.P((s0 + 58.15) / 2, sg * 1.75); B.solid(px, pz, 0.3, (58.15 - s0) * c.kk, c.ang, y + 1.1, y - 0.5); } }
+    }
+    ctx.colliders.push({ ...(() => { const [x, z] = B.toWorld(C[0], C[1]); return { x, z }; })(), r: r1 + 0.5, top: A_BY + top + 1, walk: false });
+  }
+
+  // ---- zones: the concourses are rooms for the camera (the sides whole, each corner in three) ----
+  const groups = [];
+  for (let i = 0; i < cells.length;) { const c = cells[i], n = c.side ? c.k : [4, 5, 4][c.i < 4 ? 0 : c.i < 9 ? 1 : 2]; groups.push(cells.slice(i, i + n)); i += n; }
+  for (const gr of groups) for (const [s0, s1, base, ceil, cam] of [[TI[0].sB, sf(6), 6, 13.4, 5], [TI[1].sB, sf(18) - 0.3, 18, 25.9, 4.5], [TI[2].sC, sf(31.8) - 0.3, 31.8, 34.9, 3.2]]) {
+    const c0 = gr[0], c1 = gr[gr.length - 1], nx = c0.n[0] + c1.n[0], nz = c0.n[1] + c1.n[1], l = Math.hypot(nx, nz), n = [nx / l, nz / l], t = [-n[1], n[0]];
+    let a0 = 1e9, a1 = -1e9, b0 = 1e9, b1 = -1e9;
+    for (const c of gr) for (const s of [s0, s1]) for (const w of [-c.hw(s), c.hw(s)]) { const p = c.P(s, w), a = p[0] * t[0] + p[1] * t[1], b = p[0] * n[0] + p[1] * n[1]; a0 = Math.min(a0, a); a1 = Math.max(a1, a); b0 = Math.min(b0, b); b1 = Math.max(b1, b); }
+    { const cm = gr[Math.floor(gr.length / 2)], p = cm.P(s0, 0), b = p[0] * n[0] + p[1] * n[1]; b0 = Math.max(b0, b - 1.5); }
+    const am = (a0 + a1) / 2, bm = (b0 + b1) / 2;
+    B.zone(t[0] * am + n[0] * bm, t[1] * am + n[1] * bm, a1 - a0, b1 - b0, ceil, Math.atan2(n[0], n[1]), 'The Concourse', cam, base);
+  }
+
+  // ---- seats to sit on: rows either side of three aisles of the main (north) stand ----
+  {
+    const N = cells.filter((c) => c.name === 'N');
+    for (const i of [2, 5, 8]) for (const [ti, rows] of [[0, [1, 4, 7, 14, 17, 20]], [1, [1, 4, 9]], [2, [1, 4, 7, 12, 17, 21]]]) {
+      const T = TI[ti];
+      for (const j of rows) { const s = T.s(j) + T.d * 0.5, y = T.y(j) + 0.45;
+        for (let k = 0; k < 3; k++) { const ca = N[i], cb = N[i - 1];
+          const pa = ca.P(s, -ca.hw(s) + AW + 0.3 + k * 0.55); B.seat(pa[0], pa[1], y, ca.face, 'chair');
+          const pb = cb.P(s, cb.hw(s) - 0.3 - k * 0.55); B.seat(pb[0], pb[1], y, cb.face, 'chair'); } }
+    }
+  }
 
   Q.flush(B);
-  // walls for the astronaut all round the outer skin; circles for the rover and the lander
-  // (all but the open gate)
-  for (let k = 0; k < 64; k++) { const a = E(gB + (gA + PI * 2 - gB) * k / 64, RO + 1, 0), b = E(gB + (gA + PI * 2 - gB) * (k + 1) / 64, RO + 1, 0), mx = (a[0] + b[0]) / 2, mz = (a[2] + b[2]) / 2, L = Math.hypot(b[0] - a[0], b[2] - a[2]);
-    B.solid(mx, mz, L + 0.5, 3.0, Math.atan2(-(b[2] - a[2]), b[0] - a[0]), 70); }
-  // a concrete masonry flight whose walking surface may be walked under (stacked flights in a core): the kit makes a masonry
-  // stair's floors solid all the way down, so here they are given a finite depth once made
-  const conc = { style: 'masonry', mat: M.standC, trim: K.concrete, rail: K.steel };
-  const stackable = (b, o, t = 0.6) => { const n0 = ctx.floors.length, r = b.staircase({ ...conc, ...o }); for (let i = n0; i < ctx.floors.length; i++) ctx.floors[i].t = Math.min(ctx.floors[i].t, t); return r; };
-  // a steel handrail on a wall, following a flight (in a building's frame: from (x0, z0) at y0 to (x1, z1) at y1, 0.9 m up)
-  const wallRail = (b, x0, z0, y0, x1, z1, y1) => { const len = Math.hypot(x1 - x0, z1 - z0, y1 - y0), h = Math.hypot(x1 - x0, z1 - z0);
-    b.add(new THREE.CylinderGeometry(0.025, 0.025, len, 8), K.steel, (x0 + x1) / 2, (y0 + y1) / 2 + 0.9, (z0 + z1) / 2, Math.atan2(x1 - x0, z1 - z0), Math.atan2(h, y1 - y0));
-    for (const t of [0.08, 0.5, 0.92]) b.box(0.02, 0.1, 0.02, K.steel, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t + 0.8, z0 + (z1 - z0) * t); };
-  // the vomitory stair: from the concourse under the lower tier, a straight concrete flight in a walled passage with a soffit
-  // following the stair, up into the lower vomitory VL. Local +z points to the field; the flight ends where the vomitory begins.
-  { const th = (TH(VL) + TH(VL + 1)) / 2, [ux, uz] = LU(th), rows = tiers[0].rows, top = rows[4].y, b0 = E(th, rows[13].r1, 0);
-    const S = kit.building(bx + b0[0] + ux * 5, bz + b0[2] + uz * 5, Math.atan2(-ux, -uz), A_BY);
-    const w = 4.0, n = Math.round(top / 0.18), L = n * 0.29, z0 = 5 - L, zp = z0 - 1.2, hd = 3.0; // zp: the portal, a level apron before the first step
-    S.staircase({ ...conc, plan: 'straight', x: 0, z: z0, ry: 0, y0: 0, y1: top, w, sides: ['wall', 'wall'] });
-    S.box(w, 0.03, z0 - zp, K.concrete, 0, 0, (zp + z0) / 2);
-    const yT = top + hd + 0.4; // the passage walls, up to the stand
-    for (const s of [-1, 1]) { S.box(0.3, yT, 5 - zp, M.standC, s * (w / 2 + 0.15), 0, (zp + 5) / 2); S.solid(s * (w / 2 + 0.15), (zp + 5) / 2, 0.3, 5 - zp, 0, yT);
-      wallRail(S, s * (w / 2 - 0.03), z0, 0.18, s * (w / 2 - 0.03), 5, top); }
-    // the soffit: level over the apron, then sloping with the stair, 3 m clear above the nosings; the portal's head wall
-    S.box(w, 0.3, z0 - zp + 0.2, M.standC, 0, hd, (zp + z0) / 2);
-    { const a = Math.atan2(top, L), len = Math.hypot(top, L); boxR(S, w, 0.3, len, M.standC, 0, hd + 0.15 + top / 2, z0 + L / 2, 0, -a);
-      boxR(S, 0.4, 0.05, len - 0.4, M.flood, 0, hd - 0.03 + top / 2, z0 + L / 2, 0, -a); } // a light strip down the middle
-    S.box(w + 0.6, yT - hd - 0.3, 0.4, M.standC, 0, hd + 0.3, zp + 0.2); S.box(w + 0.6, 0.35, 0.5, K.dark, 0, hd - 0.05, zp + 0.05);
-    S.box(w - 0.4, 0.05, 0.12, M.flood, 0, hd - 0.08, zp + 0.35);
-    count(S.done()); }
-  // the stair core behind the upper tier: a concrete dog-leg stair round a spine wall, seven storeys of two flights (16 risers
-  // each) with a half landing at the far end and a floor landing at the near end of each storey, lit by a window at each
-  // landing; at the top a door on the field side onto a bridge into the upper vomitory VU. Local +z points to the field;
-  // the core reaches along the ring away from the entrance (its door at the near end, facing the entrance).
-  { const U = tiers[2].rows, th = (TH(VU) + TH(VU + 1)) / 2, [ux, uz] = LU(th), back = E(th, U[9].r1, 0), ry = Math.atan2(-ux, -uz);
-    const C = kit.building(bx + back[0] + ux * 8, bz + back[2] + uz * 8, ry, A_BY);
-    const xs = (Math.cos(ry) * -KX * Math.sin(th) - Math.sin(ry) * Math.cos(th)) > 0 ? -1 : 1, X = (x) => xs * x;
-    const yTop = U[2].y, NS = 7, h = yTop / NS, NR = Math.round(h / 0.18 / 2) * 2, w = 1.6, sp = 0.3, g = 0.29, L = NR / 2 * g;
-    const zA = -(sp / 2 + w / 2), zB = sp / 2 + w / 2, lw = 1.8, x1 = lw / 2, x2 = x1 + L, x3 = x2 + lw, zi = sp / 2 + w, H = yTop + 3.6, ZW = zi + 0.15;
-    for (let i = 0; i < NS; i++) {
-      const Y = i * h, Ym = Y + h / 2;
-      // flight 1 on the far lane, out along the ring; the half landing; flight 2 back on the field-side lane
-      // (the ground storey's flights stand solid on the ground; the ones above on their slabs, with headroom under them)
-      stackable(C, { plan: 'straight', x: X(x1), z: zA, ry: xs * PI / 2, y0: Y, y1: Ym, w, sides: ['wall', 'wall'], base: i ? Y - 0.25 : 0 }, i ? 0.6 : 1e4);
-      C.box(lw, 0.3, 2 * zi, M.standC, X((x2 + x3) / 2), Ym - 0.3, 0); C.floor(X((x2 + x3) / 2), 0, lw, 2 * zi, 0, Ym, 0.3);
-      stackable(C, { plan: 'straight', x: X(x2), z: zB, ry: -xs * PI / 2, y0: Ym, y1: Y + h, w, sides: ['wall', 'wall'], base: i ? Ym - 0.25 : 0 }, i ? 0.6 : 1e4);
-      wallRail(C, X(x1), -zi + 0.04, Y + 0.18, X(x2), -zi + 0.04, Ym); wallRail(C, X(x2), zi - 0.04, Ym + 0.18, X(x1), zi - 0.04, Y + h);
-      for (const zz of [-sp / 2 - 0.04, sp / 2 + 0.04]) wallRail(C, X(x1), zz, zz < 0 ? Y + 0.18 : Y + h, X(x2), zz, zz < 0 ? Ym : Ym + 0.18);
-      // a bulkhead light on the wall at each landing: over the window at the floor landing, facing the window at the half landing
-      C.box(0.9, 0.1, 0.08, M.flood, X(0), Y + h + 2.75, -zi + 0.04); C.box(0.08, 0.1, 0.9, M.flood, X(x2 + 0.6), Ym + 2.4, zi - 0.04);
-    }
-    // the floor landings at each storey (the ground one is the floor), the top one deeper: the bridge leaves from it
-    C.box(x3 + lw / 2 + 0.3, 0.03, 2 * zi, K.concrete, X((x3 - lw / 2 - 0.3) / 2 + 0.0), 0, 0);
-    for (let i = 1; i <= NS; i++) { C.box(lw, 0.3, 2 * zi, M.standC, X(0), i * h - 0.3, 0); C.floor(X(0), 0, lw, 2 * zi, 0, i * h, 0.3); }
-    // the spine wall between the flights, full height
-    C.box(L, H, sp, M.standC, X((x1 + x2) / 2), 0, 0); C.solid(X((x1 + x2) / 2), 0, L, sp, 0, H);
-    // the walls: on the field side the top door onto the bridge; on the far side a window at each floor landing; the near
-    // end has the way in from the concourse; the far end a window at each half landing
-    const win = (u, y) => ({ u, w: 1.0, h: 1.5, y0: y + 1.0, type: 'flat' }), xa = -lw / 2 - 0.3, xb = x3 + 0.3, u0 = (x) => x - xa;
-    C.wall(X(xa), ZW, X(xb), ZW, H, 0.3, M.standC, 0, [{ u: u0(0), w: 1.6, h: 2.5, y0: yTop, type: 'flat', door: true }]);
-    C.wall(X(xa), -ZW, X(xb), -ZW, H, 0.3, M.standC, 0, Array.from({ length: NS }, (_, i) => win(u0(0), (i + 1) * h)));
-    C.wall(X(xa + 0.15), -ZW, X(xa + 0.15), ZW, H, 0.3, M.standC, 0, [{ u: ZW, w: 2.0, h: 2.7, y0: 0, type: 'flat' }]);
-    C.wall(X(xb - 0.15), -ZW, X(xb - 0.15), ZW, H, 0.3, M.standC, 0, Array.from({ length: NS }, (_, i) => win(ZW, i * h + h / 2)));
-    C.box(xb - xa + 0.3, 0.3, 2 * ZW + 0.3, M.standC, X((xa + xb) / 2), H, 0);
-    C.box(0.9, 0.3, 2.8, K.dark, X(xa - 0.4), 2.75, 0); C.box(0.12, 0.05, 2.2, M.flood, X(xa - 0.5), 2.72, 0); C.box(0.08, 0.1, 0.9, M.flood, X(-0.86), 2.75, 0); // the way in: a canopy, its light, a light inside
-    C.rail({ style: 'steel', rail: K.steel, trim: K.steel }, X(x1 + 0.04), -zi, X(x1 + 0.04), -sp / 2, yTop); // the top landing: a balustrade across the head of the last first flight
-    for (const y of [h * 1.5, h * 4.5]) C.light(X(x3 - 0.6), y, 0, 0xfff0dc, 18, 3, 26, 0);
-    C.zone(X((xa + xb) / 2), 0, xb - xa - 0.3, 2 * zi, H - 0.2, 0, 'The Stair Core');
-    // the bridge under the upper tier, from the top landing into the vomitory, with concrete upstands and a steel handrail
-    { const z0 = ZW + 0.15, z1 = 8.7, bw = 2.4; C.slab(bw, z1 - z0, 0.4, M.standC, 0, yTop, (z0 + z1) / 2);
-      for (const s of [-1, 1]) { C.rail({ style: 'masonry', mat: M.standC, trim: K.concrete }, s * (bw / 2 + 0.14), z0, s * (bw / 2 + 0.14), z1 - 0.3, yTop);
-        C.add(new THREE.CylinderGeometry(0.025, 0.025, z1 - z0 - 0.3, 8), K.steel, s * (bw / 2 - 0.02), yTop + 0.9, (z0 + z1 - 0.3) / 2, 0, PI / 2); }
-      C.box(bw, 0.05, 0.3, M.flood, 0, yTop - 0.42, (z0 + z1) / 2); }
-    count(C.done()); }
-  for (const cx of [-60, 0, 60]) ctx.colliders.push({ x: bx + cx, z: bz, r: 238, top: A_BY + 74, walk: false });
+  // the rover and the lander keep out of the bowl
+  for (const x of [-60, 0, 60]) { const [wx, wz] = B.toWorld(x, 0); ctx.colliders.push({ x: wx, z: wz, r: 126, top: A_BY + 60, walk: false }); }
   const sp2 = new THREE.SpotLight(0xfff0dc, 40000, 600, 0.9, 0.7, 2); sp2.position.set(0, 200, 0); sp2.target.position.set(0, 0, 0); B.group.add(sp2, sp2.target); ctx.lamps.push({ light: sp2, day: 10000, night: 40000 });
-  const g = B.done(); noShadow(g, [M.seat, M.flood, M.floodDS, M.beacon, M.glaze]); count(g);
+  const g = B.done(); noShadow(g, [M.seat, M.glaze, G.line, G.track, G.apron, M.turf]); count(g);
 }
