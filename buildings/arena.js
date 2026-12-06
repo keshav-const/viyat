@@ -238,8 +238,19 @@ function seatRow(B, M, x0, x1, y, z) {
   const len = x1 - x0, cx = (x0 + x1) / 2;
   for (const oz of [-0.12, 0, 0.12]) B.box(len, 0.035, 0.1, M.green, cx, y + 0.42, z + oz);
   for (const oy of [0.62, 0.78]) B.box(len, 0.09, 0.03, M.green, cx, y + oy, z - 0.25 - (oy - 0.6) * 0.15);
-  const n = Math.max(1, Math.round(len / 1.8)); for (let i = 0; i <= n; i++) { const x = x0 + 0.1 + (len - 0.2) * i / n; B.box(0.05, 0.42, 0.44, M.iron, x, y, z); B.box(0.05, 0.92, 0.05, M.iron, x, y, z - 0.26); }
+  // iron frames at the two ends, and between them no closer than 3 m (a short bench has none in its middle); the back
+  // posts stop at the top of the back rail, so no post stands up out of the bench
+  const n = len > 4.2 ? Math.ceil((len - 0.2) / 3) : 1; for (let i = 0; i <= n; i++) { const x = x0 + 0.1 + (len - 0.2) * i / n; B.box(0.05, 0.42, 0.44, M.iron, x, y, z); B.box(0.05, 0.84, 0.05, M.iron, x, y, z - 0.26); }
   if (B.seatRow) B.seatRow(x0 + 0.3, z + 0.02, x1 - 0.3, z + 0.02, y + 0.455, 0, 0.9, 'bench'); // places to sit, facing +z
+}
+// a stadium seat, cheap: a pan (top and front lip) and a sloping back, six triangles; origin on the tread under the pan's
+// middle, facing +z (drawn double sided, so the back shows from the row behind)
+function seatGeometry() {
+  const P = [], q = (a, b, c, d) => P.push(...a, ...b, ...c, ...a, ...c, ...d);
+  q([-0.22, 0.43, -0.2], [-0.22, 0.45, 0.2], [0.22, 0.45, 0.2], [0.22, 0.43, -0.2]); // the pan
+  q([-0.22, 0.45, 0.2], [-0.22, 0.32, 0.21], [0.22, 0.32, 0.21], [0.22, 0.45, 0.2]); // its front lip
+  q([-0.21, 0.46, -0.22], [0.21, 0.46, -0.22], [0.19, 0.86, -0.29], [-0.19, 0.86, -0.29]); // the back
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g;
 }
 // quads gathered per material into one geometry (for big procedural surfaces)
 function quads() {
@@ -352,8 +363,10 @@ function sideStand(ctx, kit, M, K, count, x, z) {
   const ry = Math.atan2(GROUND[0] - x, GROUND[1] - z);
   const B = kit.building(x, z, ry, ctx.at(x, z) - 0.2);
   const W = 30, rows = 8, run = 0.9, rise = 0.42, z0 = 3.6; // front row at z0, rows climb towards -z
-  for (let i = 0; i < rows; i++) { const top = 0.5 + rise * i, zc = z0 - i * run; B.slab(W, run, top + 0.3, K.concrete, 0, top, zc); seatRow(B, M, -W / 2 + 0.4, W / 2 - 0.4, top, zc + 0.05);
-    for (const sx of [-1, 1]) B.seatRow(sx * (W / 2 - 0.5), zc + 0.05, sx * (W / 2 - 3.5), zc + 0.05, top + 0.44, 0, 0.6, 'bench'); } // seats to sit on, near the ends of each row
+  // each row in two blocks either side of a middle aisle, in line with the canopy's middle column, so no column stands
+  // behind the middle of a bench (seatRow registers the places to sit along each block)
+  for (let i = 0; i < rows; i++) { const top = 0.5 + rise * i, zc = z0 - i * run; B.slab(W, run, top + 0.3, K.concrete, 0, top, zc);
+    for (const sx of [-1, 1]) seatRow(B, M, sx > 0 ? 0.7 : -W / 2 + 0.4, sx > 0 ? W / 2 - 0.4 : -0.7, top, zc + 0.05); }
   const back = z0 - rows * run + run / 2, hT = 0.5 + rise * rows;
   B.box(W + 0.8, hT + 3.4, 0.5, M.brick, 0, 0, back - 0.25); B.box(W + 1.0, 0.3, 0.7, M.stone, 0, hT + 3.4, back - 0.25);
   for (const s of [-1, 1]) { B.box(0.5, hT + 1.0, rows * run + 0.9, M.brick, s * (W / 2 + 0.15), 0, (z0 + back) / 2 + 0.2); B.box(0.7, 0.25, rows * run + 1.1, M.stone, s * (W / 2 + 0.15), hT + 1.0, (z0 + back) / 2 + 0.2); }
@@ -542,7 +555,8 @@ function pavilion(ctx, kit, M, K, count) {
     B.column(0.09, EA - F1 - 0.75, M.paint, x, F1, 9.0, { seg: 10 });
   }
   B.box(29.4, 0.3, 0.25, M.paint, 0, CE - 0.3, 8.75);
-  railing(B, M.paint, -14.6, 9.18, 14.6, 9.18, F1);
+  // the balcony railing in one length a bay, between the columns: its posts stand at the columns, none in front of a bench
+  for (const [a, b] of [[-14.6, -14], [-14, -10], [-10, -6], [-6, -2], [-2, 2], [2, 6], [6, 10], [10, 14], [14, 14.6]]) railing(B, M.paint, a, 9.18, b, 9.18, F1, 1.05, 0.13);
   for (const s of [-1, 1]) railing(B, M.paint, s * 14.6, 9.18, s * 14.6, 5.3, F1);
   // the French doors stand open: a glazed fanlight over each, the two glazed leaves folded back into the reveals
   for (const x of bays) {
@@ -553,7 +567,7 @@ function pavilion(ctx, kit, M, K, count) {
   B.floor(0, 7.15, 29.6, 4.4, 0, CE + 0.32, 0.32); // the balcony: walk out from the upper room
   B.solid(0, 9.18, 29.2, 0.15, 0, F1 + 1.05, F1 - 0.2); for (const s of [-1, 1]) B.solid(s * 14.6, 7.24, 0.15, 3.9, 0, F1 + 1.05, F1 - 0.2);
   for (const x of [-14, -10, -6, -2, 2, 6, 10, 14]) B.solid(x, 9.0, 0.22, 0.22, 0, EA, F1 - 0.2);
-  for (let i = 0; i < 6; i++) bench(B, M, -10 + i * 4, CE + 0.32, 7.4, 0, 2.3); // the members' benches along the balcony, facing the ground
+  for (const x of bays) bench(B, M, x, CE + 0.32, 7.4, 0, 2.3); // the members' benches along the balcony, one centred in each bay between the columns, facing the ground
   for (const x of bays) if (x !== 0) archPane(B, M.glaze, 1.3, 2.4, x, F1 + 0.5, -4.95, PI);
   // the canopy over the balcony: tiles on top, boarded below, a white fascia
   { const rx = Math.atan2(0.95, 4.5), cz = 7.3, cy = 12.25; boxR(B, 30.0, 0.16, 4.7, K.tile, 0, cy, cz, 0, rx); boxR(B, 29.8, 0.05, 4.6, M.paint, 0, cy - 0.12, cz - 0.02, 0, rx);
@@ -688,7 +702,11 @@ function pavilion(ctx, kit, M, K, count) {
   const rows = 4, rise = 0.48, run = 1.0, segs = [[-24.6, -20.4], [-18.0, -2.0], [2.0, 18.0], [20.4, 24.6]];
   for (let i = 0; i < rows; i++) {
     const top = L0 - rise * (i + 1), z = 9.0 + i * run + run / 2;
-    for (const [a, b] of segs) { B.slab(b - a, run, top, M.stone, (a + b) / 2, top, z); seatRow(B, M, a + 0.15, b - 0.15, top, z + 0.05); }
+    for (const [a, b] of segs) { B.slab(b - a, run, top, M.stone, (a + b) / 2, top, z);
+      // a bench in each bay of the verandah, parted on the line of every column, so from the ground no column stands behind
+      // the middle of a bench
+      const cuts = [-14, -10, -6, 6, 10, 14].filter((x) => x > a + 1 && x < b - 1), ends = [a, ...cuts, b];
+      for (let k = 0; k + 1 < ends.length; k++) seatRow(B, M, ends[k] + (k ? 0.3 : 0.15), ends[k + 1] - (k + 2 < ends.length ? 0.3 : 0.15), top, z + 0.05); }
   }
   for (const [a, b] of [[-24.9, -20.4], [-18.0, -2.0], [2.0, 18.0], [20.4, 24.9]]) { B.box(b - a, 0.55, 0.3, M.stone, (a + b) / 2, 0, 13.15); B.solid((a + b) / 2, 13.15, b - a, 0.3, 0, 0.55); }
   for (const s of [-1, 1]) for (let i = 0; i < rows; i++) { const top = L0 - rise * (i + 1); B.box(0.4, top + 0.9, run, M.stone, s * 24.9, 0, 9.5 + i * run); B.solid(s * 24.9, 9.5 + i * run, 0.4, run, 0, top + 0.9); }
@@ -770,9 +788,9 @@ function grand(ctx, kit, M, K, count) {
     return c;
   };
   const side = (a0, a1, n, k, name) => { for (let i = 0; i < k; i++) { const l = (t) => [a0[0] + (a1[0] - a0[0]) * t, a0[1] + (a1[1] - a0[1]) * t], a = l(i / k), b = l((i + 1) / k), h = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
-    cells.push(mk({ side: true, name, n, q: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], kk: 1, hw: () => h, i, k, off: (i + 0.5 - k / 2) * 2 * h })); } };
+    cells.push(mk({ side: true, name, grp: name, n, q: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], kk: 1, hw: () => h, i, k, off: (i + 0.5 - k / 2) * 2 * h })); } };
   const corner = (o, p, k) => { for (let i = 0; i < k; i++) { const p0 = p + i * PI / 2 / k, p1 = p0 + PI / 2 / k, pm = (p0 + p1) / 2, hs = Math.sin((p1 - p0) / 2);
-    cells.push(mk({ side: false, n: [Math.cos(pm), Math.sin(pm)], q: o, kk: Math.cos((p1 - p0) / 2), hw: (s) => (R0 + s) * hs, i, k })); } };
+    cells.push(mk({ side: false, grp: 'C' + Math.round(p / (PI / 2)), n: [Math.cos(pm), Math.sin(pm)], q: o, kk: Math.cos((p1 - p0) / 2), hw: (s) => (R0 + s) * hs, i, k })); } };
   side([Lx, -Lz], [Lx, Lz], [1, 0], 3, 'E'); corner([Lx, Lz], 0, 13); side([Lx, Lz], [-Lx, Lz], [0, 1], 10, 'N'); corner([-Lx, Lz], PI / 2, 13);
   side([-Lx, Lz], [-Lx, -Lz], [-1, 0], 3, 'W'); corner([-Lx, -Lz], PI, 13); side([-Lx, -Lz], [Lx, -Lz], [0, -1], 10, 'S'); corner([Lx, -Lz], PI * 1.5, 13);
   cells.forEach((c, ci) => { c.ci = ci; });
@@ -814,19 +832,56 @@ function grand(ctx, kit, M, K, count) {
   const bandOf = (ti, j) => (ti === 1 ? 3 : ti === 0 ? 0 : j < 17 ? 0 : j < 21 ? 5 : 2); // red below, white in the middle, red to amber to gold above
   const sf = (y) => 50 + (y - 6) * 0.3; // the facade line, leaning out
   const sofAt = (s) => (s < 33.1 ? TI[1].sof(s) : TI[2].sof(s));
+  // the players' tunnels: at pitch level from the plaza, under the podium and the lower tier, out at the touchline of
+  // the north and south stands (the rows in front of the tunnel's mouth, JT of them, are cut away)
+  const tun = (c) => c.side && (c.name === 'N' || c.name === 'S') && c.i === 2, JT = 5, TH = 3.2;
+  // steps down from the front walkway of the lower tier to the pitch, through a gap in the pitch wall at the foot of an aisle
+  const stepCell = (c) => !tun(c) && (c.side ? (c.k === 3 ? c.i === 1 : [1, 4, 7].includes(c.i)) : [3, 9].includes(c.i));
+  // ---- the seats: a seat pan and a back, one instance a seat (each tier and each stand or corner one InstancedMesh), in the
+  // team's colours: red with white lettering on the lower tier of the long stands, white in the middle, red going to amber
+  // and gold up the top tier ----
+  const seatInst = new Map(), seatsAt = new Map();
+  const COL = { red: new THREE.Color(0xc8102e), deep: new THREE.Color(0xa00c22), white: new THREE.Color(0xecebe6), gold: new THREE.Color(0xf2b51c), amber: new THREE.Color(0xe8711a) };
+  const mask = (txt) => { // lettering across a long stand: u (metres along it, -60..60) by row, from a small canvas
+    const cv = document.createElement('canvas'); cv.width = 240; cv.height = 24; const x = cv.getContext('2d');
+    x.fillStyle = '#000'; x.fillRect(0, 0, 240, 24); x.font = 'bold 20px "Helvetica Neue", Arial, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'center';
+    const m = x.measureText(txt).width; x.save(); x.translate(120, 12.5); x.scale(196 / m, 1); x.fillStyle = '#fff'; x.fillText(txt, 0, 0); x.restore();
+    const d = x.getImageData(0, 0, 240, 24).data;
+    return (u, j) => { const px = Math.floor((u + 60) * 2), py = 23 - j; return px >= 0 && px < 240 && py >= 0 && py < 24 && d[(py * 240 + px) * 4] > 110; };
+  };
+  const MASK = { N: mask('VIYAT'), S: mask('ARENA') };
+  const hash = (a, b) => { const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const seatCol = (ti, c, j, u) => {
+    if (ti === 1) return COL.white;
+    if (ti === 0) return MASK[c.name] && MASK[c.name](u, j) ? COL.white : COL.red;
+    const b = j + (hash(u, j) - 0.5) * 3; return b < 16 ? COL.red : b < 20.5 ? COL.amber : COL.gold;
+  };
+  // the seats along a row from st to e1 (bay offsets) on the tread from s1 - d to s1, its top at y; a seat every 0.5 m or so
+  const putSeats = (ti, c, j, st, e1, y, s1) => {
+    const sp = s1 - 0.37, wa = W(c, st, sp) + 0.04, wb = W(c, e1, sp) - 0.04, n = Math.floor((wb - wa) / 0.5); if (n < 1) return;
+    const key = ti + '|' + c.grp, list = seatInst.get(key) || []; seatInst.set(key, list);
+    const rk = ti + '|' + j + '|' + c.ci, row = seatsAt.get(rk) || []; seatsAt.set(rk, row);
+    for (let k = 0; k < n; k++) { const w = wa + (k + 0.5) * (wb - wa) / n, [x, z] = c.P(sp, w); list.push([x, y, z, c.face, seatCol(ti, c, j, (c.off || 0) + w)]); row.push([x, z, y]); }
+  };
 
   for (const [ti, T] of TI.entries()) for (const c of cells) {
     const vom = vomOf(c, ti), cutW = HT + 0.3;
     // the front: fascia (the pitch wall for the lower tier) with an LED band, a walkway behind it
     const yFt = T.yF + 1.05, yFb = ti ? T.yF - 1.2 : 0;
-    face(M.standC, c, T.sW - 0.3, yFb, T.sW - 0.3, yFt, 'L', 'R'); face(M.standC, c, T.sW - 0.3, yFt, T.sW, yFt, 'L', 'R'); face(M.standC, c, T.sW, T.yF, T.sW, yFt, 'L', 'R');
-    face(G.led, c, T.sW - 0.33, ti ? T.yF - 1.0 : 0.35, T.sW - 0.33, ti ? T.yF - 0.25 : 1.25, 'L', 'R');
-    face(M.standC, c, T.sW, T.yF, T.sF, T.yF, 'L', 'R');
+    const gapF = ti ? [] : tun(c) ? [[-cutW, cutW]] : stepCell(c) ? [[-c.hw(0) + 0.05, -c.hw(0) + AW + 0.15]] : [], frontS = spans(c, gapF, 0);
+    for (const [e0, e1] of frontS) {
+      face(M.standC, c, T.sW - 0.3, yFb, T.sW - 0.3, yFt, e0, e1); face(M.standC, c, T.sW - 0.3, yFt, T.sW, yFt, e0, e1); face(M.standC, c, T.sW, T.yF, T.sW, yFt, e0, e1);
+      face(G.led, c, T.sW - 0.33, ti ? T.yF - 1.0 : 0.35, T.sW - 0.33, ti ? T.yF - 0.25 : 1.25, e0, e1);
+    }
+    for (const g of gapF) for (const w of g) { const v = (s, y) => c.V(s, w, y); Q.quad(M.standC, v(T.sW - 0.3, 0), v(T.sW, 0), v(T.sW, yFt), v(T.sW - 0.3, yFt)); } // the wall's ends at a gap
+    const walkS = ti === 0 && tun(c) ? spans(c, [[-cutW, cutW]], 0) : [['L', 'R']];
+    for (const [e0, e1] of walkS) face(M.standC, c, T.sW, T.yF, T.sF, T.yF, e0, e1);
     if (ti) face(M.standC, c, T.sW - 0.3, T.yF - 1.2, T.sB, T.yT - 1.2, 'L', 'R'); // the underside
     for (let j = 0; j < T.n; j++) {
       const s0 = T.s(j), s1 = s0 + T.d, y = T.y(j), yb = y - T.rise;
-      const sp = vom && j >= T.j0 && j < T.jc ? [['L', -cutW], [cutW, 'R']] : [['L', 'R']];
+      const mouth = ti === 0 && tun(c) && j < JT, sp = (vom && j >= T.j0 && j < T.jc) || mouth ? [['L', -cutW], [cutW, 'R']] : [['L', 'R']];
       if (vom && j === T.j0) face(M.standC, c, s0, yb, s0, y, -cutW, cutW);
+      if (ti === 0 && tun(c) && j === JT) face(M.standC, c, s0, TH, s0, yb, -cutW, cutW); // the head wall over the tunnel's mouth
       for (const [e0, e1] of sp) {
         const st = e0 === 'L' ? A : e0;
         if (e0 === 'L') { // the aisle at the start of the bay: each row in two half steps
@@ -836,8 +891,7 @@ function grand(ctx, kit, M, K, count) {
           Q.quad(M.standC, c.V(s0, -c.hw(s0), ym), c.V(sm, -c.hw(sm), ym), c.V(sm, -c.hw(sm), y), c.V(s0, -c.hw(s0), y));
         }
         face(M.standC, c, s0, yb, s0, y, st, e1); face(M.standC, c, s0, y, s1, y, st, e1);
-        const ra = s0 + T.d * 0.16, rs = s0 + T.d * 0.78, b = bandOf(ti, j), L = (W(c, e1, rs) - W(c, st, rs)) / SW, v1 = 1 - b / SEAT_BANDS, v0 = 1 - (b + 1) / SEAT_BANDS;
-        Q.quad(M.seat, c.V(ra, W(c, st, ra), y + 0.05), c.V(ra, W(c, e1, ra), y + 0.05), c.V(rs, W(c, e1, rs), y + 0.86), c.V(rs, W(c, st, rs), y + 0.86), 0, L, v0, v1);
+        putSeats(ti, c, j, st, e1, y, s1);
       }
     }
     // the aisle's handrail
@@ -851,15 +905,18 @@ function grand(ctx, kit, M, K, count) {
     if (ti < 2) face(M.glaze, c, T.sB + 0.05, yBk, T.sB + 0.05, TI[ti + 1].sof(T.sB + 0.05), 'L', 'R');
     // walking: the slope of the rows, the front walkway; rails at the front and the back
     const r = T.r, t = T.t;
-    floorR(c, T.sW, T.sF + 0.3, 'L', 'R', T.yF, ti ? 1 : 1e4);
-    if (!vom) rampR(c, T.sF, T.sB, 'L', 'R', r(T.sF), r(T.sB), t);
+    for (const [e0, e1] of walkS) floorR(c, T.sW, T.sF + 0.3, e0, e1, T.yF, ti ? 1 : 1e4);
+    if (ti === 0 && tun(c)) { // the rows either side of the tunnel's mouth; over the tunnel itself a thin slope, clear above its roof
+      rampR(c, T.sF, T.sB, 'L', -cutW, r(T.sF), r(T.sB), t); rampR(c, T.sF, T.sB, cutW, 'R', r(T.sF), r(T.sB), t);
+      rampR(c, T.s(JT), T.sB, -cutW, cutW, r(T.s(JT)), r(T.sB), 0.4);
+    } else if (!vom) rampR(c, T.sF, T.sB, 'L', 'R', r(T.sF), r(T.sB), t);
     else {
       const sm = T.s(T.j0), sc = T.s(T.jc);
       rampR(c, T.sF, sm, 'L', 'R', r(T.sF), r(sm), t);
       rampR(c, sm, T.sB, 'L', -cutW, r(sm), r(T.sB), t); rampR(c, sm, T.sB, cutW, 'R', r(sm), r(T.sB), t);
       rampR(c, sc, T.sB, -cutW, cutW, r(sc), r(T.sB), 0.5);
     }
-    solidR(c, T.sW - 0.3, T.sW, 'L', 'R', yFt, ti ? T.yF - 0.6 : -1e4);
+    for (const [e0, e1] of frontS) solidR(c, T.sW - 0.3, T.sW, e0, e1, yFt, ti ? T.yF - 0.6 : -1e4, e0 === 'L' && e1 === 'R' ? 0.3 : 0);
     solidR(c, T.sB - 0.1, T.sB + 0.2, 'L', 'R', yBk, T.yT - 0.6);
     // the vomitory: a concrete tunnel from the concourse, open between parapets where it comes out among the rows
     if (vom) {
@@ -888,15 +945,66 @@ function grand(ctx, kit, M, K, count) {
     }
   }
 
+  // ---- the players' tunnels: a lit concrete passage at pitch level from a portal in the podium wall, under the concourse
+  // and the lower tier, coming out between parapets at the touchline ----
+  {
+    const T = TI[0], cutW = HT + 0.3, sJ = T.s(JT), sE = 58.3;
+    for (const c of cells.filter(tun)) {
+      face(G.podium, c, -0.3, 0.09, sE, 0.09, -HT, HT); // the floor
+      for (const sg of [-1, 1]) {
+        const wi = sg * HT, wo = sg * cutW;
+        // the mouth: parapets either side, stepping up with the rows beside them
+        const segs = [[T.sW - 0.3, T.sF, T.yF + 1.05, T.yF]]; for (let j = 0; j < JT; j++) segs.push([T.s(j), T.s(j + 1), T.y(j) + 1.0, T.y(j)]);
+        for (const [a, b, top, yo] of segs) {
+          wallS(M.standC, c, wi, a, b, 0, top); wallS(M.standC, c, wo, a, b, yo, top);
+          Q.quad(M.standC, c.V(a, wi, top), c.V(b, wi, top), c.V(b, wo, top), c.V(a, wo, top));
+          Q.quad(M.standC, c.V(a, wi, 0), c.V(a, wo, 0), c.V(a, wo, top), c.V(a, wi, top));
+          const [px, pz] = c.P((a + b) / 2, sg * (HT + 0.15)); B.solid(px, pz, 0.3, (b - a) * c.kk, c.ang, top, -1);
+        }
+        // the passage: walls under the stand and the podium, the strip of light along each
+        wallS(M.standC, c, wi, sJ, sE, 0, TH);
+        { const [px, pz] = c.P((sJ + sE) / 2, sg * (HT + 0.15)); B.solid(px, pz, 0.3, (sE - sJ) * c.kk, c.ang, TH + 0.2, -1); }
+        wallS(G.strip, c, wi * 0.995, sJ + 0.5, sE - 0.5, 2.55, 2.62);
+        wallS(M.darkDS, c, wi * 0.995, sJ, sE, 0.1, 0.35); // a dark skirting
+      }
+      face(M.standC, c, sJ, TH, sE, TH, -HT, HT); // the roof
+      for (let s0 = sJ + 2; s0 < sE - 1; s0 += 4) face(G.strip, c, s0, TH - 0.02, s0 + 1.4, TH - 0.02, -0.25, 0.25);
+      // a rail along the front of the row over the mouth, for those sitting above it
+      { const y = T.y(JT); beam(K.steel, c.V(sJ + 0.1, -cutW, y + 1.0), c.V(sJ + 0.1, cutW, y + 1.0), 0.06, 0.06); face(M.glaze, c, sJ + 0.1, y, sJ + 0.1, y + 0.95, -cutW, cutW);
+        const [px, pz] = c.P(sJ + 0.1, 0); B.solid(px, pz, 2 * cutW, 0.2, c.ang, y + 1.05, TH + 0.3); }
+      B.zone(...(() => { const [x, z, w, d, a] = rect(c, sJ - 0.2, sE, -HT, HT); return [x, z, w - 0.1, d, TH - 0.05, a, "The Players' Tunnel", 1.6, 0]; })());
+    }
+    // the steps: seven treads out from the gap in the pitch wall, down to the apron, with a handrail each side
+    for (const c of cells.filter((c) => stepCell(c))) {
+      const w0 = -c.hw(0) + 0.05, w1 = -c.hw(0) + AW + 0.15, go = 0.45, rs = T.yF / 8;
+      for (let k = 0; k < 7; k++) { const [x, z, w, d, a] = rect(c, -go * (k + 1), -go * k, w0, w1); B.box(w, T.yF - rs * (k + 1), d, G.podium, x, 0, z, a); }
+      { const [x, z, w, d, a] = rect(c, -0.02, T.sW, w0, w1); B.box(w, T.yF, d, G.podium, x, 0, z, a); }
+      for (const k of [1, 3, 5]) face(G.strip, c, -go * k - 0.005, T.yF - rs * (k + 1) - 0.06, -go * k - 0.005, T.yF - rs * (k + 1) - 0.02, w0 + 0.1, w1 - 0.1);
+      rampR(c, -go * 7 - 0.4, T.sW, w0, w1, 0.0, T.yF, 1e4);
+      for (const w of [w0 + 0.06, w1 - 0.06]) { beam(K.steel, c.V(-go * 7 + 0.2, w, 0.25 + 0.95), c.V(0, w, T.yF + 0.95), 0.05, 0.05);
+        for (const sp of [-go * 7 + 0.2, -go * 3.5, -0.1]) { const p = c.P(sp, w), yb = T.yF * (1 + sp / (go * 7 + 0.4)) ; B.box(0.04, 0.95 + 0.04, 0.04, K.steel, p[0], Math.max(0, yb), p[1], c.ang); } }
+    }
+  }
+
   // ---- concourses: floors, edges, ceilings and their lights; the podium ----
   const STAIR = { N: 30, S: 30, E: 20, W: 20 };
   const stairGap = (c) => { if (!c.side) return []; const h = STAIR[c.name] / 2, a = Math.max(-c.hw(0), -h - c.off), b = Math.min(c.hw(0), h - c.off); return b > a ? [[a - 0.3, b + 0.3]] : []; };
   for (const c of cells) {
     const tw = tower(c) ? [[-1.7, 1.7]] : [];
     // L1 and the podium deck in front of it
-    face(G.podium, c, TI[0].sB, 6, 58, 6, 'L', 'R'); floorR(c, TI[0].sB, 58, 'L', 'R', 6, 1e4);
-    face(G.podium, c, 58, 0, 58, 6, 'R', 'L'); face(G.strip, c, 58.04, 5.25, 58.04, 5.4, 'R', 'L'); face(K.dark, c, 58.02, 0.05, 58.02, 0.5, 'R', 'L');
-    if (!stairGap(c).length) for (const f of [-1, 0]) { const w = f * c.hw(58) + (f ? 0.4 : 0), p = c.P(58.25, w); B.box(0.8, 5.2, 0.5, G.podium, p[0], 0, p[1], c.ang); } // pilasters on the podium wall
+    face(G.podium, c, TI[0].sB, 6, 58, 6, 'L', 'R');
+    if (tun(c)) { // over a players' tunnel the concourse is a slab, clear above the tunnel's roof; a portal in the podium wall
+      for (const [e0, e1] of spans(c, [[-HT - 0.3, HT + 0.3]])) floorR(c, TI[0].sB, 58, e0, e1, 6, 1e4);
+      floorR(c, TI[0].sB, 58, -HT - 0.3, HT + 0.3, 6, 0.6);
+      for (const [e0, e1] of spans(c, [[-HT, HT]])) { face(G.podium, c, 58, 0, 58, 6, e0, e1); face(K.dark, c, 58.02, 0.05, 58.02, 0.5, e0, e1); }
+      face(G.podium, c, 58, TH, 58, 6, -HT, HT); face(G.strip, c, 58.04, 5.25, 58.04, 5.4, 'R', 'L');
+      face(MAT.darkAlu, c, 58.06, TH, 58.06, TH + 0.7, -HT - 0.5, HT + 0.5); face(G.strip, c, 58.08, TH + 0.25, 58.08, TH + 0.4, -HT - 0.3, HT + 0.3); // a dark lintel with a light
+      for (const sg of [-1, 1]) { const p = c.P(58.2, sg * (HT + 0.25)); B.box(0.5, TH + 0.7, 0.4, MAT.darkAlu, p[0], 0, p[1], c.ang); }
+    } else {
+      floorR(c, TI[0].sB, 58, 'L', 'R', 6, 1e4);
+      face(G.podium, c, 58, 0, 58, 6, 'R', 'L'); face(G.strip, c, 58.04, 5.25, 58.04, 5.4, 'R', 'L'); face(K.dark, c, 58.02, 0.05, 58.02, 0.5, 'R', 'L');
+    }
+    if (!stairGap(c).length) for (const f of tun(c) ? [-1] : [-1, 0]) { const w = f * c.hw(58) + (f ? 0.4 : 0), p = c.P(58.25, w); B.box(0.8, 5.2, 0.5, G.podium, p[0], 0, p[1], c.ang); } // pilasters on the podium wall
     for (const [e0, e1] of spans(c, [...stairGap(c), ...tw])) {
       face(G.podium, c, 57.7, 6, 57.7, 7.1, e0, e1); face(G.podium, c, 58, 6, 58, 7.1, e0, e1); face(G.podium, c, 57.7, 7.1, 58, 7.1, e0, e1);
       if (W(c, e1, 58) - W(c, e0, 58) > 0.05) solidR(c, 57.7, 58, e0, e1, 7.1, 5.4, e0 === 'L' && e1 === 'R' ? 0.3 : 0);
@@ -1099,14 +1207,25 @@ function grand(ctx, kit, M, K, count) {
     const N = cells.filter((c) => c.name === 'N');
     for (const i of [2, 5, 8]) for (const [ti, rows] of [[0, [1, 4, 7, 14, 17, 20]], [1, [1, 4, 9]], [2, [1, 4, 7, 12, 17, 21]]]) {
       const T = TI[ti];
-      for (const j of rows) { const s = T.s(j) + T.d * 0.5, y = T.y(j) + 0.45;
-        for (let k = 0; k < 3; k++) { const ca = N[i], cb = N[i - 1];
-          const pa = ca.P(s, -ca.hw(s) + AW + 0.3 + k * 0.55); B.seat(pa[0], pa[1], y, ca.face, 'chair');
-          const pb = cb.P(s, cb.hw(s) - 0.3 - k * 0.55); B.seat(pb[0], pb[1], y, cb.face, 'chair'); } }
+      // the three seats either side of the aisle, taken from the seats as laid, so a sitter lands on a seat
+      for (const j of rows) { const ra = seatsAt.get(ti + '|' + j + '|' + N[i].ci) || [], rb = seatsAt.get(ti + '|' + j + '|' + N[i - 1].ci) || [];
+        for (const [x, z, y] of [...ra.slice(0, 3), ...rb.slice(-3)]) B.seat(x, z, y + 0.44, N[i].face, 'chair'); }
     }
   }
 
   Q.flush(B);
+  {
+    const geo = seatGeometry(), mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.05, side: THREE.DoubleSide });
+    const o = new THREE.Object3D(), col = new THREE.Color(); let total = 0;
+    for (const [, list] of seatInst) {
+      const m = new THREE.InstancedMesh(geo, mat, list.length);
+      list.forEach(([x, y, z, ry, c], i) => { o.position.set(x, y, z); o.rotation.set(0, ry, 0); o.updateMatrix(); m.setMatrixAt(i, o.matrix);
+        const k = 0.9 + hash(x, z) * 0.14; m.setColorAt(i, col.copy(c).multiplyScalar(k)); });
+      m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; m.computeBoundingSphere(); m.castShadow = false; m.receiveShadow = true;
+      B.plain(m); total += list.length;
+    }
+    console.log('[arena] stadium seats', total, 'in', seatInst.size, 'instanced meshes');
+  }
   // the rover and the lander keep out of the bowl
   for (const x of [-60, 0, 60]) { const [wx, wz] = B.toWorld(x, 0); ctx.colliders.push({ x: wx, z: wz, r: 126, top: A_BY + 60, walk: false }); }
   const sp2 = new THREE.SpotLight(0xfff0dc, 40000, 600, 0.9, 0.7, 2); sp2.position.set(0, 200, 0); sp2.target.position.set(0, 0, 0); B.group.add(sp2, sp2.target); ctx.lamps.push({ light: sp2, day: 10000, night: 40000 });
