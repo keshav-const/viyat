@@ -231,19 +231,19 @@ void main(){
     vec3 litC = mix(vec3(1.0, 0.97, 0.93), uSunCol, 0.35) * (0.95 + 0.25*day) * (1.0 - 0.5*uOvercast);
     // high, thin streaks of ice cloud, combed out by the wind (only when the sky is not closed over)
     vec2 hv = pl*0.45 + uWind*0.6; hv = vec2(hv.x*0.8 + hv.y*0.6, -hv.x*0.6 + hv.y*0.8) * vec2(0.35, 2.4);
-    float ci = smoothstep(0.58, 0.9, f01(vec3(hv, 9.0 + uTime*0.002), 4)) * (1.0 - uOvercast) * (0.25 + 0.5*(1.0 - uCover)) * smoothstep(0.02, 0.2, y);
+    float ci = CQ < 1 ? 0.0 : smoothstep(0.58, 0.9, f01(vec3(hv, 9.0 + uTime*0.002), CQ < 2 ? 3 : 4)) * (1.0 - uOvercast) * (0.25 + 0.5*(1.0 - uCover)) * smoothstep(0.02, 0.2, y);
     c = mix(c, litC * (0.75 + 0.35*pow(max(cosT, 0.0), 6.0)) * sl + uSH*set*0.6, ci * uClouds * 0.55);
     // the main deck: heaped, lopsided shapes (the noise is pushed about by itself), drifting with the wind
     vec2 uv = pl*0.62 + uWind + vec2(uTime*0.0012, uTime*0.0005);
-    vec2 wq = vec2(snoise(vec3(uv*0.4, 1.0)), snoise(vec3(uv*0.4 + 5.2, 2.0)));
+    vec2 wq = CQ < 1 ? vec2(0.0) : vec2(snoise(vec3(uv*0.4, 1.0)), snoise(vec3(uv*0.4 + 5.2, 2.0)));
     vec2 uw = uv + wq*0.22;
-    float n = f01(vec3(uw, 3.0 + uTime*0.003), 4);
-    float bil = f01(vec3(uw*3.4 + 7.0, 5.0 + uTime*0.008), 3); // smaller billows heaped on the big shapes
-    float field = n*0.84 + bil*0.24 + 0.05*snoise(vec3(uw*10.0, 2.0));
+    float n = f01(vec3(uw, 3.0 + uTime*0.003), CQ < 1 ? 3 : 4);
+    float bil = f01(vec3(uw*3.4 + 7.0, 5.0 + uTime*0.008), CQ < 2 ? 2 : 3); // smaller billows heaped on the big shapes
+    float field = n*0.84 + bil*0.24 + (CQ < 2 ? 0.0 : 0.05*snoise(vec3(uw*10.0, 2.0)));
     float lo = mix(0.72, 0.4, pow(uCover, 1.4)), dens = smoothstep(lo, lo + mix(0.07, 0.24, uCover), field);
     float thick = clamp((field - lo)/0.19, 0.0, 1.0); // how deep the cloud is: deep cloud shows a dark base from below
     vec2 toS = normalize(s.xz + 1e-4) * 0.07;
-    float nl = f01(vec3(uw + toS, 3.0 + uTime*0.003), 4)*0.84 + bil*0.24;
+    float nl = f01(vec3(uw + toS, 3.0 + uTime*0.003), CQ < 1 ? 2 : (CQ < 2 ? 3 : 4))*0.84 + bil*0.24;
     float lit = clamp(0.5 + (field - nl)*5.0, 0.0, 1.0); // the sunward side of each heap is lit
     vec3 baseC = mix(hor, zen, 0.3) * mix(vec3(0.55, 0.57, 0.63), vec3(0.36, 0.38, 0.43), uRain) * (1.0 - 0.3*uOvercast);
     vec3 cc = mix(litC, baseC, pow(thick, 0.7) * (0.6 + 0.4*(1.0 - lit)));
@@ -255,6 +255,10 @@ void main(){
     cc += vec3(0.75, 0.8, 1.0) * uFlash * (0.4 + 0.6*dens); // lightning inside the cloud
     cc *= sl;
     cc = mix(cc, mix(hor, grey, uOvercast), (1.0 - smoothstep(0.0, 0.25, y)) * 0.6);
+    // at night a cloud is a dark shape against the starlit sky (a little darker than the sky's own glow behind it,
+    // faintly paler at its thin edges), not a faint grey sheet
+    float nk = (1.0 - smoothstep(-0.16, 0.02, s.y)) * (1.0 - uFlash);
+    cc = mix(cc, c * (0.45 + 0.35*(1.0 - thick)) + zen*0.04*rim, nk);
     float k = dens * uClouds * smoothstep(0.0, 0.1, y);
     c = mix(c, cc, k);
     alpha = max(alpha, max(k, ci*uClouds*0.5));
@@ -502,14 +506,17 @@ export function createSurface(renderer, key, opts = {}) {
   const col = (h) => new THREE.Color(h);
   const skyU = { uDZ: { value: col(S.dayZen) }, uDH: { value: col(S.dayHor) }, uSH: { value: col(S.setHor) }, uNZ: { value: col(S.nightZen) }, uNH: { value: col(S.nightHor) }, uSun: { value: sunDir }, uSunCol: { value: new THREE.Color(...S.sunCol) }, uStars: { value: S.stars }, uClouds: { value: S.clouds }, uRing: { value: S.ring }, uAurora: { value: S.aurora }, uTime: { value: 0 }, uHaze: { value: S.haze ?? 1 }, uCover: { value: 0.45 }, uOvercast: { value: 0 }, uDust: { value: 0 }, uFlash: { value: 0 }, uDustCol: { value: new THREE.Color(...(W.stormCol || W.dustCol)) }, uWind: { value: new THREE.Vector2() }, uMist: { value: 0 }, uRain: { value: 0 }, uFog: { value: new THREE.Color() } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false }));
-  sky.frustumCulled = false; sky.renderOrder = -1; scene.add(sky);
+  // drawn after everything solid (the depth test then skips every pixel the land and buildings cover; it sits at
+  // the far plane), with the stars just before it so it can veil them
+  sky.frustumCulled = false; sky.renderOrder = 1e6; scene.add(sky);
   // the stars: points behind the sky dome, which lets them through where the sky is clear; they follow the eye
   sky.material.blending = THREE.CustomBlending; sky.material.blendSrc = THREE.OneFactor; sky.material.blendDst = THREE.OneMinusSrcAlphaFactor;
-  const stars = createStars({ seed: 11, px: renderer.getPixelRatio() }); stars.u.uLim.value = 6.6 + 0.7 * S.stars; stars.u.uTw.value = (S.haze ?? 1) > 0 ? 1 : 0; scene.add(stars.points);
+  const stars = createStars({ seed: 11, px: renderer.getPixelRatio() }); stars.u.uLim.value = 6.6 + 0.7 * S.stars; stars.u.uTw.value = (S.haze ?? 1) > 0 ? 1 : 0; stars.points.renderOrder = 1e6 - 1; scene.add(stars.points);
   const skyWind = new THREE.Vector2(); // where the clouds have drifted to, carried by the wind
   const pm = new THREE.PMREMGenerator(renderer); const envScene = new THREE.Scene(); envScene.add(sky.clone()); let envDir = null, envTex = null;
 
   let q = opts.q || { shadows: true, shadowMap: 2048, grass: { r: 46, sp: 0.42, far: 190, fsp: 1.45, blades: 8, fold: true }, flowers: true, crad: 3, farSeg: 400, relief: 260, tiles: 4, lod: [140, 450], drawFar: 1150, motes: 1500, inflight: 4, workers: 2 };
+  sky.material.defines = { CQ: q.grass && q.grass.r >= 46 ? 2 : q.grass && q.grass.r >= 36 ? 1 : 0 }; // cloud detail by quality level
   const sun = new THREE.DirectionalLight(new THREE.Color(...S.sunCol), S.sunI);
   sun.castShadow = q.shadows; sun.shadow.mapSize.set(q.shadowMap, q.shadowMap); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05;
   const sc = sun.shadow.camera; sc.left = sc.bottom = -80; sc.right = sc.top = 80; sc.near = 1; sc.far = 900;
@@ -852,6 +859,7 @@ export function createSurface(renderer, key, opts = {}) {
       const mapChanged = nq.shadowMap !== q.shadowMap; q = nq;
       sun.castShadow = q.shadows; if (mapChanged) { sun.shadow.mapSize.set(q.shadowMap, q.shadowMap); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
       scatter.setQuality(q); makeCovers();
+      const cq = q.grass && q.grass.r >= 46 ? 2 : q.grass && q.grass.r >= 36 ? 1 : 0; if (sky.material.defines.CQ !== cq) { sky.material.defines.CQ = cq; sky.material.needsUpdate = true; }
     },
     // sit on the nearest seat in reach (st.nearSeat), or get up again (st.sit is set while seated)
     sit() { if (st.phase !== 'walk') return false; if (st.sit) { standUp(); return true; } if (!st.nearSeat) return false; sitDown(st.nearSeat); return true; },
