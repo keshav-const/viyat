@@ -827,7 +827,7 @@ export function createSurface(renderer, key, opts = {}) {
       const near = {}; for (const o of pois) near[o.name] = Math.max(0, Math.hypot(p.x - o.x, p.z - o.z) - o.r);
       return { key, phase: st.phase, day, night, wind: windNow.length(), near, rain: wx.rain, dust: wx.dust, thunder, indoor,
         river: key === 'ekatva' ? Math.abs(p.x - RIVER(p.z)) : Infinity, riverX: key === 'ekatva' ? RIVER(p.z) : 0, windK: W.wind * wx.wind, wet: Math.max(0, waterAt - groundAt(p.x, p.z)),
-        speed: st.phase === 'drive' ? Math.abs(rv.s.speed) : 0, splash: st.phase === 'drive' ? rv.s.splash : 0, float: st.phase === 'drive' && rv.s.float,
+        speed: st.phase === 'drive' ? Math.abs(rv.s.speed) : 0, splash: st.phase === 'drive' ? rv.s.splash : 0, float: st.phase === 'drive' && rv.s.float, thr: st.phase === 'drive' ? rv.s.thr || 0 : 0,
         walking: st.phase === 'walk' && Math.hypot(st.vel.x, st.vel.z) > 0.5, camYaw: st.camYaw, x: p.x, z: p.z, pois };
     },
     rover: rv.s,

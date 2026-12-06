@@ -83,6 +83,22 @@ export function createAmbience(ctx, out, key) {
   const motor = layer([motorMix, motorF], 0.05);
   const crunch = layer([loop(brown), filt('bandpass', 380, 0.8)], 0.05);
   const slosh = layer([loop(white), filt('lowpass', 1300, 0.6)], 0.2);
+  // driving through water: the bow wave rushing round the body (pitch rises with speed), the wheels churning it in a
+  // slow pulse as their treads paddle, fine spray thrown off the tyres, irregular slaps against the hull, a splash on
+  // the way in and drips running off for a while after coming out. All noise, shaped; nothing pitched.
+  const washF = filt('bandpass', 600, 0.7), wash = layer([loop(white), washF, filt('lowpass', 2600, 0.5)], 0.2);
+  const churnAM = gain(0.55), churnF = filt('lowpass', 420, 0.8);
+  const churnL = wobble(churnAM.gain, 2, 0.45); const churn = layer([loop(brown), churnF, churnAM], 0.15);
+  const spray = layer([loop(white), filt('highpass', 3200, 0.6), filt('lowpass', 9000, 0.5)], 0.25);
+  let wetWas = 0, dripUntil = 0, waterOn = 0;
+  function splash(peak, len) { // a sheet of water thrown up and falling back: a rush that darkens as it lands
+    const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = white;
+    const f = filt('lowpass', 5000, 0.6), v = voice(bus, rnd(-0.3, 0.3), 0.4);
+    f.frequency.setValueAtTime(5000, t); f.frequency.exponentialRampToValueAtTime(700, t + len);
+    v.gain.setValueAtTime(0, t); v.gain.linearRampToValueAtTime(peak, t + 0.03); v.gain.setTargetAtTime(0, t + 0.08, len / 3);
+    chain(src, f, v); src.start(t, Math.random() * 3); src.stop(t + len + 0.6);
+    for (let k = 0; k < 7; k++) burst({ t: t + len * 0.4 + rnd(0, len), dur: 0.02, peak: peak * rnd(0.15, 0.35), decay: 0.1, filters: [filt('bandpass', rnd(900, 2400), 1.5)], panV: rnd(-0.6, 0.6), send: 0.3 });
+  }
   const air = key === 'cosmos' ? 0.35 : key === 'technova' ? 0.6 : 1; // thin air carries less
   // ---- weather: rain hissing on everything round you, drops pattering close by, thunder rolling in after a flash ----
   const rainHiss = layer([loop(white), filt('highpass', 700, 0.5), filt('lowpass', 7000, 0.5)], 0.25);
@@ -96,6 +112,15 @@ export function createAmbience(ctx, out, key) {
     s.loop = true; s.start(t, Math.random() * brown.duration); s.stop(t + 7);
   }
 
+  every(0.25, 1.1, (i) => { // water slapping the hull and wheels: soft, hollow, irregular
+    if (!waterOn) return; const d = Math.max(0.2, Math.min(1, i.wet)), pk = 0.05 * d * (i.float ? 1.2 : 0.6 + Math.min(0.8, i.speed / 6));
+    const n = Math.random() < 0.35 ? 2 : 1;
+    for (let k = 0; k < n; k++) burst({ t: ctx.currentTime + k * rnd(0.05, 0.12), dur: rnd(0.03, 0.09), peak: pk * rnd(0.6, 1), decay: rnd(0.12, 0.25), attack: 0.008, buf: Math.random() < 0.5 ? brown : white, filters: [filt('bandpass', rnd(260, 750), 1.3)], panV: rnd(-0.7, 0.7), send: 0.3 });
+  });
+  every(0.12, 0.45, () => { // drips off the body after coming out of the water
+    const t = ctx.currentTime; if (t > dripUntil) return; const left = (dripUntil - t) / 4;
+    burst({ t, dur: 0.008, peak: 0.025 * Math.min(1, left + 0.2), decay: 0.06, filters: [filt('bandpass', rnd(1800, 3800), 2.2)], panV: rnd(-0.6, 0.6), send: 0.4 });
+  });
   // ---- per world ----
   // wind that rises and falls in gusts: a noise band whose loudness and pitch follow the gust,
   // and a faint narrow whistle where it catches on rock edges
@@ -218,8 +243,21 @@ export function createAmbience(ctx, out, key) {
       const drv = i.phase === 'drive';
       motorO1.frequency.setTargetAtTime(70 + i.speed * 8, t, 0.2); motorO2.frequency.setTargetAtTime(140 + i.speed * 16, t, 0.2);
       motor.set(drv ? (0.012 + 0.035 * Math.min(1, i.speed / 12)) : 0, 0.3);
-      crunch.set(drv && !i.float ? 0.12 * air * Math.min(1, i.speed / 10) : 0, 0.2);
-      slosh.set(drv ? Math.min(0.15, i.splash * 0.05 + (i.float ? 0.04 : 0)) : i.wet > 0.2 && i.walking ? 0.05 : 0, 0.2);
+      crunch.set(drv && !i.float ? 0.12 * air * Math.min(1, i.speed / 10) * Math.max(0, 1 - i.wet / 0.4) : 0, 0.2); // muffled once the wheels are under water
+      slosh.set(!drv && i.wet > 0.15 && i.walking ? 0.05 : 0, 0.2);
+      { // the rover in water
+        const dep = drv ? Math.max(0, i.wet) : 0, inW = dep > 0.06 || (drv && i.float), dk = Math.min(1, dep / 0.8), sp = i.speed;
+        waterOn = inW ? 1 : 0;
+        washF.frequency.setTargetAtTime(380 + sp * 70, t, 0.3);
+        wash.set(inW ? (0.025 + 0.11 * Math.min(1, sp / 7)) * (i.float ? 1 : dk) : 0, 0.25);
+        churnL.frequency.setTargetAtTime(1.2 + sp * 0.9, t, 0.3); churnF.frequency.setTargetAtTime(320 + sp * 40, t, 0.3);
+        churn.set(inW ? (i.float ? 0.07 * (0.35 + 0.65 * Math.min(1, sp / 2 + (i.thr || 0))) : 0.09 * dk * Math.min(1, sp / 3)) : 0, 0.25);
+        spray.set(inW && !i.float ? 0.07 * Math.min(1, (sp / 9) * (sp / 9)) * Math.min(1, dep / 0.3) : 0, 0.2);
+        if (drv && dep > 0.12 && wetWas <= 0.12 && sp > 1.5) splash(Math.min(0.32, 0.08 + sp * 0.025), 0.5 + sp * 0.05); // driving in
+        if (drv && i.splash > 2.5 && Math.random() < 0.5) splash(Math.min(0.35, i.splash * 0.04), 0.7); // a splashdown or a big bump
+        if (drv && dep <= 0.06 && wetWas > 0.2) dripUntil = t + 3 + wetWas * 4; // coming out: water runs off for a while
+        wetWas = dep;
+      }
       const wk = i.windK * gust;
       const roof = i.indoor > 0.5 ? 0.45 : 1; // under a roof the rain is a muffled drumming
       rainHiss.set(0.11 * (i.rain || 0) * roof); rainPat.set(0.05 * (i.rain || 0) * roof);
