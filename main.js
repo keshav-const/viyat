@@ -1167,7 +1167,11 @@ function updateGfxLabel() { setText(gfxBtn, `Graphics: ${GFX.label()}${perf.fps 
 tap('btn-gfx', () => GFX.cycle());
 // frame-time watch: lower the resolution when frames run long, raise it again when there is headroom;
 // in Auto, drop a whole level if even the lowest resolution of this one is too slow
-const perf = { ema: 16, best: 16, t: 0, slow: 0, fast: 0, cool: 3, fps: 0, n: 0, acc: 0, lbl: 0 };
+const perf = { ema: 16, best: 16, t: 0, slow: 0, fast: 0, cool: 3, fps: 0, n: 0, acc: 0, lbl: 0, upT: 0, trial: 0, trialFrom: null, block: {}, blockDur: {} };
+// Auto steps up as well as down. The frame interval cannot fall below the display's refresh, so spare headroom
+// cannot be measured directly: after a long spell at full speed and full resolution it tries the next level up.
+// If that level struggles within the trial it goes straight back (without first dropping resolution), and that
+// level is not tried again for a while (5 minutes, doubling after each failed try).
 function watchFrames(raw, dt) {
   if (raw > 250 || document.hidden) return; // a hitch or a background tab says nothing about steady speed
   perf.ema = perf.ema * 0.92 + raw * 0.08; perf.best = Math.min(perf.best * 1.0005 + 0.0005, perf.ema);
@@ -1179,13 +1183,26 @@ function watchFrames(raw, dt) {
   const t = GFX.t, budget = 1000 / 55; // aim to hold at least ~55 fps
   if (perf.ema > budget) { perf.slow++; perf.fast = 0; } else if (perf.ema < Math.max(perf.best * 1.15, 9)) { perf.fast++; perf.slow = 0; } else { perf.slow = perf.fast = 0; }
   const cap = Math.min(devicePixelRatio, t.prMax);
+  if (perf.trial > 0) perf.trial = Math.max(0, perf.trial - 1.2);
+  if (perf.slow >= 2 && perf.trial > 0 && perf.trial < 9.6 && perf.trialFrom) { // the trial level is too much: back down at once (after a short grace for the rebuild hitch)
+    const failed = GFX.key; perf.slow = 0; perf.trial = 0; perf.cool = 8; perf.upT = 0;
+    const d = perf.blockDur[failed] = (perf.blockDur[failed] || 150) * 2; perf.block[failed] = performance.now() + d * 1000;
+    perf.trialFrom = null; GFX.stepDown(); return;
+  }
   if (perf.slow >= 2) {
-    perf.slow = 0; perf.cool = 8;
+    perf.slow = 0; perf.cool = 8; perf.upT = 0;
     if (pixelRatio > t.prMin + 0.01) { pixelRatio = Math.max(t.prMin, pixelRatio * (perf.ema > budget * 1.5 ? 0.8 : 0.9)); resize(); }
     else if (GFX.stepDown()) { /* applyTier runs from the listener */ }
   } else if (perf.fast >= 4 && perf.cool <= 0 && pixelRatio < cap - 0.01) {
     perf.fast = 0; pixelRatio = Math.min(cap, pixelRatio + 0.1); resize();
   }
+  // full speed at full resolution for ~20 s: try the next level up (unless it failed recently)
+  const steady = perf.ema < budget * 0.95 && perf.slow === 0 && pixelRatio >= cap - 0.01;
+  perf.upT = steady ? perf.upT + 1.2 : 0;
+  if (perf.upT >= 20 && perf.cool <= 0 && perf.trial === 0 && GFX.mode === 'auto' && !GFX.top && !((perf.block[GFX.next] || 0) > performance.now())) {
+    perf.upT = 0; perf.trialFrom = GFX.key; if (GFX.stepUp()) { perf.trial = 12; perf.cool = 3; } else perf.trialFrom = null;
+  }
+  if (perf.trial === 0 && perf.trialFrom) perf.trialFrom = null; // the trial passed: this level stays
 }
 const pipeline = () => (WORLD.mode === 'surface' && ground ? ground : space);
 if (Q.has('shot')) window.__dbg = { get world() { return WORLD; }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };

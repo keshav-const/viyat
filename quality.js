@@ -47,6 +47,10 @@ export function createQuality(params) {
     },
     cycle() { const all = ['auto', ...ORDER]; Q.set(all[(all.indexOf(mode) + 1) % all.length]); },
     // in auto mode, drop a level when frames stay long even at the lowest resolution of this level
+    // in auto mode, try the next level up (the caller watches the trial and steps back if it struggles)
+    stepUp() { if (mode !== 'auto') return false; const i = ORDER.indexOf(key); if (i >= ORDER.length - 1) return false; key = ORDER[i + 1]; listeners.forEach((f) => f(TIERS[key], true)); return true; },
+    get top() { return ORDER.indexOf(key) >= ORDER.length - 1; },
+    get next() { const i = ORDER.indexOf(key); return ORDER[i + 1]; },
     stepDown() { if (mode !== 'auto') return false; const i = ORDER.indexOf(key); if (i <= 0) return false; key = ORDER[i - 1]; listeners.forEach((f) => f(TIERS[key], true)); return true; },
   };
   return Q;
