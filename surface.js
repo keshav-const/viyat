@@ -551,15 +551,15 @@ export function createSurface(renderer, key, opts = {}) {
     // the grass in two rings: dense, finely shaped tufts round you, and beyond them coarser, broader tufts out to
     // a long way off, so a field reads as grass to the horizon of the grass, not as a painted floor
     const grassRings = ({ height, lean, base, tip, alt, wind }) => {
-      covers.push(createCover(scene, terrain, { channel: 'y', radius: g.r, spacing: g.sp, tuft: { blades: g.blades || 7, segs: 3, fold: !!g.fold, height, width: 0.066 * k, spread: 0.34 * k, lean }, base, tip, alt, wind, windK: 1 }));
-      if (g.far) covers.push(createCover(scene, terrain, { channel: 'y', radius: g.far, inner: g.r, spacing: g.fsp, tuft: { blades: 6, segs: 1, height: height * 0.95, width: 0.28, spread: g.fsp * 0.85, lean: lean * 0.6 }, base, tip, alt, wind, windK: 0.7 }));
+      covers.push(createCover(scene, terrain, { water: W.waterSpec ? W.waterSpec.level : undefined, channel: 'y', radius: g.r, spacing: g.sp, tuft: { blades: g.blades || 7, segs: 3, fold: !!g.fold, height, width: 0.066 * k, spread: 0.34 * k, lean }, base, tip, alt, wind, windK: 1 }));
+      if (g.far) covers.push(createCover(scene, terrain, { water: W.waterSpec ? W.waterSpec.level : undefined, channel: 'y', radius: g.far, inner: g.r, spacing: g.fsp, tuft: { blades: 6, segs: 1, height: height * 0.95, width: 0.28, spread: g.fsp * 0.85, lean: lean * 0.6 }, base, tip, alt, wind, windK: 0.7 }));
     };
     if (key === 'ekatva') {
       grassRings({ height: 0.8, lean: 0.3, base: [0.2, 0.11, 0.035], tip: [0.92, 0.68, 0.32], alt: [0.78, 0.4, 0.14], wind: wv(0.6) });
-      if (q.flowers) covers.push(createCover(scene, terrain, { channel: 'z', radius: g.r * 0.82, spacing: 1.0, tuft: { blades: 2, segs: 2, height: 0.6, width: 0.03, head: 0.05 }, base: [0.25, 0.17, 0.05], tip: [0.42, 0.3, 0.1], pal: [[0.98, 0.78, 0.22], [0.82, 0.25, 0.1], [0.95, 0.92, 0.82], [0.9, 0.55, 0.12]], wind: wv(0.6), windK: 1 }));
+      if (q.flowers) covers.push(createCover(scene, terrain, { water: W.waterSpec ? W.waterSpec.level : undefined, channel: 'z', radius: g.r * 0.82, spacing: 1.0, tuft: { blades: 2, segs: 2, height: 0.6, width: 0.03, head: 0.05 }, base: [0.25, 0.17, 0.05], tip: [0.42, 0.3, 0.1], pal: [[0.98, 0.78, 0.22], [0.82, 0.25, 0.1], [0.95, 0.92, 0.82], [0.9, 0.55, 0.12]], wind: wv(0.6), windK: 1 }));
     } else if (key === 'arena') {
       grassRings({ height: 0.62, lean: 0.28, base: [0.02, 0.1, 0.018], tip: [0.3, 0.62, 0.12], alt: [0.62, 0.74, 0.2], wind: wv(0.55) });
-      covers.push(createCover(scene, terrain, { channel: 'z', radius: g.r * 0.87, spacing: q.flowers ? 0.55 : 0.8, tuft: { blades: 3, segs: 2, height: 0.5, width: 0.03, head: q.flowers ? 0.065 : 0.09 }, base: [0.05, 0.2, 0.03], tip: [0.25, 0.45, 0.08], pal: [[1.0, 0.45, 0.05], [0.95, 0.1, 0.25], [1.0, 0.82, 0.1], [0.75, 0.15, 0.6]], wind: wv(0.55), windK: 1 }));
+      covers.push(createCover(scene, terrain, { water: W.waterSpec ? W.waterSpec.level : undefined, channel: 'z', radius: g.r * 0.87, spacing: q.flowers ? 0.55 : 0.8, tuft: { blades: 3, segs: 2, height: 0.5, width: 0.03, head: q.flowers ? 0.065 : 0.09 }, base: [0.05, 0.2, 0.03], tip: [0.25, 0.45, 0.08], pal: [[1.0, 0.45, 0.05], [0.95, 0.1, 0.25], [1.0, 0.82, 0.1], [0.75, 0.15, 0.6]], wind: wv(0.55), windK: 1 }));
     }
   }
   makeCovers();

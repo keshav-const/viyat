@@ -223,7 +223,7 @@ export function createCover(scene, terrain, o) {
   const U = {
     uHM: { value: terrain.hmTex }, uOrigin: { value: new THREE.Vector2() }, uSp: { value: o.spacing }, uCam: { value: new THREE.Vector3() }, uRad: { value: o.radius }, uR0: { value: o.inner || 0 }, uSize: { value: o.size || 1 },
     uTime: terrain.time, uWind: { value: new THREE.Vector2(o.wind[0], o.wind[1]) }, uWindK: { value: o.windK },
-    uBase: { value: new THREE.Color(...o.base) }, uTip: { value: new THREE.Color(...o.tip) }, uAlt: { value: new THREE.Color(...(o.alt || o.tip)) }, uPal: { value: (o.pal || [[1, 1, 1]]).concat([[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]]).slice(0, 4).map((c) => new THREE.Color(...c)) },
+    uWater: { value: o.water ?? -1e9 }, uBase: { value: new THREE.Color(...o.base) }, uTip: { value: new THREE.Color(...o.tip) }, uAlt: { value: new THREE.Color(...(o.alt || o.tip)) }, uPal: { value: (o.pal || [[1, 1, 1]]).concat([[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]]).slice(0, 4).map((c) => new THREE.Color(...c)) },
   };
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
@@ -231,7 +231,7 @@ export function createCover(scene, terrain, o) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
 uniform sampler2D uHM; uniform vec2 uOrigin; uniform float uSp; uniform vec3 uCam; uniform float uRad; uniform float uR0; uniform float uSize; uniform float uTime; uniform vec2 uWind; uniform float uWindK;
-uniform vec3 uBase; uniform vec3 uTip; uniform vec3 uAlt; uniform vec3 uPal[4];
+uniform float uWater; uniform vec3 uBase; uniform vec3 uTip; uniform vec3 uAlt; uniform vec3 uPal[4];
 attribute float aT; attribute float aH; attribute float aS; attribute float aR; varying vec3 vGCol; varying float vGT;
 float gh(vec2 p){ uvec2 q = uvec2(ivec2(floor(p))) * uvec2(1597334673U, 3812015801U); uint n = (q.x ^ q.y) * 1597334673U; return float(n) * 2.3283064e-10; }
 vec4 hmAt(vec2 xz){ vec2 g = xz / ${CELL.toFixed(3)}; vec2 i = floor(g), f = g - i;
@@ -250,6 +250,7 @@ float dcam = length(wp - uCam.xz);
 // finer one thins out, so the field never ends in a hard line or grows as you walk
 float fade = (1.0 - smoothstep(uRad * 0.62, uRad, dcam)) * (uR0 > 0.0 ? smoothstep(uR0 * 0.62, uR0, dcam) : 1.0);
 float keep = step(r3, dens) * step(r6, fade);
+keep *= step(uWater + 0.1, hm.x); // nothing grows under standing water (the density map is coarser than the shore)
 // clumps: the field is taller in some patches than others
 float patchH = 0.7 + 0.6 * hm.w;
 float sc = keep * (0.6 + 0.8 * r4) * (0.75 + 0.25 * dens) * patchH * uSize;
