@@ -371,13 +371,43 @@ function sitPose(S, t) {
   S.ALex = S.ARex = -0.45; S.ALey = -0.5; S.ARey = 0.5; S.ALez = S.ARez = 0; S.ALcu = S.ARcu = 0.55;
 }
 
-// seated in the rover: thighs forward, shins down, hands on the yoke (which turns with the steering)
-export function seatAstronaut(a, steer, dt) {
+// seated in the rover: a reclined driving position, feet in the footwell, both hands on the steering wheel.
+// grips: [left, right] the wheel's grip points in the root frame (the rover's seat frame); the arms reach them by IK,
+// so the hands stay on the rim as it turns. Without grips the hands rest forward as before.
+const _ik = { m: new THREE.Matrix4(), o: new THREE.Object3D(), d: new THREE.Vector3(), e: new THREE.Vector3(), el: new THREE.Vector3(), pole: new THREE.Vector3(),
+  q1: new THREE.Quaternion(), q2: new THREE.Quaternion(), a: new THREE.Vector3(), b: new THREE.Vector3(), c: new THREE.Vector3(), t: new THREE.Vector3(), eu: new THREE.Euler() };
+const ARM1 = 0.29, ARM2 = 0.36; // shoulder to elbow; elbow to the middle of the palm
+function armIK(P, l, side, T) { // T: the grip point in the torso frame
+  const I = _ik; I.d.set(T.x - side * 0.285, T.y - 0.47, T.z);
+  const D = clamp(I.d.length(), 0.2, ARM1 + ARM2 - 0.004); I.d.normalize();
+  const mx = Math.PI - Math.acos(clamp((ARM1 * ARM1 + ARM2 * ARM2 - D * D) / (2 * ARM1 * ARM2), -1, 1));
+  I.e.set(0, -ARM1 - ARM2 * Math.cos(mx), -ARM2 * Math.sin(mx)).normalize();
+  I.q1.setFromUnitVectors(I.e, I.d);
+  // twist about the reach so the elbow hangs outward and down
+  I.el.set(0, -1, 0).applyQuaternion(I.q1); I.pole.set(side * 0.75, -1, 0.25);
+  I.a.copy(I.el).addScaledVector(I.d, -I.el.dot(I.d)); I.b.copy(I.pole).addScaledVector(I.d, -I.pole.dot(I.d));
+  const ang = Math.atan2(I.d.dot(I.c.crossVectors(I.a, I.b)), I.a.dot(I.b));
+  I.q2.setFromAxisAngle(I.d, ang).multiply(I.q1);
+  I.eu.setFromQuaternion(I.q2, 'XYZ');
+  P[l + 'tx'] = I.eu.x; P[l + 'ty'] = I.eu.y; P[l + 'tz'] = I.eu.z; P[l + 'mx'] = mx;
+}
+export function seatAstronaut(a, steer, dt, grips) {
   const P = a.P, S = P.sit; sitPose(S, 0);
-  S.py = 0.12; S.trx = -0.05; S.hrx = 0.03; S.hry = 0;
-  S.Ltx = S.Rtx = 1.45; S.Lmx = S.Rmx = -1.35; S.Lex = S.Rex = 0.2; S.Ltz = -0.06; S.Rtz = 0.06;
+  S.py = 0.12; S.trx = 0.06; S.hrx = -0.02; S.hry = -steer * 0.5;
+  // legs: thighs a little up from level, shins reaching forward-down to the pedals, soles flat
+  S.Ltx = S.Rtx = 1.35; S.Lmx = S.Rmx = -0.3; S.Lex = S.Rex = -1.05 + 0.15; S.Ltz = -0.05; S.Rtz = 0.05; S.Lto = S.Rto = 0;
   S.ALtx = S.ARtx = 0.85; S.ALtz = -0.12 + steer * 0.4; S.ARtz = 0.12 + steer * 0.4; S.ALmx = S.ARmx = 0.7;
-  S.ALex = S.ARex = -0.1; S.ALey = -0.3; S.ARey = 0.3; S.ALcu = S.ARcu = 0.85;
-  lerpP(P.cur, a.gait.init ? P.cur : S, S, a.gait.init ? 1 - Math.exp(-dt * 8) : 1); a.gait.init = true;
-  apply(a, P.cur); a.root.rotation.z = 0; a.gait.airK = 0; a.gait.yawPrev = null;
+  S.ALex = S.ARex = -0.1; S.ALey = -0.3; S.ARey = 0.3; S.ALez = S.ARez = 0; S.ALcu = S.ARcu = 0.85;
+  const k = a.gait.init ? 1 - Math.exp(-dt * 8) : 1;
+  lerpP(P.cur, a.gait.init ? P.cur : S, S, k); a.gait.init = true;
+  if (grips) { // the hands on the rim: solved every frame from the current torso, so they never lag the wheel
+    const I = _ik, C = P.cur; I.o.position.set(C.px, C.py + 0.12, 0); I.o.rotation.set(C.trx, C.try, C.trz); I.o.updateMatrix(); I.m.copy(I.o.matrix).invert();
+    for (let i = 0; i < 2; i++) {
+      const l = i ? 'AR' : 'AL', side = i ? 1 : -1;
+      armIK(C, l, side, I.t.copy(grips[i]).applyMatrix4(I.m));
+      C[l + 'ex'] = 0.25; C[l + 'ey'] = side * 0.9; C[l + 'ez'] = side * 0.25; C[l + 'cu'] = 1.05; // the wrist turned so the palm wraps the rim
+    }
+  }
+  // (the root's orientation is the rover's, set by the caller: zeroing its z here flipped the driver when the heading passed 90°)
+  apply(a, P.cur); a.gait.airK = 0; a.gait.yawPrev = null;
 }

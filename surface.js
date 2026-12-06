@@ -773,7 +773,10 @@ export function createSurface(renderer, key, opts = {}) {
   // in the rover's driving seat, or at the lander's front window (the lander itself is hidden then)
   let bodyShown = true;
   function showBody(v) { if (v === bodyShown) return; bodyShown = v; astro.root.traverse((o) => { if (o.isMesh) o.visible = v; }); }
-  const EYE_WALK = 1.62, EYE_SEAT = new THREE.Vector3(-0.42, 2.0, 0.08), EYE_LANDER = new THREE.Vector3(0, 3.3, -2.0);
+  let forearms = false;
+  function showForearms(v) { if (v === forearms) return; forearms = v; for (const A of [astro.armL, astro.armR]) A.mid.traverse((o) => { if (o.isMesh) o.visible = v || bodyShown; }); }
+  // the driver's eye: in the helmet of the seated astronaut (over the steering wheel, under the roll cage)
+  const EYE_WALK = 1.62, EYE_SEAT = new THREE.Vector3(-0.42, 2.25, -0.06), EYE_LANDER = new THREE.Vector3(0, 3.3, -2.0);
   const _eye = new THREE.Vector3(), _look = new THREE.Vector3(), _q = new THREE.Quaternion();
 
   return {
@@ -914,7 +917,8 @@ export function createSurface(renderer, key, opts = {}) {
         if (driving) { // the astronaut sits in the driver's seat
           seatW.copy(SEAT).applyQuaternion(rover.quaternion).add(rover.position);
           astro.root.position.copy(seatW); astro.root.quaternion.copy(rover.quaternion);
-          seatAstronaut(astro, rv.s.steer, dt);
+          seatAstronaut(astro, rv.s.steer, dt, rover.userData.cockpit.grip);
+          astro.spot.intensity = night * 3; // the helmet lamp dimmed at the wheel: at arm's length it glares off the dash (the headlamps light the way)
           st.pos.copy(rv.s.pos);
           if (Math.abs(rv.s.speed) > 3 && W.dust > 0 && Math.random() < 0.6) spawnDust(2, new THREE.Vector3(rv.s.pos.x - Math.sin(rv.s.yaw) * -2.2, 0, rv.s.pos.z - Math.cos(rv.s.yaw) * -2.2), 0.5, 2, 1.5);
         }
@@ -995,6 +999,7 @@ export function createSurface(renderer, key, opts = {}) {
       } else { if (!input.dragging) st.camYaw += dt * 0.12; yaw = st.camYaw; dist = st.phase === 'descent' ? 30 : 26; camYawS = null; }
       const fpp = st.view === 'first' && (st.phase === 'walk' || st.phase === 'drive' || st.phase === 'pilot');
       showBody(!fpp); lander.visible = !(fpp && st.phase === 'pilot');
+      showForearms(fpp && st.phase === 'drive'); // driving in first person you see your gloves on the wheel
       if (fpp) {
         const lp = st.camPitch - 0.22; // level when the pitch is at its default
         if (st.phase === 'walk') { // in the helmet, with a little bob as you walk
@@ -1008,7 +1013,7 @@ export function createSurface(renderer, key, opts = {}) {
           if (!input.dragging) st.camOff *= Math.exp(-dt * 0.6);
           obj.updateMatrixWorld(); obj.getWorldQuaternion(_q);
           camera.position.copy(st.phase === 'drive' ? EYE_SEAT : EYE_LANDER).applyQuaternion(_q).add(obj.getWorldPosition(_eye));
-          const ly = st.camOff, lpp = st.phase === 'pilot' ? lp + 0.25 : lp; // in the lander look a little down, to see the ground
+          const ly = st.camOff, lpp = st.phase === 'pilot' ? lp + 0.25 : lp + 0.24; // look a little down: the ground from the lander, the wheel and the dash from the rover
           _look.set(-Math.sin(ly) * Math.cos(lpp), -Math.sin(lpp), -Math.cos(ly) * Math.cos(lpp)).applyQuaternion(_q).add(camera.position);
           camera.up.set(0, 1, 0).applyQuaternion(_q); camera.lookAt(_look);
         }
