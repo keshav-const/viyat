@@ -629,7 +629,7 @@ function arrayDish(ctx, kit, K, M, d) {
       Az.cyl(0.025, 0.025, 1.0, M.paint, LX + o, DECK + 0.5, zT, 6).cyl(0.025, 0.025, 1.0, M.paint, LX + o, PH + 0.5, zB, 6);
     }
     for (let i = 1; i <= n; i++) { const t = i / (n + 1); Az.box(W - 0.06, 0.04, 0.16, M.grate, LX, PH + (DECK - PH) * t, zB + (zT - zB) * t); }
-    const [rx, rz] = azB(LX, (zB + zT) / 2); B.ramp(rx, rz, W, Math.abs(zT - zB), th + (sz > 0 ? Math.PI : 0), PH, DECK + 0.2, 0.5); // a touch above the deck at its head, so the last step is always within reach
+    const [rx, rz] = azB(LX, (zB + zT) / 2); B.ramp(rx, rz, W + 0.7, Math.abs(zT - zB), th + (sz > 0 ? Math.PI : 0), PH, DECK + 0.2, 0.5); // the walking slope is wider than the ladder, so stepping on a little off line (or turning onto it in low gravity) still catches it // a touch above the deck at its head, so the last step is always within reach
     // the deck: its floor, and railings along both long edges (a gap at the ladder's head)
     B.floor(0, 0, 5.1, 2.8, th, DECK, 0.5);
     for (const e of [-1, 1]) { const z = e * 1.38;
