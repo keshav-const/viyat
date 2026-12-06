@@ -1,5 +1,5 @@
 // Water for the surfaces: one plane, shaded per pixel. Ripples flow with the river, colour deepens with depth
-// (read from the terrain's height map), the sky and sun reflect at grazing angles, shores fade out with foam, and
+// (read from the terrain's height map), the sky, the banks (marched through the height map) and the sun reflect at grazing angles, ripple octaves too small for a pixel turn into roughness, shallows lap with foam, and
 // the rover leaves a wake. Cheap: a single draw with a handful of noise lookups. Throwaway sketch code.
 import * as THREE from 'three';
 import { CELL } from './terrain.js';
@@ -17,7 +17,7 @@ const FRAG = (flow) => /* glsl */`
 #include <common>
 #include <fog_pars_fragment>
 uniform float uTime, uLevel, uSunI, uDay, uWin;
-uniform vec3 uSun, uSunCol, uSkyZ, uSkyH, uShallow, uDeep;
+uniform vec3 uSun, uSunCol, uSkyZ, uSkyH, uShallow, uDeep, uBank;
 uniform vec4 uWake;
 uniform sampler2D uHM; uniform float uNT;
 varying vec3 vW;
@@ -31,47 +31,87 @@ float ground(vec2 xz){ // terrain height from the streamed map (bilinear); unkno
   float h00 = texelFetch(uHM, a, 0).x, h10 = texelFetch(uHM, ivec2(b.x, a.y), 0).x, h01 = texelFetch(uHM, ivec2(a.x, b.y), 0).x, h11 = texelFetch(uHM, b, 0).x;
   return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y);
 }
-// ripple height: fine layers carried by the flow and stretched along it (streaks on a river), plus a wind chop
-float waves(vec2 p, vec2 fl){
-  float t = uTime, sp = length(fl);
-  vec2 d = sp > 0.01 ? fl / sp : vec2(0.0, 1.0); vec2 q = vec2(dot(p, d), dot(p, vec2(-d.y, d.x)));
-  vec2 s1 = vec2(q.x*0.35, q.y*1.6) - vec2(t*sp*0.7, 0.0), s2 = vec2(q.x*0.9, q.y*2.6) - vec2(t*sp*1.3, 0.0);
-  float river = vn(s1)*0.5 + vn(s2)*0.3;
-  float chop = vn(p*1.7 + vec2(t*0.35, -t*0.27))*0.35 + vn(p*4.1 - vec2(t*0.6, t*0.45))*0.15;
-  float k = smoothstep(0.1, 0.8, sp);
-  return mix(chop, river + chop*0.35, k);
+// value noise with its derivatives (value, d/dx, d/dy): one call gives a ripple layer and its slope
+vec3 vnd(vec2 p){ vec2 i = floor(p), f = p - i; vec2 u = f*f*(3.0-2.0*f), du = 6.0*f*(1.0-f);
+  float a = h2(i), b = h2(i+vec2(1.0,0.0)), c = h2(i+vec2(0.0,1.0)), d = h2(i+vec2(1.0,1.0)), k = a - b - c + d;
+  return vec3(a + (b-a)*u.x + (c-a)*u.y + k*u.x*u.y, du*(vec2(b-a, c-a) + k*u.yx)); }
+// slope of the surface: long streaks carried and stretched by the flow, plus a wind chop of four octaves turning
+// against each other. Octaves smaller than a pixel fade out and their slope goes into roughness instead, so the far
+// water turns to a soft sheen rather than sparkling. Returns (dh/dx, dh/dz, lost slope variance).
+vec3 slope(vec2 p, vec2 fl, float pix){
+  float t = uTime, sp = length(fl), kf = smoothstep(0.1, 0.8, sp);
+  vec2 d = sp > 0.01 ? fl / sp : vec2(0.0, 1.0), e = vec2(-d.y, d.x); vec2 q = vec2(dot(p, d), dot(p, e));
+  vec2 g = vec2(0.0); float lost = 0.0;
+  // the river: streaks along the current
+  vec3 r1 = vnd(vec2(q.x*0.35, q.y*1.6) - vec2(t*sp*0.7, 0.0)), r2 = vnd(vec2(q.x*0.9, q.y*2.6) - vec2(t*sp*1.3, 0.0));
+  vec2 gq = r1.yz*vec2(0.35, 1.6)*0.5 + r2.yz*vec2(0.9, 2.6)*0.3*(1.0 - smoothstep(0.15, 0.4, pix*2.6));
+  g += (gq.x*d + gq.y*e) * kf;
+  // the chop: rotated octaves drifting with the wind
+  mat2 m = mat2(0.8, 0.6, -0.6, 0.8); vec2 pp = p; float f = 0.75, a = 0.42 * mix(1.0, 0.45, kf);
+  for (int i = 0; i < 4; i++) {
+    float vis = 1.0 - smoothstep(0.12, 0.45, pix*f);
+    vec3 n = vnd(pp*f + vec2(t*0.32, -t*0.25)*(1.0 + float(i)*0.6));
+    vec2 gi = n.yz*f*a; g += gi*vis; lost += dot(gi, gi)*(1.0 - vis)*0.5;
+    pp = m*pp; f *= 2.13; a *= 0.5;
+  }
+  return vec3(g, lost);
+}
+// is the reflected ray blocked by the banks? Marches the height map outward along the ray. 0 open sky, 1 bank
+float bankHit(vec2 xz, vec3 R){
+  float hl = length(R.xz); if (hl < 1e-3) return 0.0; vec2 dir = R.xz / hl; float rise = R.y / hl, hit = 0.0, t = 1.5;
+  for (int i = 0; i < 9; i++) {
+    float gh = ground(xz + dir*t) - (uLevel + rise*t);
+    hit = max(hit, smoothstep(-0.6, 0.8, gh)); t *= 1.62;
+  }
+  return hit;
 }
 void main(){
   vec2 xz = vW.xz; float dist = length(cameraPosition - vW);
   vec2 fl = flowAt(xz);
   // depth: inside the loaded window from the map, beyond it assumed deep
-  vec2 dc = abs(xz - cameraPosition.xz);
-  float depth = max(dc.x, dc.y) < uWin ? uLevel - ground(xz) : 6.0;
+  vec2 dc = abs(xz - cameraPosition.xz); bool inWin = max(dc.x, dc.y) < uWin;
+  float depth = inWin ? uLevel - ground(xz) : 6.0;
   if (depth < -0.05) discard;
-  // the wake: rings and a trailing ruffle behind the rover
+  vec3 V = normalize(cameraPosition - vW), L = normalize(uSun);
+  // pixel footprint on the water, stretched at grazing angles
+  float pix = dist * 0.0016 / max(V.y, 0.08);
+  // the wake: rings and a trailing ruffle behind the rover or a wader
   vec2 wr = xz - uWake.xy; float wd = length(wr);
   float wake = uWake.w * exp(-wd*0.35) * smoothstep(0.0, 1.5, uWake.z);
-  // normal from the ripples; flattened with distance so it does not sparkle
-  float k = 1.0 - smoothstep(40.0, 400.0, dist), e = 0.12;
-  float w0 = waves(xz, fl), wx = waves(xz + vec2(e, 0.0), fl), wz = waves(xz + vec2(0.0, e), fl);
-  vec3 N = normalize(vec3(-(wx - w0)/e*0.16*k, 1.0, -(wz - w0)/e*0.16*k));
-  N.xz += normalize(wr + 1e-4) * sin(wd*2.4 - uTime*7.0) * wake * 0.35;
-  N = normalize(N);
-  vec3 V = normalize(cameraPosition - vW), L = normalize(uSun), R = reflect(-V, N);
-  // reflection of the sky (and the sun), stronger at grazing angles
+  vec3 sl = slope(xz, fl, pix);
+  vec2 gw = sl.xy * 0.2;
+  gw += normalize(wr + 1e-4) * sin(wd*2.4 - uTime*7.0) * wake * 0.35;
+  // shore: the water calms where it is very shallow
+  gw *= 0.35 + 0.65*smoothstep(0.0, 0.8, depth);
+  vec3 N = normalize(vec3(-gw.x, 1.0, -gw.y));
+  float rough = clamp(0.035 + sqrt(sl.z)*0.25 + smoothstep(150.0, 1200.0, dist)*0.08, 0.03, 0.35);
+  vec3 R = reflect(-V, N); R.y = abs(R.y);
+  // reflection: the sky graded from horizon to zenith, the banks where the ray meets them, and the sun
   float fres = 0.02 + 0.98*pow(1.0 - max(dot(N, V), 0.0), 5.0);
   vec3 sky = mix(uSkyH, uSkyZ, pow(clamp(R.y, 0.0, 1.0), 0.5));
-  float sd = max(dot(R, L), 0.0);
-  vec3 spec = uSunCol * uSunI * (pow(sd, 500.0)*6.0 + pow(sd, 40.0)*0.12) * smoothstep(-0.02, 0.06, L.y);
-  // the body of the water: silty and warm in the shallows, dark in the deep
-  float lit = max(L.y, 0.0)*0.8*uDay + 0.25;
-  vec3 body = mix(uShallow, uDeep, 1.0 - exp(-max(depth, 0.0)*0.55)) * (uSkyH*0.6 + uSunCol*lit*0.8);
-  vec3 col = mix(body, sky, fres) + spec;
-  // foam along the shore and in the wake
+  float sh = max(dot(R, L), 0.0); sky += uSunCol * uSunI * 0.25 * pow(sh, 6.0) * smoothstep(-0.05, 0.1, L.y); // glow round the sun
+  float lit = (max(L.y, 0.0)*0.8 + 0.25)*uDay + 0.03;
+  vec3 bankCol = uBank * (uSkyH*0.8 + uSunCol*uSunI*0.9*max(L.y, 0.0) + 0.04) * (0.75 + 0.5*vn(xz*vec2(0.08, 0.5) + R.xz*6.0));
+  float bank = (inWin && fres > 0.04) ? bankHit(xz, R) * (1.0 - smoothstep(0.08, 0.3, rough)) : 0.0;
+  vec3 refl = mix(sky, bankCol, bank);
+  vec3 Hh = normalize(L + V); float nh = max(dot(N, Hh), 0.0), pw = 2.0/(rough*rough) - 2.0;
+  vec3 spec = uSunCol * uSunI * pow(nh, pw) * (pw + 8.0)/25.0 * fres * 4.0 * smoothstep(-0.02, 0.06, L.y) * (1.0 - bank);
+  // the body: silt-coloured in the shallows, dark in the deep; light passing through the wave crests toward the sun
+  float k1 = 1.0 - exp(-max(depth, 0.0)*0.55);
+  vec3 body = mix(uShallow, uDeep, k1) * (uSkyH*0.6 + uSunCol*lit*0.8);
+  float sss = pow(max(dot(-V, vec3(L.x, 0.0, L.z) * 0.9 + vec3(0.0, -0.3, 0.0)), 0.0), 3.0) * clamp(dot(gw, normalize(L.xz + 1e-4))*2.5 + 0.3, 0.0, 1.0);
+  body += uShallow * uSunCol * uSunI * sss * 0.35 * smoothstep(0.0, 0.2, L.y) * k1;
+  float ab = 1.0 - exp(-max(depth, 0.0)*1.6);           // how much the bed is hidden
+  float A = fres + (1.0 - fres)*ab;
+  vec3 col = (body*ab*(1.0 - fres) + refl*fres) / max(A, 1e-3) + spec / max(A, 0.2);
+  // foam: lapping lines along the shore and churn in the wake
   float fn = vn(xz*1.6 + fl*uTime*1.2) * vn(xz*0.6 - uTime*0.1);
-  float foam = (1.0 - smoothstep(0.05, 0.5, depth)) * smoothstep(0.25, 0.55, fn) + wake * smoothstep(0.35, 0.6, fn) * smoothstep(1.2*uWake.z + 3.0, 1.0, wd);
-  col = mix(col, vec3(0.92, 0.9, 0.84)*(0.35 + 0.65*lit), clamp(foam, 0.0, 0.85));
-  gl_FragColor = vec4(col, smoothstep(0.0, 0.55, depth));
+  float lap = smoothstep(0.55, 1.0, sin(depth*9.0 - uTime*1.6 + fn*3.0)) * (1.0 - smoothstep(0.05, 0.45, depth));
+  float foam = (1.0 - smoothstep(0.02, 0.18, depth)) * smoothstep(0.2, 0.5, fn) + lap*0.7*smoothstep(0.15, 0.45, fn)
+             + wake * smoothstep(0.35, 0.6, fn) * smoothstep(1.2*uWake.z + 3.0, 1.0, wd);
+  foam = clamp(foam, 0.0, 0.85) * (1.0 - smoothstep(60.0, 220.0, dist));
+  col = mix(col, vec3(0.92, 0.9, 0.84)*(0.06 + 0.9*lit), foam); A = max(A, foam);
+  gl_FragColor = vec4(col, A * smoothstep(-0.05, 0.08, depth));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   #include <fog_fragment>
@@ -82,7 +122,7 @@ export function createWater(scene, terrain, spec) {
   const U = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uTime: { value: 0 }, uLevel: { value: spec.level }, uSunI: { value: 1 }, uDay: { value: 1 }, uWin: { value: (terrain.NT / 2 - 64) * CELL },
     uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uSkyZ: { value: new THREE.Color() }, uSkyH: { value: new THREE.Color() },
-    uShallow: { value: new THREE.Color(...spec.shallow) }, uDeep: { value: new THREE.Color(...spec.deep) }, uWake: { value: new THREE.Vector4() },
+    uShallow: { value: new THREE.Color(...spec.shallow) }, uDeep: { value: new THREE.Color(...spec.deep) }, uBank: { value: new THREE.Color(...(spec.bank || [0.34, 0.27, 0.15])) }, uWake: { value: new THREE.Vector4() },
     uHM: { value: null }, uNT: { value: terrain.NT },
   }]);
   U.uHM.value = terrain.hmTex;
