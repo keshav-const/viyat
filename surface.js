@@ -471,19 +471,24 @@ function features(key, W, root, colliders, lamps, at, use, tick) {
 // ---------- vegetation and rocks per world ----------
 function scatterDefs(key, W, wind) {
   // models only: where each one grows is decided in fields.js (run in the worker), in the same order
-  const rockMat = (c, r = 0.9) => std({ color: c, roughness: r, vertexColors: true });
   const tree = (kind, k) => treeModels(kind, 3).map((t) => {
     const wood = windify(std({ color: 0xb8a898, map: bark(), bumpMap: bark(), bumpScale: 3, roughness: 0.95, vertexColors: true }), k * 0.3, wind), crown = windify(std({ color: 0xffffff, roughness: 0.85, vertexColors: true }), k, wind);
-    const leaves = leafMaterial(wind, k);
-    return { lods: [[{ geo: t.wood, mat: wood, tint: false }, { geo: t.crown, mat: crown }, { geo: t.cards, mat: leaves }],
-      [{ geo: t.farWood, mat: wood, tint: false }, { geo: t.farCrown, mat: crown }, { geo: t.farCards, mat: leaves }], [{ geo: t.farthestWood, mat: wood, tint: false }, { geo: t.farthestCrown, mat: crown }]] };
+    const leaves = leafMaterial(wind, k, kind);
+    // far: a billboard baked from the near model (or the mid model's limbs and core, if baking was not possible)
+    const far = t.impMat ? [{ geo: t.impGeo, mat: t.impMat }] : [{ geo: t.farWood, mat: wood, tint: false }, { geo: t.farCrown, mat: crown }];
+    return { lods: [[{ geo: t.wood, mat: wood, tint: false }, { geo: t.crown, mat: crown }, { geo: t.cards, mat: leaves }].filter((p) => p.geo),
+      [{ geo: t.farWood, mat: wood, tint: false }, { geo: t.farCrown, mat: crown }, { geo: t.farCards, mat: leaves }], far] };
   });
-  const rocks = (n, o, colour) => { const mat = rockMat(colour); const l0 = rockModels(n, { ...o, detail: 2 }), l1 = rockModels(n, { ...o, detail: 1 }), l2 = rockModels(n, { ...o, detail: 0 }); return l0.map((geo, i) => ({ lods: [[{ geo, mat }], [{ geo: l1[i], mat }], [{ geo: l2[i], mat }]] })); };
-  if (key === 'ekatva') return [{ variants: tree('broad', 0.004), cap: 7000, shadow: true, tall: true }, { variants: rocks(3, { seed: 5, flatten: 0.55 }, 0xa47656), cap: 3000, shadow: true }];
-  if (key === 'arena') return [{ variants: tree('parasol', 0.003), cap: 2500, shadow: true, tall: true }, { variants: rocks(3, { seed: 9, flatten: 0.6 }, 0x8a6a56), cap: 2000, shadow: true }];
-  if (key === 'technova') return [{ variants: rocks(4, { seed: 2, flatten: 0.7, rough: 0.6 }, 0x2c2b2c), cap: 9000, shadow: true }];
+  // fractured boulders, the same shape at every distance; the look is each world's stone (see rockMaterial in terrain.js)
+  const rocks = (n, o, look) => { const m = rockModels(n, { ...o, look }); return m.map((l) => ({ lods: l.map((geo) => [{ geo, mat: m.material }]) })); };
+  if (key === 'ekatva') return [{ variants: tree('broad', 0.004), cap: 7000, shadow: true, tall: true }, // red sandstone: bedding strata, moss on top, pale lichen
+    { variants: rocks(3, { seed: 5, flatten: 0.55 }, { color: 0xae7a58, strata: 0.45, strataCol: [0.74, 0.6, 0.54], cover: 0.55, coverCol: 0x66632f, speck: 0.07, speckCol: 0xc9c79a }), cap: 3000, shadow: true }];
+  if (key === 'arena') return [{ variants: tree('parasol', 0.003), cap: 2500, shadow: true, tall: true }, // pinkish granite: dark crystals, grey-green lichen
+    { variants: rocks(3, { seed: 9, flatten: 0.6 }, { color: 0xa08e84, grain: 0.22, speck: 0.24, speckCol: 0x2a2624, cover: 0.4, coverCol: 0x8b8c5a, coverLo: 0.6 }), cap: 2000, shadow: true }];
+  if (key === 'technova') return [{ variants: rocks(4, { seed: 2, flatten: 0.7 }, { color: 0x323030, grain: 0.3, strata: 0.2, strataCol: [1.35, 1.25, 1.15], strataF: 3.2, speck: 0.12, speckCol: 0x0c0b0b, cover: 0.5, coverCol: 0x6a5240, coverLo: 0.3, coverHi: 0.98 }), cap: 9000, shadow: true }]; // basalt under desert dust
   const ice = std({ color: 0xd8e8f8, roughness: 0.15, metalness: 0.05, vertexColors: true });
-  return [{ variants: rocks(3, { seed: 4, flatten: 0.6 }, 0x3a3836), cap: 6000, shadow: true }, { variants: shardModels(3).map((geo) => ({ lods: [[{ geo, mat: ice }]] })), cap: 2000, shadow: true }];
+  return [{ variants: rocks(3, { seed: 4, flatten: 0.6 }, { color: 0x3a3836, grain: 0.35, speck: 0.06, speckCol: 0xc8d2dc, cover: 0.8, coverCol: 0xdfe8f2, coverLo: 0.5, coverHi: 0.85, roughness: 0.8 }), cap: 6000, shadow: true }, // dark rock, frost on top
+    { variants: shardModels(3).map((geo) => ({ lods: [[{ geo, mat: ice }]] })), cap: 2000, shadow: true }];
 }
 
 // ---------- the surface scene ----------
