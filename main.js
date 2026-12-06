@@ -168,11 +168,22 @@ const BODIES = [
 ];
 const clock = { value: 0 };
 const orbitPoint = (b, a, out = new THREE.Vector3()) => out.set(Math.cos(a) * b.orbit, 0, Math.sin(a) * b.orbit).applyAxisAngle(new THREE.Vector3(Math.cos(b.node), 0, Math.sin(b.node)), b.inc);
+// how a planet is turned at a moment: it spins about an axis leaning `tilt` toward the star, and the lean follows
+// the star round the orbit, so each world keeps one season and every day at a site is like the one before (with
+// years only a few days long, a fixed axis made the sun's height drift by tens of degrees a day: days of 30 minutes'
+// light then nearly an hour of dark, the sun skimming the horizon for ages near the poles)
+const _bn = new THREE.Vector3(), _bs = new THREE.Vector3(), _ba = new THREE.Vector3(), _bq = new THREE.Quaternion(), _bY = new THREE.Vector3(0, 1, 0);
+function orbitNormal(b, out) { return out.set(0, 1, 0).applyAxisAngle(_bs.set(Math.cos(b.node), 0, Math.sin(b.node)), b.inc); }
+function spinAxis(b, pos, out) { // the axis at the planet's place on its orbit
+  orbitNormal(b, _bn); _bs.copy(pos).negate(); _bs.addScaledVector(_bn, -_bs.dot(_bn)).normalize();
+  return out.copy(_bn).multiplyScalar(Math.cos(b.tilt)).addScaledVector(_bs, Math.sin(b.tilt)).normalize();
+}
+function bodyQuat(b, pos, spinAng, out) { spinAxis(b, pos, _ba); out.setFromUnitVectors(_bY, _ba); return out.multiply(_bq.setFromAxisAngle(_bY, spinAng)); }
 const orbitLines = new THREE.Group(); scene.add(orbitLines);
 for (const b of BODIES) {
   b.spin = 2 * Math.PI / b.day - 2 * Math.PI / b.period; // the spin runs against the orbit, so the solar day is set by both
   b.pos = orbitPoint(b, b.ang);
-  const grp = new THREE.Group(); grp.position.copy(b.pos); grp.rotation.z = b.tilt; grp.scale.set(...b.scale); scene.add(grp); b.group = grp;
+  const grp = new THREE.Group(); grp.position.copy(b.pos); b.spinAng = 0; bodyQuat(b, b.pos, 0, grp.quaternion); grp.scale.set(...b.scale); scene.add(grp); b.group = grp;
   b.Rmax = b.R * Math.max(...b.scale);
   const common = { uSun: { value: SUN }, uTime: clock };
   b.near = { value: 0 };
@@ -194,11 +205,11 @@ for (const b of BODIES) {
     vertexShader: PLANET_VERT, fragmentShader: ATMO_FRAG, side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     uniforms: { uSun: { value: SUN }, uCenter: { value: b.pos }, uAtmo: { value: new THREE.Color(...b.atmo) }, uR: { value: b.R }, uRs: { value: b.R * b.rs }, uK: { value: b.atmoK * 2.0 }, uInvM: { value: new THREE.Matrix4() } },
   }));
-  atmo.rotation.z = b.tilt; atmo.scale.set(...b.scale); scene.add(atmo); b.atmo = atmo;
+  atmo.scale.set(...b.scale); scene.add(atmo); b.atmo = atmo;
   if (b.ring) { // the ring lies in the planet's equator
     const rg = new THREE.Mesh(new THREE.RingGeometry(b.R * b.ring[0], b.R * b.ring[1], 256, 4), new THREE.ShaderMaterial({ vertexShader: RING_VERT, fragmentShader: RING_FRAG, transparent: true, depthWrite: false, side: THREE.DoubleSide,
       uniforms: { uSun: { value: SUN }, uCenter: { value: b.pos }, uR: { value: b.R }, uIn: { value: b.R * b.ring[0] }, uOut: { value: b.R * b.ring[1] }, uN: { value: new THREE.Vector3() } } }));
-    rg.rotation.set(Math.PI / 2, 0, b.tilt, 'ZYX'); scene.add(rg); b.ringMesh = rg; rg.material.uniforms.uN.value.set(0, 0, 1).applyQuaternion(rg.quaternion);
+    scene.add(rg); b.ringMesh = rg; // turned to the equator each frame in updateOrbits
   }
   if (b.moon) {
     const mg = new THREE.Group(); scene.add(mg); b.moonGroup = mg; mg.rotation.z = 0.25;
@@ -212,15 +223,17 @@ for (const b of BODIES) {
 }
 orbitLines.visible = !Q.has('shot') || Q.has('orbits');
 // move every planet along its orbit; returns how far each moved this step (to carry a vessel along)
+const _ua = new THREE.Vector3(), _bZ = new THREE.Vector3(0, 0, 1);
 function updateOrbits(dt) {
   for (const b of BODIES) {
     const prev = b.pos.clone();
     b.ang += (2 * Math.PI / b.period) * dt;
     orbitPoint(b, b.ang, b.pos);
     b.delta = b.pos.clone().sub(prev);
-    b.group.position.copy(b.pos); b.group.rotation.y += b.spin * dt;
+    b.spinAng += b.spin * dt; b.group.position.copy(b.pos); bodyQuat(b, b.pos, b.spinAng, b.group.quaternion);
+    spinAxis(b, b.pos, _ua); b.atmo.quaternion.setFromUnitVectors(_bY, _ua); // the air shell (flattened like the planet) and the ring follow the axis
     b.atmo.position.copy(b.pos); b.atmo.updateMatrixWorld(true); b.atmo.material.uniforms.uInvM.value.copy(b.atmo.matrixWorld).invert();
-    if (b.ringMesh) b.ringMesh.position.copy(b.pos);
+    if (b.ringMesh) { b.ringMesh.position.copy(b.pos); b.ringMesh.quaternion.setFromUnitVectors(_bZ, _ua); b.ringMesh.material.uniforms.uN.value.copy(_ua); }
     if (b.moonGroup) { b.moonGroup.position.copy(b.pos); b.moonGroup.rotation.y += dt * 0.03; b.moonGroup.updateMatrixWorld(true); b.moon.surf.material.uniforms.uNM.value.getNormalMatrix(b.moon.surf.matrixWorld); }
     b.group.updateMatrixWorld(true); b.surf.material.uniforms.uNM.value.getNormalMatrix(b.surf.matrixWorld);
   }
@@ -635,7 +648,7 @@ function setSite(b, worldUp) { WORLD.site = { body: b, local: worldUp.clone().no
 function siteSun() {
   const { body: b, local } = WORLD.site;
   const up = local.clone().applyQuaternion(b.group.quaternion).normalize();
-  const axis = new THREE.Vector3(0, 1, 0).applyQuaternion(b.group.quaternion);
+  const axis = spinAxis(b, b.pos, new THREE.Vector3());
   let N = axis.clone().addScaledVector(up, -axis.dot(up)); if (N.lengthSq() < 1e-6) N.set(1, 0, 0); N.normalize();
   const E = new THREE.Vector3().crossVectors(N, up);
   const toSun = SUN.clone().sub(b.pos).normalize();
@@ -646,7 +659,7 @@ const _sq = new THREE.Quaternion(), _se = new THREE.Euler(), _sp = new THREE.Vec
 function elevAt(t) { // sine of the sun's height above the horizon, t seconds from now
   const { body: b, local } = WORLD.site;
   orbitPoint(b, b.ang + (2 * Math.PI / b.period) * t, _sp);
-  _sq.setFromEuler(_se.set(0, b.group.rotation.y + b.spin * t, b.tilt));
+  bodyQuat(b, _sp, b.spinAng + b.spin * t, _sq);
   return _su.copy(local).applyQuaternion(_sq).dot(_sp.negate().normalize());
 }
 const solarDay = (b) => (2 * Math.PI) / (b.spin + 2 * Math.PI / b.period); // the spin runs against the orbit
@@ -671,7 +684,7 @@ function sunTimes() {
 // a site where the sun stands at the given height (degrees), in the morning or the afternoon (for tests)
 function siteAtElevation(b, deg, afternoon = true) {
   const toSun = SUN.clone().sub(b.pos).normalize();
-  const axis = new THREE.Vector3(0, 1, 0).applyQuaternion(b.group.quaternion);
+  const axis = spinAxis(b, b.pos, new THREE.Vector3());
   const east = new THREE.Vector3().crossVectors(axis, toSun).normalize().multiplyScalar(afternoon ? 1 : -1);
   const e = THREE.MathUtils.degToRad(deg);
   setSite(b, toSun.clone().multiplyScalar(Math.sin(e)).addScaledVector(east, Math.cos(e)));
@@ -751,7 +764,7 @@ function updateWorldHUD() {
   let poi = null;
   if (WORLD.mode === 'surface') {
     const s = WORLD.surface, st = s.st, W = s.W, L = st.lander;
-    const el = THREE.MathUtils.radToDeg(s.sunElev); const rising = el > (WORLD.lastElev ?? el); WORLD.lastElev = el;
+    const el = THREE.MathUtils.radToDeg(s.sunElev); const rising = WORLD.site ? elevAt(30) > elevAt(0) : el > (WORLD.lastElev ?? el); WORLD.lastElev = el; // from the turning planet, not frame to frame
     const tod = el > 20 ? (rising ? 'Morning' : 'Afternoon') : el > 4 ? (rising ? 'Early morning' : 'Evening') : el > -6 ? (rising ? 'Dawn' : 'Dusk') : 'Night';
     setText(worldEls.t, W.name);
     setText(worldEls.s, `Gravity ${W.g} g · Wind ${W.wind > 0.5 ? 'strong' : W.wind > 0.1 ? 'light' : W.wind > 0 ? 'faint' : 'none, almost no air'} · ${tod}, sun ${el.toFixed(0)}° · ${s.weather}`);
@@ -1205,7 +1218,7 @@ function watchFrames(raw, dt) {
   if (perf.trial === 0 && perf.trialFrom) perf.trialFrom = null; // the trial passed: this level stays
 }
 const pipeline = () => (WORLD.mode === 'surface' && ground ? ground : space);
-if (Q.has('shot')) window.__dbg = { get world() { return WORLD; }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
+if (Q.has('shot')) window.__dbg = { sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, get world() { return WORLD; }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
 setLevel(1); applyLuna(); updateGfxLabel();
 // ---------- touch: the controls on screen follow what you are doing ----------
 const touchAxes = { x: 0, y: 0 };
