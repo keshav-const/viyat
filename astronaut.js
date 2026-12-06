@@ -280,8 +280,11 @@ export function poseAstronaut(a, o) {
   const run = ss(sp, 2.5, 4.6), mov = ss(sp, 0.05, 0.7), idle = 1 - mov;
   // the turn: lean into it (as much as the grip allows)
   const yaw = a.root.rotation.y; const dyaw = G.yawPrev === null ? 0 : Math.atan2(Math.sin(yaw - G.yawPrev), Math.cos(yaw - G.yawPrev)); G.yawPrev = yaw;
-  const wr = dyaw / dt, rollT = o.onGround ? clamp(Math.atan(sp * wr / (9.81 * Math.max(g, 0.35))) * 0.55, -0.28, 0.28) : G.roll * 0.98;
-  G.roll += (rollT - G.roll) * (1 - Math.exp(-dt * 6));
+  // a gentle lean into a turn, only when really running: the body turns to follow the camera, so a quick drag of
+  // the view must not throw it sideways (the turn rate is capped and the lean slow to build)
+  const wr = clamp(dyaw / dt, -2.5, 2.5), runK = ss(sp, 2.6, 5.0);
+  const rollT = o.onGround ? clamp(Math.atan(sp * wr / (9.81 * Math.max(g, 0.35))) * 0.35 * runK, -0.1, 0.1) : G.roll * 0.98;
+  G.roll += (rollT - G.roll) * (1 - Math.exp(-dt * 2.5));
   // air time and landing
   if (!o.onGround) { if (G.airT === 0) { G.lead = -G.lead; G.vy0 = Math.max(0.5, o.vy || 0); G.bound = lowK > 0.4 && sp > 1.5 ? 1 : 0; } G.airT += dt; }
   else { if (G.airT > 0.22) G.landT = Math.min(1, G.landT + (G.bound ? 0.55 : 0.4) + Math.max(0, -G.lastVy) * 0.08); G.airT = 0; }
