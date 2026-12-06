@@ -19,6 +19,7 @@ const FRAG = (flow) => /* glsl */`
 uniform float uTime, uLevel, uSunI, uDay, uWin;
 uniform vec3 uSun, uSunCol, uSkyZ, uSkyH, uShallow, uDeep, uBank;
 uniform vec4 uWake;
+uniform vec3 uSpP[3], uSpD[3]; uniform vec4 uSpC[3]; uniform vec2 uSpR[3];
 uniform sampler2D uHM; uniform float uNT;
 varying vec3 vW;
 float h2(vec2 p){ uvec2 q = uvec2(ivec2(floor(p))) * uvec2(1597334673U, 3812015801U); uint n = (q.x ^ q.y) * 1597334673U; return float(n) * 2.3283064e-10; }
@@ -65,6 +66,21 @@ float bankHit(vec2 xz, vec3 R){
   }
   return hit;
 }
+// the lamps that light the water at night (rover headlamps, the helmet lamp): their light on the body of the
+// water and on the foam, and their highlight glittering on the ripples, so the surface reads in the dark
+void lamps(vec3 N, vec3 V, out vec3 dif, out vec3 spc){
+  dif = vec3(0.0); spc = vec3(0.0);
+  for (int i = 0; i < 3; i++) {
+    if (uSpC[i].w <= 0.0) continue;
+    vec3 l = uSpP[i] - vW; float d = length(l); l /= d;
+    float cone = smoothstep(uSpC[i].w, mix(uSpC[i].w, 1.0, 0.5), dot(-l, uSpD[i]));
+    float r4 = pow(d / uSpR[i].x, 4.0);
+    float fall = cone * pow(clamp(1.0 - r4, 0.0, 1.0), 2.0) / pow(max(d, 0.5), uSpR[i].y); // as three.js lights fall off
+    vec3 c = uSpC[i].rgb * fall;
+    dif += c * (0.3 + 0.7*max(dot(N, l), 0.0)) * 0.3183;
+    vec3 h = normalize(l + V); spc += c * (pow(max(dot(N, h), 0.0), 220.0)*0.25 + pow(max(dot(N, h), 0.0), 24.0)*0.015);
+  }
+}
 void main(){
   vec2 xz = vW.xz; float dist = length(cameraPosition - vW);
   vec2 fl = flowAt(xz);
@@ -77,7 +93,7 @@ void main(){
   float pix = dist * 0.0016 / max(V.y, 0.08);
   // the wake: rings and a trailing ruffle behind the rover or a wader
   vec2 wr = xz - uWake.xy; float wd = length(wr);
-  float wake = uWake.w * exp(-wd*0.35) * smoothstep(0.0, 1.5, uWake.z);
+  float wake = uWake.w * exp(-wd*0.35) * mix(0.4, 1.0, smoothstep(0.0, 1.5, uWake.z)); // a ring of ripples round anything afloat, stronger when moving
   vec3 sl = slope(xz, fl, pix);
   vec2 gw = sl.xy * 0.2;
   gw += normalize(wr + 1e-4) * sin(wd*2.4 - uTime*7.0) * wake * 0.35;
@@ -101,6 +117,9 @@ void main(){
   vec3 body = mix(uShallow, uDeep, k1) * (uSkyH*0.6 + uSunCol*lit*0.8);
   float sss = pow(max(dot(-V, vec3(L.x, 0.0, L.z) * 0.9 + vec3(0.0, -0.3, 0.0)), 0.0), 3.0) * clamp(dot(gw, normalize(L.xz + 1e-4))*2.5 + 0.3, 0.0, 1.0);
   body += uShallow * uSunCol * uSunI * sss * 0.35 * smoothstep(0.0, 0.2, L.y) * k1;
+  vec3 ldif, lspc; lamps(N, V, ldif, lspc);
+  body += mix(uShallow, uDeep, k1*0.5) * ldif;
+  spec += lspc * (0.3 + fres*2.0);
   float ab = 1.0 - exp(-max(depth, 0.0)*1.6);           // how much the bed is hidden
   float A = fres + (1.0 - fres)*ab;
   vec3 col = (body*ab*(1.0 - fres) + refl*fres) / max(A, 1e-3) + spec / max(A, 0.2);
@@ -110,7 +129,7 @@ void main(){
   float foam = (1.0 - smoothstep(0.02, 0.18, depth)) * smoothstep(0.2, 0.5, fn) + lap*0.7*smoothstep(0.15, 0.45, fn)
              + wake * smoothstep(0.35, 0.6, fn) * smoothstep(1.2*uWake.z + 3.0, 1.0, wd);
   foam = clamp(foam, 0.0, 0.85) * (1.0 - smoothstep(60.0, 220.0, dist));
-  col = mix(col, vec3(0.92, 0.9, 0.84)*(0.06 + 0.9*lit), foam); A = max(A, foam);
+  col = mix(col, vec3(0.92, 0.9, 0.84)*(0.06 + 0.9*lit) + ldif*0.8, foam); A = max(A, foam);
   gl_FragColor = vec4(col, A * smoothstep(-0.05, 0.08, depth));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -118,12 +137,14 @@ void main(){
 }`;
 
 // spec: { level, shallow: [r,g,b], deep: [r,g,b], flow: glsl defining vec2 flowAt(vec2 xz) (m/s), current(x, z, out) }
+const _t = new THREE.Vector3();
 export function createWater(scene, terrain, spec) {
   const U = THREE.UniformsUtils.merge([THREE.UniformsLib.fog, {
     uTime: { value: 0 }, uLevel: { value: spec.level }, uSunI: { value: 1 }, uDay: { value: 1 }, uWin: { value: (terrain.NT / 2 - 64) * CELL },
     uSun: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color(1, 1, 1) }, uSkyZ: { value: new THREE.Color() }, uSkyH: { value: new THREE.Color() },
     uShallow: { value: new THREE.Color(...spec.shallow) }, uDeep: { value: new THREE.Color(...spec.deep) }, uBank: { value: new THREE.Color(...(spec.bank || [0.34, 0.27, 0.15])) }, uWake: { value: new THREE.Vector4() },
     uHM: { value: null }, uNT: { value: terrain.NT },
+    uSpP: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uSpD: { value: [0, 1, 2].map(() => new THREE.Vector3()) }, uSpC: { value: [0, 1, 2].map(() => new THREE.Vector4()) }, uSpR: { value: [0, 1, 2].map(() => new THREE.Vector2(1, 2)) },
   }]);
   U.uHM.value = terrain.hmTex;
   const mat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG(spec.flow), uniforms: U, transparent: true, fog: true, depthWrite: true });
@@ -131,7 +152,17 @@ export function createWater(scene, terrain, spec) {
   mesh.rotation.x = -Math.PI / 2; mesh.position.y = spec.level; mesh.renderOrder = 1; mesh.receiveShadow = false; scene.add(mesh);
   return {
     mesh, level: spec.level, current: spec.current,
-    update(t, sun, sunCol, sunI, day, skyZ, skyH, wake) {
+    // spots: up to three THREE.SpotLights that should light the water (switched-off ones are skipped)
+    update(t, sun, sunCol, sunI, day, skyZ, skyH, wake, spots) {
+      let n = 0;
+      for (const sp of spots || []) {
+        if (n > 2 || !sp || sp.intensity <= 0 || !sp.visible) continue;
+        sp.getWorldPosition(U.uSpP.value[n]); sp.target.getWorldPosition(_t);
+        U.uSpD.value[n].copy(_t).sub(U.uSpP.value[n]).normalize();
+        U.uSpC.value[n].set(sp.color.r * sp.intensity, sp.color.g * sp.intensity, sp.color.b * sp.intensity, Math.cos(sp.angle));
+        U.uSpR.value[n].set(sp.distance || 100, sp.decay); n++;
+      }
+      for (; n < 3; n++) U.uSpC.value[n].w = 0;
       U.uTime.value = t; U.uSun.value.copy(sun); U.uSunCol.value.copy(sunCol); U.uSunI.value = sunI; U.uDay.value = day;
       U.uSkyZ.value.copy(skyZ); U.uSkyH.value.copy(skyH);
       if (wake) U.uWake.value.set(wake.x, wake.z, wake.speed, wake.on ? 1 : 0); else U.uWake.value.w = 0;

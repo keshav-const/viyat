@@ -914,7 +914,7 @@ export function createSurface(renderer, key, opts = {}) {
         else if (st.phase === 'walk' && waterAt - groundAt(st.pos.x, st.pos.z) > 0.3) { wake.x = st.pos.x; wake.z = st.pos.z; wake.speed = Math.hypot(st.vel.x, st.vel.z) * 0.5; wake.on = true; }
         else wake.on = false;
         const dz = tmpC.set(S.nightZen).lerp(tmpC2.set(S.dayZen), day);
-        water.update(t, sunDir, sun.color, Math.max(0.15, S.sunI * ss(-0.03, 0.12, sunDir.y) / 2.5), day, dz, scene.fog.color, wake);
+        water.update(t, sunDir, sun.color, Math.max(0.15, S.sunI * ss(-0.03, 0.12, sunDir.y) / 2.5), day, dz, scene.fog.color, wake, [...(roverOut ? rover.userData.lamps : []), astro.spot]);
       }
 
       // ---- the rover ----
