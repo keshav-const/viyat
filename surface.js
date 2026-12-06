@@ -635,6 +635,29 @@ export function createSurface(renderer, key, opts = {}) {
   });
   sim.place(-90, at(-90, 140) + 600, 140, 0.3); sim.s.vel.set(10, -40, -14); sim.s.auto = 'descent'; sim.s.wasContact = false;
   const astro = buildAstronaut(); astro.root.visible = false; scene.add(astro.root);
+  // the visor's reflection: a small cube map rendered from the helmet, one face at a time (every frame on High, every
+  // second or third lower down), so the gold glass shows the real room, sky or field round you. Grass, rain, motes
+  // and the astronaut are left out of it (too fine to see at this size, or in the way).
+  const visorRT = new THREE.WebGLCubeRenderTarget(64, { type: THREE.HalfFloatType, generateMipmaps: false });
+  const visorCam = new THREE.CubeCamera(0.12, 600, visorRT); visorCam.coordinateSystem = renderer.coordinateSystem; visorCam.updateCoordinateSystem();
+  astro.visor.envMap = visorRT.texture;
+  let visorFace = 0, visorTick = 0;
+  const visorRate = (qq) => (qq.grass && qq.grass.r >= 46 ? 1 : qq.grass && qq.grass.r >= 36 ? 2 : 3); let visorEvery = visorRate(q);
+  const _vp = new THREE.Vector3();
+  function updateVisor(fpp) {
+    if (fpp || !astro.root.visible) return;
+    astro.head.localToWorld(_vp.copy(astro.visorC));
+    if (camera.position.distanceTo(_vp) > 35) return; // too small on screen to matter
+    if (++visorTick % visorEvery) return;
+    visorCam.position.copy(_vp); visorCam.updateMatrixWorld(true);
+    const hide = [astro.root, ...covers.map((c) => c.mesh).filter(Boolean), rain && rain.mesh, motes, dust].filter(Boolean), was = hide.map((o) => o.visible);
+    hide.forEach((o) => { o.visible = false; });
+    const rt = renderer.getRenderTarget(), au = renderer.shadowMap.autoUpdate, xr = renderer.xr.enabled; renderer.shadowMap.autoUpdate = false; renderer.xr.enabled = false;
+    renderer.setRenderTarget(visorRT, visorFace); renderer.render(scene, visorCam.children[visorFace]);
+    renderer.setRenderTarget(rt); renderer.shadowMap.autoUpdate = au; renderer.xr.enabled = xr;
+    hide.forEach((o, i) => { o.visible = was[i]; });
+    visorFace = (visorFace + 1) % 6; if (visorFace === 0) { visorRT.texture.needsPMREMUpdate = true; }
+  }
   // the rover rides down with the lander and is set on the ground when you first step out
   const rover = buildRover(); rover.visible = false; scene.add(rover);
   const rv = createRoverSim({ g: W.g, drag: W.drag, heightAt: (x, z) => groundAt(x, z), solids: colliders, query: (p, r, out) => scatter.query(p, r, out), bound: BOUND,
@@ -858,7 +881,7 @@ export function createSurface(renderer, key, opts = {}) {
     setQuality(nq) {
       const mapChanged = nq.shadowMap !== q.shadowMap; q = nq;
       sun.castShadow = q.shadows; if (mapChanged) { sun.shadow.mapSize.set(q.shadowMap, q.shadowMap); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
-      scatter.setQuality(q); makeCovers();
+      scatter.setQuality(q); makeCovers(); visorEvery = visorRate(q);
       const cq = q.grass && q.grass.r >= 46 ? 2 : q.grass && q.grass.r >= 36 ? 1 : 0; if (sky.material.defines.CQ !== cq) { sky.material.defines.CQ = cq; sky.material.needsUpdate = true; }
     },
     // sit on the nearest seat in reach (st.nearSeat), or get up again (st.sit is set while seated)
@@ -1057,6 +1080,7 @@ export function createSurface(renderer, key, opts = {}) {
         rain.u.uAmt.value = wx.rain * (1 - indoor); rain.u.uCol.value.setScalar(0.18 + 0.6 * day + flash);
       }
       if (motes) { motes.material.opacity = (0.55 + 0.4 * wx.dust) * (1 - wx.rain); motes.material.size = 0.06 + 0.22 * wx.dust; motes.position.set(focus.x, focus.y - 8, focus.z); const a = motes.geometry.attributes.position; for (let i = 0; i < a.count; i++) { let x = a.getX(i) + windNow.x * dt * 0.4, z = a.getZ(i) + windNow.z * dt * 0.4; if (x > 60) x -= 120; if (x < -60) x += 120; if (z > 60) z -= 120; if (z < -60) z += 120; a.setX(i, x); a.setZ(i, z); a.setY(i, a.getY(i) + Math.sin(t + i) * dt * 0.2); } a.needsUpdate = true; }
+      updateVisor(fpp);
       const here = st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : L.pos;
       st.poi = pois.find((q) => Math.hypot(here.x - q.x, here.z - q.z) < q.r) || null;
       st.nearLander = st.phase === 'walk' && st.pos.distanceTo(L.pos) < 7;

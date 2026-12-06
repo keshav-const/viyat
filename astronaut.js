@@ -4,7 +4,7 @@
 // counter-rotation, arm swing, a low-gravity lope, jump and landing poses, idle breathing and sitting.
 //
 // API (used by surface.js):
-//   buildAstronaut() -> a { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, gait }
+//   buildAstronaut() -> a { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, visor, visorC, gait }
 //   poseAstronaut(a, { speed, onGround, vy, g, dt, t, sit })   speed: real horizontal m/s; g: gravity in g;
 //                                                               sit: 0..1 blend into the seated pose (root at the seat top)
 //   seatAstronaut(a, steer, dt)                                 in the rover's driving seat
@@ -22,12 +22,6 @@ function fabricTex() { // a woven outer layer (used as a bump map)
   for (let j = 0; j < 256; j += 64) { x.fillStyle = 'rgba(0,0,0,0.22)'; x.fillRect(0, j, 256, 2); } // seams
   const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(4, 4); return t;
 }
-function visorTex() { // a cheap fake reflection: bright sky over a horizon line and dark ground, as an emissive map
-  const c = document.createElement('canvas'); c.width = 8; c.height = 128; const x = c.getContext('2d');
-  const g = x.createLinearGradient(0, 0, 0, 128);
-  g.addColorStop(0, '#fff6dc'); g.addColorStop(0.38, '#c99a4a'); g.addColorStop(0.5, '#fff0c8'); g.addColorStop(0.53, '#5a3c14'); g.addColorStop(1, '#140c04');
-  x.fillStyle = g; x.fillRect(0, 0, 8, 128); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
 const std = (o) => new THREE.MeshStandardMaterial(o);
 
 export function buildAstronaut() {
@@ -42,7 +36,8 @@ export function buildAstronaut() {
   const accent = std({ color: 0xc8372a, roughness: 0.6 });
   const amber = std({ color: 0xe0a030, roughness: 0.5 });
   const screen = std({ color: 0x0c0f10, roughness: 0.15, metalness: 0.3, emissive: 0x1f5f4a, emissiveIntensity: 0.6 });
-  const visor = new THREE.MeshPhysicalMaterial({ color: 0xd8a443, metalness: 1, roughness: 0.07, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 2.2, emissive: 0x8a6028, emissiveIntensity: 0.5, emissiveMap: visorTex() });
+  // the gold visor mirrors what is really round you: surface.js renders a small cube map from the helmet into its envMap
+  const visor = new THREE.MeshPhysicalMaterial({ color: 0xd8a443, metalness: 1, roughness: 0.08, clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.6 });
   const bubble = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.03, metalness: 0, transparent: true, opacity: 0.16, envMapIntensity: 1.6, depthWrite: false });
   const lampM = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.3, 0.3) });
   const root = new THREE.Group();
@@ -177,7 +172,7 @@ export function buildAstronaut() {
   // lights for the dark: helmet lamps
   const spot = new THREE.SpotLight(0xfff2e0, 0, 40, 0.5, 0.5, 1.5); spot.position.set(0, 0.27, -0.12); spot.target.position.set(0, -0.6, -4); head.add(spot, spot.target);
   mergeStatic(root, new Set(lamps));
-  const a = { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, t: 0 };
+  const a = { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, visor, visorC: C.clone(), t: 0 };
   a.gait = { phase: 0, airT: 0, airK: 0, landT: 0, lead: 1, yawPrev: null, roll: 0, speed: 0, bound: 0, vy0: 1, lastVy: 0, bob: 0, init: false };
   a.P = { cur: {}, g: {}, air: {}, sit: {} };
   return a;
