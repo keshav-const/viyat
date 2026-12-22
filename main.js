@@ -388,6 +388,7 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
 addEventListener('blur', () => keys.clear());
+document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); }); // no key left held down after switching away
 const drag = { on: false, x: 0, y: 0, dx: 0, dy: 0, lx: 0, ly: 0 };
 // two fingers: pinch to zoom (surface camera, inspect)
 const pinch = { ptrs: new Map(), d: 1 };

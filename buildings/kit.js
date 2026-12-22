@@ -165,7 +165,7 @@ export function archPoints(w, h, type = 'round', n = 16) {
 export function createKit(ctx) {
   const M = materials();
   function building(x, z, ry = 0, y = ctx.at(x, z)) {
-    const group = new THREE.Group(); group.position.set(x, y, z); group.rotation.y = ry; ctx.root.add(group);
+    const group = new THREE.Group(); group.position.set(x, y, z); group.rotation.y = ry; group.userData.building = true; ctx.root.add(group);
     const cs = Math.cos(ry), sn = Math.sin(ry), ry0 = ry;
     const toWorld = (lx, lz) => [x + lx * cs + lz * sn, z - lx * sn + lz * cs]; // three's rotation.y convention
     const parts = new Map(), plain = [], fires = [];

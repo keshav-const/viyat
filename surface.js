@@ -14,6 +14,9 @@ import { buildRover, createRoverSim, poseRover, SEAT } from './rover.js';
 import { createWater } from './water.js';
 import { ATMO, installAtmosphere } from './atmosphere.js';
 import { motes as fxMotes, flames } from './fx.js';
+import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+// fast raycasts against the buildings' real geometry (the third-person camera stops in front of walls)
+THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast;
 const _dbs = new THREE.Vector2();
 import { createWeather, createRain, canRain, createStars, GALAXY_N, GALAXY_CORE } from './weather.js';
 import { createKit } from './buildings/kit.js';
@@ -544,7 +547,11 @@ export function createSurface(renderer, key, opts = {}) {
     await tick();
     pois.push(...await features(key, W, scene, colliders, lamps, at, { boxes, floors, zones, seats }, tick));
     vehicleSolids.push(...colliders.filter((c) => c.top !== undefined));
+    // what the camera cannot pass through: the buildings' opaque meshes, each given a bounds tree a few at a time
+    const solids = []; scene.traverse((o) => { if (!o.userData.building) return; o.traverse((m) => { if (m.isMesh && !m.isInstancedMesh && m.geometry.index !== null || (m.isMesh && !m.isInstancedMesh && m.geometry.attributes.position)) { const mt = m.material; if (!mt || mt.transparent || mt.isShaderMaterial || mt.isMeshBasicMaterial) return; if (m.geometry.attributes.position.count < 3) return; solids.push(m); } }); });
+    for (const m of solids) { if (gone) return; m.geometry.computeBoundsTree(); camSolids.push(m); await tick(); }
   })().catch((e) => console.error('build failed', e && e.stack));
+  const camSolids = [], camRay = new THREE.Raycaster(); camRay.firstHitOnly = true; let camD = null, gone = false;
   const windDir = new THREE.Vector2(...W.windDir).normalize();
   const wind = { time: terrain.time, amount: { value: W.wind } };
   const scatter = createScatter(scene, scatterDefs(key, W, wind), pool, q);
@@ -988,18 +995,24 @@ export function createSurface(renderer, key, opts = {}) {
         const grip = st.onGround ? THREE.MathUtils.clamp(W.g * 9, 1.6, 10) : 0.4;
         st.vel.x = THREE.MathUtils.lerp(st.vel.x, mv.x * top, 1 - Math.exp(-dt * grip)); st.vel.z = THREE.MathUtils.lerp(st.vel.z, mv.z * top, 1 - Math.exp(-dt * grip));
         const lowG = W.g < 0.4;
-        if (st.onGround && input.jump) { st.vel.y = 3.3; st.onGround = false; }
+        // forgiving jumps: a press counts for a moment before you land (buffer), and you can still jump just after
+        // walking off an edge (coyote time); holding Space does not bounce you along
+        if (input.jump && !st.jHeld) st.jBuf = 0.15; st.jHeld = !!input.jump; st.jBuf = Math.max(0, (st.jBuf || 0) - dt);
+        st.coyote = st.onGround ? 0.12 : Math.max(0, (st.coyote || 0) - dt);
+        if (st.jBuf > 0 && st.coyote > 0 && st.vel.y <= 0.5) { st.vel.y = 3.3; st.onGround = false; st.jBuf = 0; st.coyote = 0; }
         else if (st.onGround && lowG && moving && input.run) { st.vel.y = 1.3; st.onGround = false; } // the lope
         st.vel.y -= g * dt;
         st.vel.x += windNow.x * W.drag * 0.05 * dt; st.vel.z += windNow.z * W.drag * 0.05 * dt;
         const yBefore = st.pos.y; // floors are judged from here: a fast fall must not pass through a floor in one frame
-        st.pos.addScaledVector(st.vel, dt);
+        st.pos.addScaledVector(st.vel, dt); const mx = st.pos.x, mz = st.pos.z;
         placeLanderSolids();
         for (const c of colliders.includes(landerSolids[0]) ? colliders : [...colliders, ...landerSolids]) { if (c.walk === false || (c.top !== undefined && st.pos.y > c.top)) continue; const dx = st.pos.x - c.x, dz = st.pos.z - c.z, d = Math.hypot(dx, dz); if (d < c.r + 0.35 && !(c.wall && d < c.r - 4)) { const s = (c.r + 0.35) / Math.max(d, 1e-3); st.pos.x = c.x + dx * s; st.pos.z = c.z + dz * s; } }
         if (roverOut) pushOutOfRover(st.pos);
         pushOutOfBoxes(st.pos, 0.35, st.pos.y);
         scatter.collide(st.pos, 0.35, st.pos.y);
         st.pos.x = THREE.MathUtils.clamp(st.pos.x, -BOUND, BOUND); st.pos.z = THREE.MathUtils.clamp(st.pos.z, -BOUND, BOUND);
+        // pushed back by a wall: keep only the part of the velocity along it, so you slide on instead of pressing in
+        { const px = st.pos.x - mx, pz = st.pos.z - mz, pl = Math.hypot(px, pz); if (pl > 1e-5) { const nx = px / pl, nz = pz / pl, vn = st.vel.x * nx + st.vel.z * nz; if (vn < 0) { st.vel.x -= vn * nx; st.vel.z -= vn * nz; } } }
         if (swim) { // afloat: head above the water, carried a little by the current
           const c = water.current(st.pos.x, st.pos.z, new THREE.Vector3()); st.pos.x += c.x * dt * 0.8; st.pos.z += c.z * dt * 0.8;
           st.pos.y = waterAt - 1.25 + Math.sin(t * 2) * 0.04; st.vel.y = 0; st.onGround = true;
@@ -1066,8 +1079,14 @@ export function createSurface(renderer, key, opts = {}) {
       } else {
         const room = st.phase === 'walk' ? zoneAt(st.pos.x, st.pos.z, st.pos.y) : null;
         if (room) dist = Math.min(dist, room.cam || 3.6); // indoors the camera comes in close
-        const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(st.camPitch), Math.sin(st.camPitch), Math.cos(yaw) * Math.cos(st.camPitch)).multiplyScalar(dist);
-        camera.position.copy(focus).add(off);
+        const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(st.camPitch), Math.sin(st.camPitch), Math.cos(yaw) * Math.cos(st.camPitch));
+        // a wall, pillar or roof between you and the camera brings it in front of it: quickly in, gently back out
+        let want = dist;
+        if (!room && camSolids.length) { camRay.set(focus, off); camRay.far = dist + 0.4; const hit = camRay.intersectObjects(camSolids, false)[0]; if (hit) want = Math.max(0.3, hit.distance - 0.25); }
+        camD = camD === null || Math.abs(camD - dist) > 40 ? want : camD + (want - camD) * (1 - Math.exp(-dt * (want < camD ? 28 : 3.5)));
+        if (room) camD = dist;
+        camera.position.copy(focus).addScaledVector(off, camD);
+        if (st.phase === 'walk' && camD < 0.85) showBody(false); // backed against a wall: the camera is at your shoulder, so the suit is hidden
         if (room) { // and stays inside the room: within its walls and under its ceiling
           const c = Math.cos(room.a), s = Math.sin(room.a), dx = camera.position.x - room.x, dz = camera.position.z - room.z;
           const lx = THREE.MathUtils.clamp(dx * c - dz * s, -room.hw + 0.4, room.hw - 0.4), lz = THREE.MathUtils.clamp(dx * s + dz * c, -room.hd + 0.4, room.hd - 0.4);
@@ -1098,7 +1117,7 @@ export function createSurface(renderer, key, opts = {}) {
       st.roverFar = st.phase === 'walk' && (!roverOut || st.pos.distanceTo(rv.s.pos) > 30);
     },
     dispose() {
-      terrain.dispose(); scatter.dispose(); if (rain) rain.dispose(); stars.dispose(); covers.forEach((c) => c.dispose()); pool.dispose(); if (water) water.dispose();
+      gone = true; for (const m of camSolids) m.geometry.disposeBoundsTree(); terrain.dispose(); scatter.dispose(); if (rain) rain.dispose(); stars.dispose(); covers.forEach((c) => c.dispose()); pool.dispose(); if (water) water.dispose();
       scene.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
       if (envTex) envTex.dispose(); pm.dispose(); renderer.toneMappingExposure = 1.0;
     },
