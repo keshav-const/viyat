@@ -13,7 +13,7 @@ import { buildAstronaut, poseAstronaut, seatAstronaut } from './astronaut.js';
 import { buildRover, createRoverSim, poseRover, SEAT } from './rover.js';
 import { createWater } from './water.js';
 import { ATMO, installAtmosphere } from './atmosphere.js';
-import { motes as fxMotes, flames } from './fx.js';
+import { motes as fxMotes, flames, plume } from './fx.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 // fast raycasts against the buildings' real geometry (the third-person camera stops in front of walls)
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast;
@@ -551,7 +551,21 @@ export function createSurface(renderer, key, opts = {}) {
     const solids = []; scene.traverse((o) => { if (!o.userData.building) return; o.traverse((m) => { if (m.isMesh && !m.isInstancedMesh && m.geometry.index !== null || (m.isMesh && !m.isInstancedMesh && m.geometry.attributes.position)) { const mt = m.material; if (!mt || mt.transparent || mt.isShaderMaterial || mt.isMeshBasicMaterial) return; if (m.geometry.attributes.position.count < 3) return; solids.push(m); } }); });
     for (const m of solids) { if (gone) return; m.geometry.computeBoundsTree(); camSolids.push(m); await tick(); }
   })().catch((e) => console.error('build failed', e && e.stack));
-  const camSolids = [], camRay = new THREE.Raycaster(); camRay.firstHitOnly = true; let camD = null, gone = false;
+  const camSolids = [], camRay = new THREE.Raycaster(); camRay.firstHitOnly = true; let camD = null, gone = false, night0 = 0;
+  // what lies under the middle of the view, up to 400 m: a building (and which place it belongs to), a tree, a rock,
+  // water or bare ground, with its distance and height
+  const _sd = new THREE.Vector3(), _sp = new THREE.Vector3(), _sq = [];
+  function scanTarget() {
+    camera.getWorldDirection(_sd); const o = camera.position; let hit = null;
+    if (camSolids.length) { camRay.set(o, _sd); camRay.far = 400; const h = camRay.intersectObjects(camSolids, false)[0]; if (h) hit = { d: h.distance, p: h.point.clone(), kind: 'Structure' }; }
+    const lim = hit ? hit.d : 400;
+    for (let d = 0.5; d < lim; d += d < 30 ? 0.25 : 1.5) { _sp.copy(o).addScaledVector(_sd, d); if (_sp.y <= groundAt(_sp.x, _sp.z, _sp.y + 0.5)) { hit = { d, p: _sp.clone(), kind: 'Ground' }; break; } if (water && _sp.y <= waterAt && waterAt - groundAt(_sp.x, _sp.z) > 0.05) { hit = { d, p: _sp.clone(), kind: 'Water' }; break; } }
+    if (!hit) return { kind: 'Sky', name: W.name + ' sky', d: Infinity };
+    if (hit.kind === 'Ground') { const it = scatter.query(hit.p, 4, _sq).sort((a, b) => Math.hypot(a.x - hit.p.x, a.z - hit.p.z) - Math.hypot(b.x - hit.p.x, b.z - hit.p.z))[0]; if (it && Math.hypot(it.x - hit.p.x, it.z - hit.p.z) < it.r + 1.2) { hit.kind = it.tall ? 'Tree' : 'Rock'; hit.size = it.tall ? it.top - groundAt(it.x, it.z) : it.r * 2; } }
+    let place = null, pd = Infinity; for (const q of pois) { const d = Math.hypot(q.x - hit.p.x, q.z - hit.p.z); if (d < q.r * 1.4 && d < pd) { pd = d; place = q; } }
+    const slope = hit.kind === 'Ground' ? Math.atan(Math.hypot(...['x', 'z'].map((k) => (groundAt(hit.p.x + (k === 'x' ? 0.5 : 0), hit.p.z + (k === 'z' ? 0.5 : 0)) - groundAt(hit.p.x - (k === 'x' ? 0.5 : 0), hit.p.z - (k === 'z' ? 0.5 : 0))) / 1))) * 180 / Math.PI : null;
+    return { kind: hit.kind, d: hit.d, elev: hit.p.y, size: hit.size, slope, place: place && { name: place.name, text: place.text } };
+  }
   const windDir = new THREE.Vector2(...W.windDir).normalize();
   const wind = { time: terrain.time, amount: { value: W.wind } };
   const scatter = createScatter(scene, scatterDefs(key, W, wind), pool, q);
@@ -643,6 +657,14 @@ export function createSurface(renderer, key, opts = {}) {
   });
   sim.place(-90, at(-90, 140) + 600, 140, 0.3); sim.s.vel.set(10, -40, -14); sim.s.auto = 'descent'; sim.s.wasContact = false;
   const astro = buildAstronaut(); astro.root.visible = false; scene.add(astro.root);
+  // the jetpack: two small nozzles under the backpack (the suit faces -z, so the back is +z)
+  const jets = [-0.11, 0.11].map((x) => { const f = plume(0.05, 0.75, new THREE.Color(2.4, 2.6, 3.2), { core: false }); f.rotation.x = Math.PI; f.position.set(x, 1.0, 0.2); astro.root.add(f); return f; });
+  // the scanner's pulse: a ring running out over the ground from your feet
+  const pulse = new THREE.Mesh(new THREE.RingGeometry(0.96, 1, 96), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 0.95, 0.35), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  pulse.rotation.x = -Math.PI / 2; pulse.visible = false; pulse.renderOrder = 3; scene.add(pulse);
+  // beacons you plant: a post with a blinking lamp, labelled; up to five, pick one up by standing at it
+  const beacons = [], beaconGeo = new THREE.CylinderGeometry(0.035, 0.05, 2.2, 8).translate(0, 1.1, 0), beaconLamp = new THREE.SphereGeometry(0.09, 12, 8);
+  const beaconPost = new THREE.MeshStandardMaterial({ color: 0x2a2d30, metalness: 0.6, roughness: 0.4 });
   // the visor's reflection: a small cube map rendered from the helmet, one face at a time (every frame on High, every
   // second or third lower down), so the gold glass shows the real room, sky or field round you. Grass, rain, motes
   // and the astronaut are left out of it (too fine to see at this size, or in the way).
@@ -725,7 +747,7 @@ export function createSurface(renderer, key, opts = {}) {
   const seatW = new THREE.Vector3();
 
   const st = {
-    phase: 'descent', t: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, camYaw: 0.6, camPitch: 0.22, camDist: 22, camOff: 0, walk: 0, onGround: true, view: 'third', lamp: 'auto', beam: 'dipped',
+    phase: 'descent', t: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, camYaw: 0.6, camPitch: 0.22, camDist: 22, camOff: 0, walk: 0, onGround: true, view: 'third', lamp: 'auto', beam: 'dipped', fuel: 1, jet: 0, jetArm: false, act: null, actK: 0, actT: 0, scan: null, pingT: 0,
     poi: null, msg: '', done: false, lander: sim.s,
     sit: null, nearSeat: null, // sit: { s: seat, k: 0..1 how far down, base: the standing spot, out: getting up }
   };
@@ -778,6 +800,7 @@ export function createSurface(renderer, key, opts = {}) {
     scene.environmentIntensity = (0.12 + 0.55 * day) * (1 - 0.7 * indoor) * (1 - 0.45 * wx.overcast) * (1 - 0.25 * wx.rain);
     hemi.intensity *= 1 - 0.6 * indoor;
     renderer.toneMappingExposure = W.expo * (1 + 0.55 * night) * (1 - 0.3 * wx.overcast) * (1 - 0.18 * wx.rain); // a grey day is a dim one, a wet one dimmer
+    night0 = night;
     for (const l of lamps) { if (l.light) l.light.intensity = l.night !== undefined ? (l.day ?? 0) + ((l.night) - (l.day ?? 0)) * night : l.light.intensity; else if (l.mat) l.mat.emissiveIntensity = l.day + (l.night - l.day) * night; }
     for (const sp of lights) sp.intensity = night * 2600;
     { // the helmet lamp: auto comes on with the dark; low, medium and high are set by hand (H), each reaching further
@@ -895,6 +918,27 @@ export function createSurface(renderer, key, opts = {}) {
       const cq = q.grass && q.grass.r >= 46 ? 2 : q.grass && q.grass.r >= 36 ? 1 : 0; if (sky.material.defines.CQ !== cq) { sky.material.defines.CQ = cq; sky.material.needsUpdate = true; }
     },
     // sit on the nearest seat in reach (st.nearSeat), or get up again (st.sit is set while seated)
+    // Q: scan what is in the middle of the view, and ping the places round you (their labels show for a while)
+    scan() { if (st.phase !== 'walk' && st.phase !== 'drive') return false; const p = st.phase === 'drive' ? rv.s.pos : st.pos;
+      st.scan = { t: 0, x: p.x, y: groundAt(p.x, p.z, p.y + 0.5), z: p.z, result: null }; st.pingT = 9; if (st.phase === 'walk' && !st.sit) { st.act = 'scan'; st.actT = 1.4; } return true; },
+    // Z: wave
+    wave() { if (st.phase !== 'walk' || st.sit) return false; st.act = 'wave'; st.actT = 2.4; return true; },
+    // G: plant a beacon where you stand, or pick up the one you are standing at
+    beacon() {
+      if (st.phase !== 'walk') return false;
+      const near = beacons.findIndex((b) => Math.hypot(b.x - st.pos.x, b.z - st.pos.z) < 2.5);
+      if (near >= 0) { const [b] = beacons.splice(near, 1); scene.remove(b.g); st.lander.msg = b.name + ' picked up'; st.lander.msgT = 1.6; return true; }
+      if (beacons.length >= 5) { st.lander.msg = 'Five beacons out: pick one up first (G beside it)'; st.lander.msgT = 2.2; return true; }
+      const n = [1, 2, 3, 4, 5].find((k) => !beacons.some((b) => b.n === k)), g = new THREE.Group();
+      const x = st.pos.x - Math.sin(st.yaw) * 0.9, z = st.pos.z - Math.cos(st.yaw) * 0.9, y = groundAt(x, z, st.pos.y + 0.5);
+      g.add(new THREE.Mesh(beaconGeo, beaconPost)); const lamp = new THREE.Mesh(beaconLamp, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 0.6, 0.6) })); lamp.position.y = 2.25; g.add(lamp);
+      lamp.material.color.set(n === 1 ? 0xff5a3c : n === 2 ? 0x5ad1ff : n === 3 ? 0x8cff6a : n === 4 ? 0xffd23c : 0xd27bff); const tint = lamp.material.color.clone(); lamp.material.color = new THREE.Color(); lamp.userData.tint = tint;
+      const light = new THREE.PointLight(tint, 0, 14, 2); light.position.y = 2.25; g.add(light);
+      g.position.set(x, y, z); scene.add(g);
+      const b = { n, name: 'Beacon ' + n, x, y, z, g, lamp, light, ph: Math.random() }; beacons.push(b);
+      st.lander.msg = b.name + ' planted'; st.lander.msgT = 1.6; return true;
+    },
+    get beacons() { return beacons; },
     // H: in the rover, dipped or high beam; on foot, the helmet lamp's level
     lights() {
       if (st.phase === 'drive') { st.beam = st.beam === 'high' ? 'dipped' : 'high'; rover.userData.beam = st.beam; rv.s.msg = st.beam === 'high' ? 'Headlamps: high beam' : 'Headlamps: dipped'; rv.s.msgT = 1.6; return true; }
@@ -909,6 +953,7 @@ export function createSurface(renderer, key, opts = {}) {
       const out = pois.map((p) => ({ name: p.name, pos: new THREE.Vector3(p.x, at(p.x, p.z) + 12, p.z) }));
       if (st.phase === 'walk' || st.phase === 'drive') out.push({ name: 'Lander', pos: sim.s.pos.clone().add(new THREE.Vector3(0, 6.5, 0)), lander: true });
       if (st.phase === 'walk' && roverOut) out.push({ name: 'Rover', pos: rv.s.pos.clone().add(new THREE.Vector3(0, 3.2, 0)), lander: true });
+      for (const b of beacons) out.push({ name: b.name, pos: new THREE.Vector3(b.x, b.y + 3, b.z), beacon: true });
       return out;
     },
     get here() { return st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : sim.s.pos; },
@@ -997,10 +1042,17 @@ export function createSurface(renderer, key, opts = {}) {
         const lowG = W.g < 0.4;
         // forgiving jumps: a press counts for a moment before you land (buffer), and you can still jump just after
         // walking off an edge (coyote time); holding Space does not bounce you along
-        if (input.jump && !st.jHeld) st.jBuf = 0.15; st.jHeld = !!input.jump; st.jBuf = Math.max(0, (st.jBuf || 0) - dt);
+        st.jPress = !!input.jump && !st.jHeld; if (st.jPress) st.jBuf = 0.15; st.jHeld = !!input.jump; st.jBuf = Math.max(0, (st.jBuf || 0) - dt);
         st.coyote = st.onGround ? 0.12 : Math.max(0, (st.coyote || 0) - dt);
-        if (st.jBuf > 0 && st.coyote > 0 && st.vel.y <= 0.5) { st.vel.y = 3.3; st.onGround = false; st.jBuf = 0; st.coyote = 0; }
+        if (st.jBuf > 0 && st.coyote > 0 && st.vel.y <= 0.5) { st.vel.y = 3.3; st.onGround = false; st.jBuf = 0; st.coyote = 0; st.jPress = false; }
         else if (st.onGround && lowG && moving && input.run) { st.vel.y = 1.3; st.onGround = false; } // the lope
+        // the jetpack: press Space again in the air and hold it; it lifts a little more than your weight and lets you
+        // steer, for about three and a half seconds of fuel, which refills on the ground
+        if (st.onGround) { st.jetArm = false; st.fuel = Math.min(1, st.fuel + dt * 0.3); }
+        else if (st.jPress && !st.jetArm) st.jetArm = true; // a second press, in the air
+        const jetOn = !st.onGround && st.jetArm && input.jump && st.fuel > 0 && !swim;
+        st.jet += ((jetOn ? 1 : 0) - st.jet) * (1 - Math.exp(-dt * (jetOn ? 10 : 6)));
+        if (jetOn) { st.fuel = Math.max(0, st.fuel - dt * 0.28); st.vel.y = Math.min(4.2, st.vel.y + g * 1.3 * dt); st.vel.x = THREE.MathUtils.lerp(st.vel.x, mv.x * top * 0.9, 1 - Math.exp(-dt * 2.2)); st.vel.z = THREE.MathUtils.lerp(st.vel.z, mv.z * top * 0.9, 1 - Math.exp(-dt * 2.2)); }
         st.vel.y -= g * dt;
         st.vel.x += windNow.x * W.drag * 0.05 * dt; st.vel.z += windNow.z * W.drag * 0.05 * dt;
         const yBefore = st.pos.y; // floors are judged from here: a fast fall must not pass through a floor in one frame
@@ -1036,7 +1088,12 @@ export function createSurface(renderer, key, opts = {}) {
         astro.root.rotation.y += wrapAngle(st.yaw - astro.root.rotation.y) * (1 - Math.exp(-dt * 10));
         // the gait runs on the distance really covered (not the wanted speed), so the feet do not slide against a wall
         const hs = st.sit ? 0 : Math.min(Math.hypot(st.pos.x - px0, st.pos.z - pz0) / Math.max(dt, 1e-4), Math.hypot(st.vel.x, st.vel.z) + 0.3);
-        poseAstronaut(astro, { speed: hs, onGround: st.onGround, vy: st.vel.y, g: W.g, dt, t, sit: sitE });
+        // gestures: the jetpack's balance pose while it fires, otherwise a wave or the scanner held out, for as long as they last
+        const actKind = st.jet > 0.15 ? 'jet' : st.act; if (actKind) st.actKind = actKind;
+        st.actT = Math.max(0, st.actT - dt); if (st.actT <= 0 && st.act) st.act = null;
+        st.actK += ((actKind ? 1 : 0) - st.actK) * (1 - Math.exp(-dt * 7));
+        poseAstronaut(astro, { speed: hs, onGround: st.onGround, vy: st.vel.y, g: W.g, dt, t, sit: sitE, act: st.actKind, actK: st.sit ? 0 : st.actK, jet: st.jet });
+        for (const j of jets) { j.material.opacity = st.jet * (0.85 + 0.15 * Math.sin(t * 47)); j.scale.set(1, 0.4 + 0.8 * st.jet, 1); }
         st.walk = astro.gait.phase * Math.PI * 2;
         // a seat within reach (benches, chairs, stadium rows registered by the buildings)
         if (!st.sit && st.onGround) { if ((seatTick = (seatTick + 1) % 4) === 0) st.nearSeat = nearestSeat(st.pos, 1.5); } else if (!st.sit) st.nearSeat = null;
@@ -1097,6 +1154,13 @@ export function createSurface(renderer, key, opts = {}) {
         camera.up.set(0, 1, 0); camera.lookAt(focus);
       }
       { const inside = st.phase === 'walk' && zoneAt(st.pos.x, st.pos.z, st.pos.y) ? 1 : 0; indoor += (inside - indoor) * (1 - Math.exp(-dt * 2.5)); }
+      // the scanner: the pulse runs out over the ground; halfway through, what is under the middle of the view is read
+      if (st.scan) { const sc = st.scan; sc.t += dt; const k = sc.t / 1.3;
+        pulse.visible = k < 1; pulse.position.set(sc.x, sc.y + 0.15, sc.z); pulse.scale.setScalar(0.5 + 85 * (1 - (1 - Math.min(k, 1)) ** 2.2)); pulse.material.opacity = Math.max(0, 1 - k) * 0.85;
+        if (!sc.result && sc.t > 0.45) sc.result = scanTarget();
+        if (sc.t > 9) st.scan = null; }
+      st.pingT = Math.max(0, st.pingT - dt);
+      for (const b of beacons) { const on = ((t + b.ph) % 1.4) < 0.18; b.lamp.material.color.copy(b.lamp.userData.tint).multiplyScalar(on ? 6 : 0.35); b.light.intensity = on ? 3 + 10 * night0 : 0; }
       sky.position.copy(camera.position);
       stars.points.position.copy(camera.position); stars.u.uTime.value = t;
       skyWind.addScaledVector(tmpV2.set(windNow.x, windNow.z), dt * 0.00035); skyU.uWind.value.copy(skyWind);

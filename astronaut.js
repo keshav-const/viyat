@@ -351,9 +351,22 @@ export function poseAstronaut(a, o) {
   }
   const out = lerpP(P.cur, Pg, Pa, G.airK);
   if (o.sit > 0) { sitPose(P.sit, t); lerpP(out, out, P.sit, ss(o.sit, 0, 1)); }
+  // gestures over whatever the body is doing: a wave, the arm held out with the scanner, arms out under the jetpack
+  if (o.act && o.actK > 0.001) { P.act = P.act || {}; Object.assign(P.act, out); actPose(P.act, o.act, t, o.jet || 0); lerpP(out, out, P.act, ss(o.actK, 0, 1)); }
   apply(a, out); G.init = true;
   a.root.rotation.z = G.roll * (1 - (o.sit || 0)); // the turning lean, round the feet
   G.bob = Pg.py - 0.955;
+}
+
+function actPose(S, kind, t, jet) {
+  if (kind === 'wave') { // the right hand up and waving from the elbow, the head turned a little toward it
+    S.ARtx = 2.55; S.ARtz = 0.5; S.ARty = -0.2; S.ARmx = 0.55 + 0.4 * Math.sin(t * 8.5); S.ARex = 0; S.ARey = 0.3; S.ARcu = 0.1; S.hry = (S.hry || 0) + 0.15;
+  } else if (kind === 'scan') { // the scanner held out in front at eye height
+    S.ARtx = 1.45; S.ARtz = 0.12; S.ARty = 0; S.ARmx = 0.2; S.ARex = 0; S.ARey = 0; S.ARcu = 0.85; S.hrx = (S.hrx || 0) + 0.05;
+  } else if (kind === 'jet') { // arms a little out and back for balance, legs together and slightly bent
+    S.ALtx = -0.15; S.ARtx = -0.15; S.ALtz = -0.5 - 0.05 * Math.sin(t * 3); S.ARtz = 0.5 + 0.05 * Math.sin(t * 3); S.ALmx = S.ARmx = 0.35; S.ALcu = S.ARcu = 0.4;
+    S.Ltx = S.Rtx = 0.12 + 0.1 * jet; S.Lmx = S.Rmx = -0.3; S.Ltz = -0.03; S.Rtz = 0.03;
+  }
 }
 
 // sitting on a bench or a chair (the root at the seat's top, facing the way the seat faces): thighs level, knees bent, hands on the knees

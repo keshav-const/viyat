@@ -363,6 +363,11 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyF' && !e.repeat) summonRover();
     if (e.code === 'KeyX' && !e.repeat) s.sit(); // sit on a seat nearby, or get up
     if (e.code === 'KeyH' && !e.repeat) s.lights(); // helmet lamp level, or the rover's beam
+    if (e.code === 'KeyQ' && !e.repeat) s.scan(); // read what is in the middle of the view, ping the places round you
+    if (e.code === 'KeyZ' && !e.repeat) s.wave();
+    if (e.code === 'KeyG' && !e.repeat) s.beacon(); // plant a beacon, or pick up the one you stand at
+    if (e.code === 'KeyO' && !e.repeat) document.body.classList.toggle('photo'); // photo mode: only the picture
+    if (e.code === 'Escape' && document.body.classList.contains('photo')) document.body.classList.remove('photo');
     if (e.code === 'KeyC' && !e.repeat) s.setView();
     if (e.code === 'KeyY' && !e.repeat) s.nextWeather();
     if (e.code === 'KeyT') recallToLander(true);
@@ -779,8 +784,8 @@ function updateWorldHUD() {
       : st.phase === 'drive' ? `Driving · ${Math.round(Math.abs(rs.speed) * 3.6)} km/h${rs.air ? ' · airborne' : rs.float ? ' · afloat' : rs.depth > 0.08 ? ` · wading · ${rs.depth < 0.95 ? Math.round(rs.depth * 100) + ' cm' : rs.depth.toFixed(1) + ' m'} deep` : ''}${st.poi ? ' · ' + st.poi.name : ''}`
       : T ? (st.sit ? 'Seated · tap Stand up, or move' : st.nearSeat ? 'A seat · tap Sit' : st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
       : st.sit ? 'Seated · X or move to stand up' : st.nearRover ? 'E · Drive the rover' : st.nearSeat ? 'X · Sit down' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet'));
-    setText(worldEls.h, st.phase === 'drive' ? 'W S drive / reverse · A D steer · Shift fast · Space brake · H high / dipped beam · E get out · B lander · C first / third person · drag to look'
-      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump · X sit · H lamp · drag to look · C first / third person · F rover · B lander · T leave · Y weather · M labels · P graphics'
+    setText(worldEls.h, st.phase === 'drive' ? 'W S drive / reverse · A D steer · Shift fast · Space brake · H high / dipped beam · Q scan · E get out · B lander · C first / third person · drag to look'
+      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump (again in the air: jetpack) · Q scan · G beacon · Z wave · X sit · H lamp · O photo · C first / third person · F rover · B lander · T leave · Y weather · M labels · P graphics'
       : st.phase === 'pilot' ? 'W S forward/back · A D turn · ← → sideways · Space up · Shift down · R boost · C first / third person · drag to look · M labels · P graphics' : 'Drag to look around');
     updateSunPanel(el);
     updateActions(st, L);
@@ -801,7 +806,7 @@ function updateWorldHUD() {
     poi = st.near && !st.near.hatch ? st.near : null;
   }
   worldEls.card.hidden = !poi; if (poi) { setText(worldEls.ct, poi.name); setText(worldEls.cx, poi.text); }
-  updateSurfaceLabels();
+  updateSurfaceLabels(); updateScan();
 }
 // sunset and sunrise at the landing site, counted down; the dial shows the sun's way through the day or the night
 const sunEls = { box: document.getElementById('sunp'), dot: document.getElementById('sunp-dot'), ka: document.getElementById('sunp-ka'), a: document.getElementById('sunp-a'), kb: document.getElementById('sunp-kb'), b: document.getElementById('sunp-b'), c: document.getElementById('sunp-c') };
@@ -843,11 +848,35 @@ function updateActions(st, L) {
   actEls.sit.hidden = !(walk && (st.sit || st.nearSeat)); setText(actEls.sit, st.sit ? 'Stand up · X' : 'Sit · X');
   actEls.view.hidden = !(walk || pilot || drive); setText(actEls.view, st.view === 'first' ? 'Third person · C' : 'First person · C');
 }
+// the scanner's readout and the jetpack's fuel
+const scanEls = { card: document.getElementById('scan-card'), k: document.getElementById('sc-k'), t: document.getElementById('sc-t'), d: document.getElementById('sc-d'), w: document.getElementById('sc-w'), ring: document.getElementById('scan-ring') };
+const fuelEl = document.getElementById('fuel'), fuelBar = document.getElementById('fuel-bar'); let scanShown = null;
+const fmtM = (m) => (m >= 1000 ? (m / 1000).toFixed(2) + ' km' : m >= 10 ? Math.round(m) + ' m' : m.toFixed(1) + ' m');
+function updateScan() {
+  const s = WORLD.mode === 'surface' ? WORLD.surface : null, sc = s && s.st.scan;
+  scanEls.ring.hidden = !sc || !!sc.result;
+  const r = sc && sc.result; scanEls.card.hidden = !r;
+  if (r && scanShown !== r) { scanShown = r;
+    const KIND = { Structure: 'Structure', Ground: 'Ground', Tree: 'Tree', Rock: 'Rock', Water: 'Water', Sky: 'Open sky' };
+    scanEls.k.textContent = 'Scan · ' + KIND[r.kind];
+    scanEls.t.textContent = r.place ? r.place.name : r.kind === 'Ground' ? 'Bare ground' : r.kind === 'Sky' ? 'Nothing within 400 m' : KIND[r.kind];
+    const rows = [];
+    if (isFinite(r.d)) rows.push(['Distance', fmtM(r.d)]);
+    if (r.elev !== undefined) rows.push(['Height above datum', fmtM(Math.max(0, r.elev))]);
+    if (r.size) rows.push([r.kind === 'Tree' ? 'Tree height' : 'Across', fmtM(r.size)]);
+    if (r.slope !== null && r.slope !== undefined) rows.push(['Slope', Math.round(r.slope) + '°']);
+    if (r.place && r.kind !== 'Structure') rows.push(['Within', r.place.name]);
+    scanEls.d.replaceChildren(...rows.flatMap(([a, b]) => { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = a; dd.textContent = b; return [dt, dd]; }));
+    scanEls.w.textContent = (worldEls.t.textContent || '') + ' · ' + (worldEls.s.textContent || '').toLowerCase();
+  }
+  const st = s && s.st; const showFuel = st && st.phase === 'walk' && (st.fuel < 0.999 || st.jet > 0.05);
+  fuelEl.hidden = !showFuel; if (showFuel) fuelBar.style.transform = `scaleX(${st.fuel.toFixed(3)})`;
+}
 // labels over the places on a surface, with their distance
 const sBox = document.getElementById('s-markers'); const sEls = new Map();
 function updateSurfaceLabels() {
   const s = WORLD.mode === 'surface' ? WORLD.surface : null;
-  sBox.hidden = !s || WORLD.labels === false; if (sBox.hidden) return;
+  sBox.hidden = !s || (WORLD.labels === false && !(s.st.pingT > 0)); if (sBox.hidden) return;
   const cam = s.camera, w = innerWidth, h = innerHeight, from = s.here, seen = new Set();
   for (const l of s.labels()) {
     let el = sEls.get(l.name); if (!el) { el = document.createElement('div'); el.className = 'smk'; el.innerHTML = '<span class="n"></span><span class="d"></span>'; sBox.appendChild(el); sEls.set(l.name, el); el.querySelector('.n').textContent = l.name; }
@@ -1240,9 +1269,9 @@ function touchContext() {
     if (st.phase === 'walk') return { ...none, stick: 'Move', holds: [{ label: 'Jump', code: 'Space' }, { label: 'Sprint', code: 'ShiftLeft', toggle: true }],
       actions: [(st.sit || st.nearSeat) && { label: st.sit ? 'Stand up' : 'Sit', code: 'KeyX', primary: !st.nearRover && !st.nearLander }, st.nearRover && { label: 'Get in', code: 'KeyE', primary: true }, st.nearLander && !st.nearRover && { label: 'Board the lander', code: 'KeyE', primary: true },
         view, s.roverOut && st.roverFar && { label: 'Call the rover', code: 'KeyF' }, !st.nearLander && { label: 'To the lander', code: 'KeyB' }].filter(Boolean),
-      more: [leave, { label: 'Weather', code: 'KeyY' }, labels, ...common] };
+      more: [{ label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common] };
     if (st.phase === 'drive') return { ...none, stick: 'Drive', holds: [{ label: 'Brake', code: 'Space' }, { label: 'Boost', code: 'ShiftLeft', toggle: true }],
-      actions: [{ label: 'Get out', code: 'KeyE', primary: true }, view, { label: 'To the lander', code: 'KeyB' }], more: [leave, labels, ...common] };
+      actions: [{ label: 'Get out', code: 'KeyE', primary: true }, view, { label: 'To the lander', code: 'KeyB' }], more: [{ label: 'Scan', code: 'KeyQ' }, { label: 'Beam', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, labels, ...common] };
     return none;
   }
   const m = flight.mode;

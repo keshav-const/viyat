@@ -51,6 +51,13 @@ Flying the lander on a surface:
 On foot: W A S D walk, Shift run (on Cosmos you lope), Space jump, drag to look, scroll to zoom, E board the lander,
 B back to the lander from anywhere, T straight back to orbit, Y on to the next weather, H the helmet lamp (auto, low,
 medium, high, off: each level reaches further with a tighter beam). The same actions are buttons under the readouts.
+- Jetpack: press Space again in the air and hold it. It lifts a little more than your weight and lets you steer, for
+  about three and a half seconds; the fuel (shown at the bottom) refills on the ground.
+- Q scan: a pulse runs out over the ground and the place labels round you show for a while; the readout names what is
+  in the middle of the view (a building and the place it belongs to, a tree, a rock, water or ground) with its
+  distance, height and slope, and the world's gravity, wind and weather.
+- G plants a beacon (up to five, each its own colour, labelled with its distance); G beside one picks it up.
+- Z waves. O is photo mode: only the picture, no readouts (O or Esc to come back).
 
 The rover: unloaded beside the lander when you first step out. E next to it to drive, E again to get out (once slow).
 W / S drive and reverse, A D (or ← →) steer, Shift fast (72 km/h), Space brake, H dipped or high beam (dipped lights
