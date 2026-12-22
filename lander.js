@@ -108,8 +108,8 @@ export function buildLander() {
   for (const s of [-1, 1]) { const lens = new THREE.Mesh(new THREE.CircleGeometry(0.11, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.3, 0.28) })); lens.position.set(s * 0.85, 2.98, -1.28); lens.rotation.y = Math.PI; g.add(lens); lamps.push(lens); }
   const reg = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.2), label('K.№ 01', { w: 512, h: 72, size: 52, color: '#1b1a18' })); reg.position.set(1.21, 3.95, 0.15); reg.rotation.y = Math.PI / 2; g.add(reg);
   // flames: wide base at the nozzle, pointing down
-  const main = flame(0.56, 5.5, new THREE.Color(3.0, 1.9, 1.0)); main.rotation.x = Math.PI; main.position.y = 0.45; g.add(main);
-  const plumes = hover.map((p) => { const f = flame(0.16, 2.0, new THREE.Color(3.2, 2.2, 1.3)); f.rotation.x = Math.PI; f.position.copy(p); g.add(f); return f; });
+  const main = flame(0.56, 5.5, new THREE.Color(3.0, 1.9, 1.0), { diamonds: 2 }); main.rotation.x = Math.PI; main.position.y = 0.45; g.add(main);
+  const plumes = hover.map((p) => { const f = flame(0.16, 2.0, new THREE.Color(3.2, 2.2, 1.3), { core: false }); f.rotation.x = Math.PI; f.position.copy(p); g.add(f); return f; });
   g.userData.plume = main; g.userData.plumes = plumes; g.userData.lamps = lamps;
   g.traverse((o) => { if (o.isMesh && !o.material.isMeshBasicMaterial) { o.castShadow = true; o.receiveShadow = true; } });
   return g;

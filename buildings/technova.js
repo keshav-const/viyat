@@ -1297,7 +1297,7 @@ function foundry(ctx, kit, X) {
   B.box(6, 1.5, 6, M.concrete, FX, G - 0.5, FZ); B.cyl(1.8, 1.1, FH, M.steel, FX, G, FZ, 16); B.cyl(1.3, 1.3, 3, MAT.black, FX, G + FH, FZ, 16);
   for (let y = 12; y < FH; y += 12) B.cyl(1.9 - y / FH * 0.7, 1.9 - y / FH * 0.7, 0.4, X.orange, FX, G + y, FZ, 16);
   for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2 + 0.4, ex = FX + Math.cos(a) * 40, ez = FZ + Math.sin(a) * 40; rod(B, M.steel, [FX, G + FH * 0.8, FZ], [ex, G, ez], 0.06, 4); B.box(1.4, 0.8, 1.4, M.concrete, ex, G - 0.3, ez); }
-  { const g = new THREE.ConeGeometry(1.6, 9, 12, 1, true); g.translate(0, 4.5, 0); const m = B.plain(new THREE.Mesh(g, X.flame)); m.position.set(FX, G + FH + 3, FZ); ctx.lamps.push({ m, flicker: true }); }
+  B.flame(FX, G + FH + 0.4, FZ, 12); // the flare: burns day and night
   beacon(ctx, B, FX + 1.4, G + FH + 1, FZ, 0.7, 0.45);
   B.solid(FX, FZ, 4, 4, 0); circle(ctx, B, FX, FZ, 3, G + FH + 3);
   const CTX = -10, CTZ = -105, prof = [];

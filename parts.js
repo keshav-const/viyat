@@ -1,5 +1,6 @@
 // Shared parts, procedural textures and materials for the vessels and the station. Throwaway sketch code.
 import * as THREE from 'three';
+import { plume } from './fx.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const rnd = (() => { let s = 1234567; return () => ((s = (s * 16807) % 2147483647) / 2147483647); })();
@@ -216,8 +217,6 @@ export function flameAlpha() {
   x.fillStyle = g; x.fillRect(0, 0, 4, 128);
   return (_flameAlpha = new THREE.CanvasTexture(c));
 }
-export function flame(radius, length, color) {
-  const g = new THREE.ConeGeometry(radius, length, 14, 1, true); g.translate(0, length / 2, 0); // wide base at the origin, tip along +Y
-  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, alphaMap: flameAlpha(), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
-  m.frustumCulled = false; return m;
-}
+// a thruster plume (fx.js): soft cone with a hot core, flicker and optional shock diamonds; fade it with
+// material.opacity and stretch it with scale.y as before
+export function flame(radius, length, color, opts = {}) { return plume(radius, length, color, opts); }

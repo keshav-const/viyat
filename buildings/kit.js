@@ -14,6 +14,7 @@
 // planks keep their real size on every wall, whatever its shape.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { flames } from '../fx.js';
 import { MAT, makeMaterials } from '../parts.js';
 import { staircase, deck, levelRail } from './stairs.js';
 
@@ -167,7 +168,7 @@ export function createKit(ctx) {
     const group = new THREE.Group(); group.position.set(x, y, z); group.rotation.y = ry; ctx.root.add(group);
     const cs = Math.cos(ry), sn = Math.sin(ry), ry0 = ry;
     const toWorld = (lx, lz) => [x + lx * cs + lz * sn, z - lx * sn + lz * cs]; // three's rotation.y convention
-    const parts = new Map(), plain = [];
+    const parts = new Map(), plain = [], fires = [];
     const put = (g, mat, m) => { let gg = g.index ? g.toNonIndexed() : g; if (gg === g) gg = g.clone(); for (const k of Object.keys(gg.attributes)) if (!['position', 'normal', 'uv'].includes(k)) gg.deleteAttribute(k); if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(gg.attributes.position.count * 2), 2)); if (m) gg.applyMatrix4(m); if (!parts.has(mat)) parts.set(mat, []); parts.get(mat).push(gg); };
     const mtx = (px, py, pz, ry2 = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry2, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz));
     const B = {
@@ -297,6 +298,9 @@ export function createKit(ctx) {
       deck(w, d, t, mat, px, yTop, pz, ang = 0, holes = []) { deck(B, w, d, t, mat, px, yTop, pz, ang, holes); return B; },
       rail(o, x0, z0, x1, z1, yy) { levelRail(B, { x: 0, z: 0, r: 0 }, { style: 'timber', mat: M.darkWood, rail: M.darkWood, trim: M.wood, ...o }, x0, z0, x1, z1, yy); return B; },
       plain(mesh) { group.add(mesh); plain.push(mesh); return mesh; },
+      // a live flame (fx.js) standing on x, y, z, h metres tall: torches, braziers, lamps; all of a building's
+      // flames are one instanced mesh, brighter at night
+      flame(px, py, pz, h = 0.8) { fires.push([px, py, pz, h]); return B; },
       done() {
         for (const [mat, geos] of parts) {
           const g = mergeGeometries(geos, false); if (!g) continue;
@@ -304,6 +308,7 @@ export function createKit(ctx) {
           const m = new THREE.Mesh(g, mat); m.castShadow = !mat.isMeshBasicMaterial && !(mat.userData && mat.userData.glow); m.receiveShadow = !mat.isMeshBasicMaterial; group.add(m);
           if (mat.userData && mat.userData.glow && !ctx.lamps.some((l) => l.mat === mat)) ctx.lamps.push({ mat, day: mat.userData.glow[0], night: mat.userData.glow[1] });
         }
+        if (fires.length) { const f = flames(fires); group.add(f); ctx.lamps.push({ mat: f.material, day: 0.55, night: 1.5 }); }
         group.updateMatrixWorld(true); return group;
       },
     };

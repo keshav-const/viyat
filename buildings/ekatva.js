@@ -760,7 +760,7 @@ function buildAmphi(kit, lightsLeft) {
     { const [x, z] = fx(RW + 0.17); B.arch(1.5, 2.5, 0.22, 0.4, M.sandFine, x, YT + 0.75, z, ry); B.box(1.9, 0.18, 0.7, M.sandFine, x, YT + 0.6, z, ry); }
     if (vb) { const [x, z] = fx(RW + 0.3); B.arch(3.0, 4.6, 0.5, 0.6, M.sandFine, x, 0, z, ry); B.add(new THREE.BoxGeometry(5.2, 0.14, 1.3), M.sandFine, x, 5.75, z, ry, 0.25); B.arch(4.6, 6.0, 0.25, 0.3, ST.redPolish, ...fx(RW + 0.18).flatMap((v, i) => (i ? [0, v] : [v])), ry);
       for (const e of [-1, 1]) { const [cx, cz] = fx(RW + 0.5), tx = cs(am) * e * 3.0, tz = -sn(am) * e * 3.0, x = cx + tx, z = cz + tz; // torches on brackets either side of the door
-        B.box(0.12, 0.12, 0.7, M.dark, x, 3.0, z, ry); B.lathe([[0.05, 0], [0.26, 0.12], [0.28, 0.22], [0.001, 0.22]], M.brass, x, 3.1, z, 8); B.lathe([[0.16, 0], [0.11, 0.24], [0.001, 0.6]], M.warm, x, 3.3, z, 8);
+        B.box(0.12, 0.12, 0.7, M.dark, x, 3.0, z, ry); B.lathe([[0.05, 0], [0.26, 0.12], [0.28, 0.22], [0.001, 0.22]], M.brass, x, 3.1, z, 8); B.lathe([[0.17, 0], [0.12, 0.05], [0.001, 0.07]], M.warm, x, 3.3, z, 8); B.flame(x, 3.33, z, 0.85);
         wallPool(x - sn(am) * 0.4, 3.4, z - cs(am) * 0.4, 2.4, ry); pool(x + sn(am) * 1.6, 0.05, z + cs(am) * 1.6, 2.6); } }
     else { const [x, z] = fx(RW + 0.2); B.arch(2.2, 5.0, 0.35, 0.5, M.sandFine, x, 1.0, z, ry); const [dx, dz] = fx(RW + 0.02); B.box(2.2, 5.0, 0.04, M.dark, dx, 1.0, dz, ry); const [jx, jz] = fx(RW + 0.1); B.box(2.2, 5.0, 0.06, M.jali, jx, 1.0, jz, ry); // a jali screen in each arch
       if (j % 5 === 0) jharokha(frame(B, ...fx(RW + 0.05).flatMap((v, i) => (i ? [0, v] : [v])), am), M, 0, 7.3, 1.6, 0.8, { roof: 'dome' }); }
@@ -774,16 +774,16 @@ function buildAmphi(kit, lightsLeft) {
 
   // ---- torches round the praecinctio (one to a wedge, against the balteus) and round the orchestra
   for (let k = 0; k + 1 < upEdges.length; k++) { const a = (upEdges[k][0] + upEdges[k + 1][0]) / 2, [x, z] = P(RP - 0.35, a);
-    B.cyl(0.07, 0.1, 1.9, M.dark, x, Y1, z, 6); B.lathe([[0.05, 0], [0.3, 0.14], [0.32, 0.26], [0.001, 0.26]], M.brass, x, Y1 + 1.9, z, 10); B.lathe([[0.2, 0], [0.14, 0.3], [0.001, 0.72]], M.warm, x, Y1 + 2.1, z, 8);
+    B.cyl(0.07, 0.1, 1.9, M.dark, x, Y1, z, 6); B.lathe([[0.05, 0], [0.3, 0.14], [0.32, 0.26], [0.001, 0.26]], M.brass, x, Y1 + 1.9, z, 10); B.lathe([[0.21, 0], [0.15, 0.05], [0.001, 0.08]], M.warm, x, Y1 + 2.12, z, 8); B.flame(x, Y1 + 2.15, z, 1.05);
     B.solid(x, z, 0.3, 0.3, a, Y1 + 2.4); pool(x, Y1, z, 2.6);
     // and its glow spilling over the tiers below and above (a plane along the line of the seats' edges)
     const th = Math.atan2(H, T); for (const [r, y] of [[RL - 2.6, rowL(0) + (RL - 2.6 - R0) * H / T], [RP + 2.2, rowU(0) + 2.2 * H / T]]) { const [px, pz] = P(r, a); B.add(new THREE.PlaneGeometry(6, 5.6), PM, px, y + 0.05, pz, a, -(PI / 2 + th)); } }
   for (let k = 0; k < 10; k++) { const a = -PH + (k + 0.5) * 2 * PH / 10, [x, z] = P(R0 - 0.5, a);
-    B.cyl(0.18, 0.22, 0.9, M.sandFine, x, 0, z, 8); B.lathe([[0.1, 0], [0.34, 0.1], [0.36, 0.2], [0.001, 0.2]], M.brass, x, 0.9, z, 10); B.lathe([[0.18, 0], [0.12, 0.26], [0.001, 0.6]], M.warm, x, 1.08, z, 8);
+    B.cyl(0.18, 0.22, 0.9, M.sandFine, x, 0, z, 8); B.lathe([[0.1, 0], [0.34, 0.1], [0.36, 0.2], [0.001, 0.2]], M.brass, x, 0.9, z, 10); B.lathe([[0.19, 0], [0.13, 0.05], [0.001, 0.07]], M.warm, x, 1.08, z, 8); B.flame(x, 1.11, z, 0.9);
     B.solid(x, z, 0.4, 0.4, a, 1.2); pool(x, 0, z, 2.6); }
   // deepstambha: a lamp pillar ringed with little flames
   const deep = (x, z) => { B.box(1.3, 0.6, 1.3, M.sandFine, x, 0, z); B.cyl(0.42, 0.3, 5.2, M.sand, x, 0.6, z, 8);
-    for (let k = 0; k < 5; k++) { const y = 1.6 + k * 0.9, r = 0.62 - k * 0.05; B.cyl(r, r - 0.04, 0.1, M.sandFine, x, y, z, 16); for (let q = 0; q < 8; q++) { const p = q / 8 * 2 * PI + k * 0.4; B.lathe([[0.06, 0], [0.035, 0.08], [0.001, 0.2]], M.warm, x + sn(p) * (r - 0.08), y + 0.1, z + cs(p) * (r - 0.08), 6); } }
+    for (let k = 0; k < 5; k++) { const y = 1.6 + k * 0.9, r = 0.62 - k * 0.05; B.cyl(r, r - 0.04, 0.1, M.sandFine, x, y, z, 16); for (let q = 0; q < 8; q++) { const p = q / 8 * 2 * PI + k * 0.4; B.flame(x + sn(p) * (r - 0.08), y + 0.1, z + cs(p) * (r - 0.08), 0.26); } }
     B.lathe([[0.34, 0], [0.4, 0.2], [0.18, 0.5], [0.001, 0.9]], M.brass, x, 5.8, z, 12); B.solid(x, z, 1.3, 1.3, 0, 6.5); pool(x, 0, z, 4.2); };
 
   // ---- the stage (toward -z): raised on an arcaded front, steps up at its front and both ends
@@ -871,7 +871,7 @@ function buildAmphi(kit, lightsLeft) {
     for (const e of [-1, 1]) { B.solid(gx, gz + e * (w / 2 + 0.5), 1.8, 1.0, 0, h + 1.5); B.chhatri(0.9, 1.4, M.sandFine, gx, h + 1.5, gz + e * (w / 2 + 0.5), { cols: 4, domeMat: M.marbleWhite }); }
     deep(s * 38.5, -14.5); deep(s * 18.8, -7.4); }
   // stage torches, and the one lamp that lights the stage
-  for (const x of [-20, -10, 10, 20]) { B.cyl(0.12, 0.16, 2.2, M.dark, x, YS, SZ0 - 0.6, 6); B.lathe([[0.06, 0], [0.4, 0.18], [0.42, 0.3], [0.001, 0.3]], M.brass, x, YS + 2.2, SZ0 - 0.6, 10); B.lathe([[0.28, 0], [0.2, 0.35], [0.001, 0.9]], M.warm, x, YS + 2.42, SZ0 - 0.6, 8); B.solid(x, SZ0 - 0.6, 0.35, 0.35, 0, YS + 2.8, YS - 0.2); pool(x, YS, SZ0 - 0.9, 2.8); }
+  for (const x of [-20, -10, 10, 20]) { B.cyl(0.12, 0.16, 2.2, M.dark, x, YS, SZ0 - 0.6, 6); B.lathe([[0.06, 0], [0.4, 0.18], [0.42, 0.3], [0.001, 0.3]], M.brass, x, YS + 2.2, SZ0 - 0.6, 10); B.lathe([[0.29, 0], [0.21, 0.05], [0.001, 0.08]], M.warm, x, YS + 2.42, SZ0 - 0.6, 8); B.flame(x, YS + 2.45, SZ0 - 0.6, 1.25); B.solid(x, SZ0 - 0.6, 0.35, 0.35, 0, YS + 2.8, YS - 0.2); pool(x, YS, SZ0 - 0.9, 2.8); }
   if (lightsLeft.n-- > 0) B.light(0, 10, -7, 0xffb070, 160, 0, 75, 0);
 
   // ---- seats: on every tier, either side of each radial stair, facing the stage

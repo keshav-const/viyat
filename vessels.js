@@ -149,12 +149,12 @@ function withThrusters(build) {
     const g = build();
     const Y = new THREE.Vector3(0, 1, 0);
     g.userData.jets = (g.userData.nozzles || []).map((n) => {
-      const f = flame(0.03, 0.42, new THREE.Color(4.2, 4.0, 3.6));
+      const f = flame(0.03, 0.42, new THREE.Color(4.2, 4.0, 3.6), { core: false });
       f.position.copy(n.pos); f.quaternion.setFromUnitVectors(Y, n.dir); g.add(f);
       return { ...n, f, torque: new THREE.Vector3().crossVectors(n.pos, n.dir.clone().negate()).normalize() };
     });
     for (const e of g.userData.engines || []) {
-      e.plume = flame(e.re * 0.82, e.re * 4.5, new THREE.Color(3.2, 1.8, 0.85));
+      e.plume = flame(e.re * 0.82, e.re * 4.5, new THREE.Color(3.2, 1.8, 0.85), { diamonds: 4 });
       e.plume.position.copy(e.exit); e.plume.quaternion.setFromUnitVectors(Y, new THREE.Vector3(0, 0, 1)); g.add(e.plume);
     }
     return g;

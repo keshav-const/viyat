@@ -13,6 +13,8 @@ import { buildAstronaut, poseAstronaut, seatAstronaut } from './astronaut.js';
 import { buildRover, createRoverSim, poseRover, SEAT } from './rover.js';
 import { createWater } from './water.js';
 import { ATMO, installAtmosphere } from './atmosphere.js';
+import { motes as fxMotes, flames } from './fx.js';
+const _dbs = new THREE.Vector2();
 import { createWeather, createRain, canRain, createStars, GALAXY_N, GALAXY_CORE } from './weather.js';
 import { createKit } from './buildings/kit.js';
 import { BUILD } from './buildings/index.js';
@@ -565,12 +567,8 @@ export function createSurface(renderer, key, opts = {}) {
   makeCovers();
 
   // drifting dust or pollen in the wind
-  let motes = null;
-  if (W.wind > 0.05) {
-    const n = q.motes, pos = new Float32Array(n * 3); for (let i = 0; i < n; i++) pos.set([(Math.random() - 0.5) * 120, Math.random() * 25, (Math.random() - 0.5) * 120], i * 3);
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    motes = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.06, map: softDot(), color: key === 'technova' ? 0x9a9690 : 0xf0d8a8, transparent: true, opacity: 0.55, depthWrite: false })); motes.frustumCulled = false; scene.add(motes);
-  }
+  let motes = null; // soft round motes from fx.js, carried by the wind in a box round the camera
+  if (W.wind > 0.05) { motes = fxMotes(q.motes, { hx: 60, hy: 12, hz: 60, size: 0.05, color: key === 'technova' ? 0x9a9690 : 0xf0d8a8, opacity: 0.55 }); scene.add(motes.points); }
   // engine dust: thrown out by the exhaust, falling under the world's gravity
   const dustN = 900, dustPos = new Float32Array(dustN * 3).fill(-1e5), dustVel = new Float32Array(dustN * 3);
   const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
@@ -650,7 +648,7 @@ export function createSurface(renderer, key, opts = {}) {
     if (camera.position.distanceTo(_vp) > 35) return; // too small on screen to matter
     if (++visorTick % visorEvery) return;
     visorCam.position.copy(_vp); visorCam.updateMatrixWorld(true);
-    const hide = [astro.root, ...covers.map((c) => c.mesh).filter(Boolean), rain && rain.mesh, motes, dust].filter(Boolean), was = hide.map((o) => o.visible);
+    const hide = [astro.root, ...covers.map((c) => c.mesh).filter(Boolean), rain && rain.mesh, motes && motes.points, dust].filter(Boolean), was = hide.map((o) => o.visible);
     hide.forEach((o) => { o.visible = false; });
     const rt = renderer.getRenderTarget(), au = renderer.shadowMap.autoUpdate, xr = renderer.xr.enabled; renderer.shadowMap.autoUpdate = false; renderer.xr.enabled = false;
     renderer.setRenderTarget(visorRT, visorFace); renderer.render(scene, visorCam.children[visorFace]);
@@ -1079,7 +1077,8 @@ export function createSurface(renderer, key, opts = {}) {
         rain.u.uTime.value = t; rain.u.uCam.value.copy(camera.position); rain.u.uWind.value.set(windNow.x, windNow.z);
         rain.u.uAmt.value = wx.rain * (1 - indoor); rain.u.uCol.value.setScalar(0.18 + 0.6 * day + flash);
       }
-      if (motes) { motes.material.opacity = (0.55 + 0.4 * wx.dust) * (1 - wx.rain); motes.material.size = 0.06 + 0.22 * wx.dust; motes.position.set(focus.x, focus.y - 8, focus.z); const a = motes.geometry.attributes.position; for (let i = 0; i < a.count; i++) { let x = a.getX(i) + windNow.x * dt * 0.4, z = a.getZ(i) + windNow.z * dt * 0.4; if (x > 60) x -= 120; if (x < -60) x += 120; if (z > 60) z -= 120; if (z < -60) z += 120; a.setX(i, x); a.setZ(i, z); a.setY(i, a.getY(i) + Math.sin(t + i) * dt * 0.2); } a.needsUpdate = true; }
+      if (motes) { const u = motes.uniforms; u.uOp.value = (0.55 + 0.4 * wx.dust) * (1 - wx.rain); u.uSize.value = 0.05 + 0.18 * wx.dust; u.uSun.value.copy(sunDir); u.uLight.value = 0.12 + 0.88 * THREE.MathUtils.smoothstep(sunDir.y, -0.08, 0.2);
+        motes.update(focus, [windNow.x * 0.4, windNow.z * 0.4], dt, renderer.getDrawingBufferSize(_dbs).y / 2); }
       updateVisor(fpp);
       const here = st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : L.pos;
       st.poi = pois.find((q) => Math.hypot(here.x - q.x, here.z - q.z) < q.r) || null;

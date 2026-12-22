@@ -15,6 +15,7 @@ import { blinkLights } from './parts.js';
 import { createQuality } from './quality.js';
 import { createTouch } from './touch.js';
 import { createAmbience } from './ambience.js';
+import { fxTime } from './fx.js';
 
 const Q = new URLSearchParams(location.search);
 const KM = 6; // display km per world unit (distances are compressed)
@@ -1280,7 +1281,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const raw = now - lastT; lastT = now;
   const dt = THREE.MathUtils.clamp(raw / 1000, 0.001, 0.05) * (+(Q.get('ts') || 1));
-  watchFrames(raw, dt);
+  watchFrames(raw, dt); fxTime.value += dt;
   // the system keeps real time: what a frame could not cover (a slow frame, or the minutes spent on another tab,
   // when the browser stops drawing) moves the planets, their spin and the sun on at once. Your own motion is not
   // replayed. (Screenshot tests keep the old behaviour unless &catchup.)

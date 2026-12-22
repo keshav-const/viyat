@@ -488,7 +488,7 @@ function pavilion(ctx, kit, M, K, count) {
   B.box(2.5, 0.32, 0.24, K.marbleWhite, 0, L0 + 1.35, -4.1); B.box(2.9, 0.08, 0.42, K.marbleWhite, 0, L0 + 1.67, -4.05);
   B.box(1.66, 1.35, 0.06, K.dark, 0, L0, -4.18); B.box(2.9, 0.05, 0.8, K.marbleWhite, 0, L0, -3.85);
   for (const dx of [-1, 1]) boxR(B, 0.7, 0.14, 0.14, M.fire, dx * 0.1, L0 + 0.2, -3.95, 0.3 * dx);
-  for (const [fx, fh] of [[-0.25, 0.45], [0, 0.65], [0.22, 0.5], [0.1, 0.35], [-0.12, 0.4]]) B.add(new THREE.ConeGeometry(0.09, fh, 6), M.fire, fx, L0 + 0.27 + fh / 2, -3.95); B.box(0.9, 0.08, 0.3, M.iron, 0, L0 + 0.06, -4.0);
+  for (const [fx, fh] of [[-0.25, 0.45], [0, 0.65], [0.22, 0.5], [0.1, 0.35], [-0.12, 0.4]]) B.flame(fx, L0 + 0.24, -3.95, fh * 1.35); B.box(0.9, 0.08, 0.3, M.iron, 0, L0 + 0.06, -4.0);
   B.box(1.7, 2.2, 0.06, M.brass, 0, L0 + 2.3, -4.18); pic(B, M, 'pic2', 1.5, 2.0, 0, L0 + 3.4, -4.14);
   B.light(0, L0 + 0.6, -3.5, 0xff8a3c, 5, 1.5, 7, 0);
   // honours boards and paintings on the back wall, small portraits on the piers
