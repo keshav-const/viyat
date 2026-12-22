@@ -303,15 +303,32 @@ export function poseAstronaut(a, o) {
   Pg.trx = -(0.04 * mov + 0.16 * run + 0.06 * lowK * mov) - 0.22 * G.landT + idle * breathe * 0.012;
   Pg.try = -Pg.pry * (1.9 + 0.5 * run); Pg.trz = -Pg.prz * 0.8;
   Pg.hrx = -(Pg.trx + Pg.prx) * 0.75; Pg.hry = -(Pg.try + Pg.pry) * 0.8 + idle * 0.22 * Math.sin(t * 0.21) * Math.sin(t * 0.13 + 2);
-  // legs: planted feet by IK
-  _o.position.set(Pg.px, Pg.py, 0); _o.rotation.set(Pg.prx, Pg.pry, Pg.prz); _o.updateMatrix(); _m.copy(_o.matrix).invert();
+  // legs: planted feet by IK. On uneven ground (a slope, a kerb, a stair) each foot finds the ground under it: the
+  // pelvis sinks to let the lower foot reach, and the soles tilt with the slope along the way you face
+  const F = G.feet || (G.feet = [[0, 0, 0, 0, 0, 0], [0, 0, 0, 0, 0, 0]]);
+  const gk = o.ground && o.onGround && !(o.sit > 0) ? 1 - G.airK : 0, cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const gAt = (lx, lz) => { const v = o.ground(lx * cy + lz * sy, -lx * sy + lz * cy); return Number.isFinite(v) ? clamp(v, -0.4, 0.4) : 0; };
+  let pitchT = 0;
+  if (gk > 0) pitchT = clamp(Math.atan2(gAt(0, -0.3) - gAt(0, 0.3), 0.6), -0.45, 0.45);
+  G.pitch = (G.pitch || 0) + (pitchT * gk - (G.pitch || 0)) * (1 - Math.exp(-dt * 10));
+  let low = 0;
   for (let i = 0; i < 2; i++) {
-    const l = i ? 'R' : 'L', side = i ? 1 : -1;
+    const side = i ? 1 : -1, f = F[i];
     const [z, y, al, toe] = foot((p + i * 0.5) % 1, d, S, h, mov, run, _ft);
     const zi = side < 0 ? -0.025 : 0.035, xi = side * (0.115 + 0.02 * Math.max(0, side * -shift)); // idle stance: one foot a little forward
-    const zf = z * mov + zi * idle + 0.03 * run, xf = side * (0.11 - 0.035 * run) * mov + xi * idle;
-    ankleAt(zf, y, al, _ank);
-    legIK(Pg, l, side, xf, _ank[1], -_ank[0], al, toe);
+    f[0] = z * mov + zi * idle + 0.03 * run; f[1] = side * (0.11 - 0.035 * run) * mov + xi * idle; f[2] = y; f[3] = al; f[4] = toe;
+    const gT = gk > 0 ? gAt(f[1], -f[0]) * gk : 0;
+    f[5] += (gT - f[5]) * (1 - Math.exp(-dt * (y > 0.02 ? 12 : 22)));
+    low = Math.min(low, f[5]);
+  }
+  Pg.py += low * 0.9 - 0.02 * Math.abs(G.pitch); // a little extra crouch on a steep slope
+  Pg.trx -= G.pitch * 0.25; // lean into an uphill, back on a downhill
+  _o.position.set(Pg.px, Pg.py, 0); _o.rotation.set(Pg.prx, Pg.pry, Pg.prz); _o.updateMatrix(); _m.copy(_o.matrix).invert();
+  for (let i = 0; i < 2; i++) {
+    const l = i ? 'R' : 'L', side = i ? 1 : -1, f = F[i];
+    const stance = 1 - ss(f[2], 0.01, 0.06), al = f[3] + G.pitch * stance;
+    ankleAt(f[0], f[2], al, _ank);
+    legIK(Pg, l, side, f[1], _ank[1] + f[5], -_ank[0], al, f[4]);
   }
   // arms: swing against the legs, the elbows bend more as you run, the wrists trail the swing, the fingers curl loosely
   for (let i = 0; i < 2; i++) {

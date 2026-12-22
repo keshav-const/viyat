@@ -969,6 +969,7 @@ export function createSurface(renderer, key, opts = {}) {
     get here() { return st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : sim.s.pos; },
     get room() { return st.phase === 'walk' ? zoneAt(st.pos.x, st.pos.z, st.pos.y) : null; },
     get layout() { return { boxes, floors, zones, colliders, seats }; },
+    ground: (x, z) => groundAt(x, z), get astro() { return astro; },
     update(dt, input) {
       if (!isReady) return;
       terrain.time.value += dt; skyU.uTime.value = terrain.time.value;
@@ -1102,7 +1103,8 @@ export function createSurface(renderer, key, opts = {}) {
         const actKind = st.jet > 0.15 ? 'jet' : st.act; if (actKind) st.actKind = actKind;
         st.actT = Math.max(0, st.actT - dt); if (st.actT <= 0 && st.act) st.act = null;
         st.actK += ((actKind ? 1 : 0) - st.actK) * (1 - Math.exp(-dt * 7));
-        poseAstronaut(astro, { speed: hs, onGround: st.onGround, vy: st.vel.y, g: W.g, dt, t, sit: sitE, act: st.actKind, actK: st.sit ? 0 : st.actK, jet: st.jet });
+        const ry0 = astro.root.position.y, footGround = (dx, dz) => groundAt(st.pos.x + dx, st.pos.z + dz, st.pos.y + 0.45) - ry0;
+        poseAstronaut(astro, { speed: hs, onGround: st.onGround, vy: st.vel.y, g: W.g, dt, t, sit: sitE, act: st.actKind, actK: st.sit ? 0 : st.actK, jet: st.jet, ground: footGround });
         for (const j of jets) { j.material.opacity = st.jet * (0.85 + 0.15 * Math.sin(t * 47)); j.scale.set(1, 0.4 + 0.8 * st.jet, 1); }
         st.walk = astro.gait.phase * Math.PI * 2;
         // a seat within reach (benches, chairs, stadium rows registered by the buildings)
