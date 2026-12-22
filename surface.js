@@ -498,6 +498,9 @@ function scatterDefs(key, W, wind) {
 }
 
 // ---------- the surface scene ----------
+// helmet lamp levels: intensity, reach (m), cone half-angle, bulb glow
+const LAMP = { auto: { i: 60, d: 40, a: 0.5, g: 5 }, low: { i: 22, d: 24, a: 0.62, g: 2.5 }, mid: { i: 60, d: 40, a: 0.5, g: 5 }, high: { i: 150, d: 75, a: 0.36, g: 8 }, off: { i: 0, d: 40, a: 0.5, g: 0 } };
+const LAMP_ORDER = ['auto', 'low', 'mid', 'high', 'off'], LAMP_NAME = { auto: 'Lamp: auto (on in the dark)', low: 'Lamp: low', mid: 'Lamp: medium', high: 'Lamp: high', off: 'Lamp: off' };
 export function createSurface(renderer, key, opts = {}) {
   const W = WORLDS[key];
   const scene = new THREE.Scene();
@@ -715,7 +718,7 @@ export function createSurface(renderer, key, opts = {}) {
   const seatW = new THREE.Vector3();
 
   const st = {
-    phase: 'descent', t: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, camYaw: 0.6, camPitch: 0.22, camDist: 22, camOff: 0, walk: 0, onGround: true, view: 'third',
+    phase: 'descent', t: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, camYaw: 0.6, camPitch: 0.22, camDist: 22, camOff: 0, walk: 0, onGround: true, view: 'third', lamp: 'auto', beam: 'dipped',
     poi: null, msg: '', done: false, lander: sim.s,
     sit: null, nearSeat: null, // sit: { s: seat, k: 0..1 how far down, base: the standing spot, out: getting up }
   };
@@ -770,7 +773,9 @@ export function createSurface(renderer, key, opts = {}) {
     renderer.toneMappingExposure = W.expo * (1 + 0.55 * night) * (1 - 0.3 * wx.overcast) * (1 - 0.18 * wx.rain); // a grey day is a dim one, a wet one dimmer
     for (const l of lamps) { if (l.light) l.light.intensity = l.night !== undefined ? (l.day ?? 0) + ((l.night) - (l.day ?? 0)) * night : l.light.intensity; else if (l.mat) l.mat.emissiveIntensity = l.day + (l.night - l.day) * night; }
     for (const sp of lights) sp.intensity = night * 2600;
-    astro.spot.intensity = night * 60; astro.lampM.color.setScalar(0.3 + night * 5);
+    { // the helmet lamp: auto comes on with the dark; low, medium and high are set by hand (H), each reaching further
+      const L = LAMP[st.lamp], k = st.lamp === 'auto' ? night : st.lamp === 'off' ? 0 : 1;
+      astro.spot.intensity = L.i * k; astro.spot.distance = L.d; astro.spot.angle = L.a; astro.lampM.color.setScalar(0.3 + k * L.g); }
     for (const lm of lander.userData.lamps) lm.material.color.setScalar(0.3 + night * 6);
     skyU.uCover.value = wx.cover; skyU.uOvercast.value = wx.overcast; skyU.uDust.value = wx.dust; skyU.uFlash.value = flash;
     skyU.uClouds.value = S.clouds > 0 ? S.clouds + (1 - S.clouds) * wx.overcast : 0;
@@ -883,6 +888,12 @@ export function createSurface(renderer, key, opts = {}) {
       const cq = q.grass && q.grass.r >= 46 ? 2 : q.grass && q.grass.r >= 36 ? 1 : 0; if (sky.material.defines.CQ !== cq) { sky.material.defines.CQ = cq; sky.material.needsUpdate = true; }
     },
     // sit on the nearest seat in reach (st.nearSeat), or get up again (st.sit is set while seated)
+    // H: in the rover, dipped or high beam; on foot, the helmet lamp's level
+    lights() {
+      if (st.phase === 'drive') { st.beam = st.beam === 'high' ? 'dipped' : 'high'; rover.userData.beam = st.beam; rv.s.msg = st.beam === 'high' ? 'Headlamps: high beam' : 'Headlamps: dipped'; rv.s.msgT = 1.6; return true; }
+      if (st.phase !== 'walk') return false;
+      st.lamp = LAMP_ORDER[(LAMP_ORDER.indexOf(st.lamp) + 1) % LAMP_ORDER.length]; st.lander.msg = LAMP_NAME[st.lamp]; st.lander.msgT = 1.6; return true;
+    },
     sit() { if (st.phase !== 'walk') return false; if (st.sit) { standUp(); return true; } if (!st.nearSeat) return false; sitDown(st.nearSeat); return true; },
     board() { if (st.phase !== 'walk') return false; if (st.pos.distanceTo(sim.s.pos) > 7) return false; st.phase = 'pilot'; astro.root.visible = false; st.camDist = 22; return true; },
     takeOff() { if (st.phase !== 'pilot') return; st.phase = 'ascent'; st.t = 0; sim.s.auto = 'ascent'; },

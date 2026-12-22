@@ -49,11 +49,12 @@ Flying the lander on a surface:
 | M | Place labels on/off |
 
 On foot: W A S D walk, Shift run (on Cosmos you lope), Space jump, drag to look, scroll to zoom, E board the lander,
-B back to the lander from anywhere, T straight back to orbit, Y on to the next weather. The same actions are buttons under the readouts.
+B back to the lander from anywhere, T straight back to orbit, Y on to the next weather, H the helmet lamp (auto, low,
+medium, high, off: each level reaches further with a tighter beam). The same actions are buttons under the readouts.
 
 The rover: unloaded beside the lander when you first step out. E next to it to drive, E again to get out (once slow).
-W / S drive and reverse, A D (or ← →) steer, Shift fast (72 km/h), Space brake. F calls it to you if you have left
-it behind. Six metal wheels on rocker-bogie suspension, each reaching for the ground under it.
+W / S drive and reverse, A D (or ← →) steer, Shift fast (72 km/h), Space brake, H dipped or high beam (dipped lights
+the near ground without glare, high reaches about 190 m). F calls it to you if you have left it behind. Six metal wheels on rocker-bogie suspension, each reaching for the ground under it.
 - Grip is friction against gravity: on Ekatva it holds the road and climbs steep slopes; on Cosmos it slides in
   turns, pulls away slowly and flies off crests.
 - Wind pushes on its side (and turns it a little); a head wind slows it.

@@ -505,5 +505,8 @@ export function poseRover(g, s, groundAt, night, t, dt) {
   ck.scr.t -= dt; if (ck.scr.t <= 0) { ck.scr.t = 0.12; if ((ck.scr.i ^= 1)) drawCluster(ck.scr.cluster, s, ck.wheelA, night); else drawNav(ck.scr.nav, s, night); }
   head.rotation.y += (-s.steer * 1.4 + Math.sin(t * 0.3) * 0.15 - head.rotation.y) * (1 - Math.exp(-dt * 3));
   lampM.color.setScalar(0.3 + night * 6);
-  for (const l of lamps) l.intensity = night * 2400;
+  // dipped (default): aimed down and close, no glare off the near ground; high beam: far and narrow
+  const hb = g.userData.beam === 'high';
+  for (const l of lamps) { l.decay = 1; l.intensity = night * (hb ? 520 : 200); l.distance = hb ? 190 : 75; l.angle = hb ? 0.36 : 0.62; l.penumbra = hb ? 0.35 : 0.6; // a gentle falloff, so the grass under the nose does not flare white
+    l.target.position.set(Math.sign(l.position.x) * (hb ? 1.1 : 2.4), hb ? -0.1 : -1.5, hb ? -42 : -15); }
 }

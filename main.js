@@ -362,6 +362,7 @@ addEventListener('keydown', (e) => {
     }
     if (e.code === 'KeyF' && !e.repeat) summonRover();
     if (e.code === 'KeyX' && !e.repeat) s.sit(); // sit on a seat nearby, or get up
+    if (e.code === 'KeyH' && !e.repeat) s.lights(); // helmet lamp level, or the rover's beam
     if (e.code === 'KeyC' && !e.repeat) s.setView();
     if (e.code === 'KeyY' && !e.repeat) s.nextWeather();
     if (e.code === 'KeyT') recallToLander(true);
@@ -777,8 +778,8 @@ function updateWorldHUD() {
       : st.phase === 'drive' ? `Driving · ${Math.round(Math.abs(rs.speed) * 3.6)} km/h${rs.air ? ' · airborne' : rs.float ? ' · afloat' : rs.depth > 0.08 ? ` · wading · ${rs.depth < 0.95 ? Math.round(rs.depth * 100) + ' cm' : rs.depth.toFixed(1) + ' m'} deep` : ''}${st.poi ? ' · ' + st.poi.name : ''}`
       : T ? (st.sit ? 'Seated · tap Stand up, or move' : st.nearSeat ? 'A seat · tap Sit' : st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
       : st.sit ? 'Seated · X or move to stand up' : st.nearRover ? 'E · Drive the rover' : st.nearSeat ? 'X · Sit down' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet'));
-    setText(worldEls.h, st.phase === 'drive' ? 'W S drive / reverse · A D steer · Shift fast · Space brake · E get out · B lander · C first / third person · drag to look'
-      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump · X sit · drag to look · C first / third person · F rover · B lander · T leave · Y weather · M labels · P graphics'
+    setText(worldEls.h, st.phase === 'drive' ? 'W S drive / reverse · A D steer · Shift fast · Space brake · H high / dipped beam · E get out · B lander · C first / third person · drag to look'
+      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump · X sit · H lamp · drag to look · C first / third person · F rover · B lander · T leave · Y weather · M labels · P graphics'
       : st.phase === 'pilot' ? 'W S forward/back · A D turn · ← → sideways · Space up · Shift down · R boost · C first / third person · drag to look · M labels · P graphics' : 'Drag to look around');
     updateSunPanel(el);
     updateActions(st, L);
