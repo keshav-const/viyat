@@ -551,7 +551,7 @@ export function createSurface(renderer, key, opts = {}) {
     const solids = []; scene.traverse((o) => { if (!o.userData.building) return; o.traverse((m) => { if (m.isMesh && !m.isInstancedMesh && m.geometry.index !== null || (m.isMesh && !m.isInstancedMesh && m.geometry.attributes.position)) { const mt = m.material; if (!mt || mt.transparent || mt.isShaderMaterial || mt.isMeshBasicMaterial) return; if (m.geometry.attributes.position.count < 3) return; solids.push(m); } }); });
     for (const m of solids) { if (gone) return; m.geometry.computeBoundsTree(); camSolids.push(m); await tick(); }
   })().catch((e) => console.error('build failed', e && e.stack));
-  const camSolids = [], camRay = new THREE.Raycaster(); camRay.firstHitOnly = true; let camD = null, gone = false, night0 = 0;
+  const camSolids = [], camRay = new THREE.Raycaster(); camRay.firstHitOnly = true; let camD = null, camF = null, gone = false, night0 = 0;
   // what lies under the middle of the view, up to 400 m: a building (and which place it belongs to), a tree, a rock,
   // water or bare ground, with its distance and height
   const _sd = new THREE.Vector3(), _sp = new THREE.Vector3(), _sq = [];
@@ -1152,7 +1152,10 @@ export function createSurface(renderer, key, opts = {}) {
         if (!room && camSolids.length) { camRay.set(focus, off); camRay.far = dist + 0.4; const hit = camRay.intersectObjects(camSolids, false)[0]; if (hit) want = Math.max(0.3, hit.distance - 0.25); }
         camD = camD === null || Math.abs(camD - dist) > 40 ? want : camD + (want - camD) * (1 - Math.exp(-dt * (want < camD ? 28 : 3.5)));
         if (room) camD = dist;
-        camera.position.copy(focus).addScaledVector(off, camD);
+        // the camera follows a softly sprung point (not the body itself), so steps, stairs and landings glide
+        if (!camF || camF.distanceToSquared(focus) > 100 || st.phase !== 'walk') camF = (camF || new THREE.Vector3()).copy(focus);
+        else { const kf = 1 - Math.exp(-dt * 12); camF.x += (focus.x - camF.x) * kf; camF.z += (focus.z - camF.z) * kf; camF.y += (focus.y - camF.y) * (1 - Math.exp(-dt * 7)); }
+        camera.position.copy(camF).addScaledVector(off, camD);
         if (st.phase === 'walk' && camD < 0.85) showBody(false); // backed against a wall: the camera is at your shoulder, so the suit is hidden
         if (room) { // and stays inside the room: within its walls and under its ceiling
           const c = Math.cos(room.a), s = Math.sin(room.a), dx = camera.position.x - room.x, dz = camera.position.z - room.z;
@@ -1161,7 +1164,7 @@ export function createSurface(renderer, key, opts = {}) {
           camera.position.y = Math.min(camera.position.y, room.ceil - 0.35);
         }
         const minY = groundAt(camera.position.x, camera.position.z, focus.y - 1) + 0.8; if (camera.position.y < minY) camera.position.y = minY;
-        camera.up.set(0, 1, 0); camera.lookAt(focus);
+        camera.up.set(0, 1, 0); camera.lookAt(camF || focus);
       }
       { const inside = st.phase === 'walk' && zoneAt(st.pos.x, st.pos.z, st.pos.y) ? 1 : 0; indoor += (inside - indoor) * (1 - Math.exp(-dt * 2.5)); }
       // the scanner: the pulse runs out over the ground; halfway through, what is under the middle of the view is read
