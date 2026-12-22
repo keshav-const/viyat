@@ -893,7 +893,7 @@ function updateWorldHUD() {
     poi = st.near && !st.near.hatch ? st.near : null;
   }
   worldEls.card.hidden = !poi; if (poi) { setText(worldEls.ct, poi.name); setText(worldEls.cx, poi.text); }
-  updateSurfaceLabels(); updateScan();
+  updateSurfaceLabels(); updateScan(); updateCompass();
 }
 // sunset and sunrise at the landing site, counted down; the dial shows the sun's way through the day or the night
 const sunEls = { box: document.getElementById('sunp'), dot: document.getElementById('sunp-dot'), ka: document.getElementById('sunp-ka'), a: document.getElementById('sunp-a'), kb: document.getElementById('sunp-kb'), b: document.getElementById('sunp-b'), c: document.getElementById('sunp-c') };
@@ -958,6 +958,37 @@ function updateScan() {
   }
   const st = s && s.st; const showFuel = st && st.phase === 'walk' && (st.fuel < 0.999 || st.jet > 0.05);
   fuelEl.hidden = !showFuel; if (showFuel) fuelBar.style.transform = `scaleX(${st.fuel.toFixed(3)})`;
+}
+// the compass tape: 3 px a degree, N E S W lettered, a tick every 15°; the pips are what lies that way (the lander,
+// the rover, your beacons in their colours, the places), and under it the heading and whatever is nearest the middle
+const cmp = { el: document.getElementById('compass'), tape: document.getElementById('cmp-tape'), pips: document.getElementById('cmp-pips'), read: document.getElementById('cmp-read'), pool: [], last: '' };
+{ const PX = 3, NAMES = { 0: 'N', 45: 'NE', 90: 'E', 135: 'SE', 180: 'S', 225: 'SW', 270: 'W', 315: 'NW' }; let h = '';
+  for (let d = -180; d <= 540; d += 15) { const a = ((d % 360) + 360) % 360, x = (d + 180) * PX; h += `<span class="${a % 45 ? '' : 'm'}" style="left:${x}px"></span>`; if (NAMES[a] !== undefined) h += `<b class="${a % 90 ? '' : 'c'}" style="left:${x}px">${NAMES[a]}</b>`; }
+  cmp.tape.innerHTML = h; }
+const _cf = new THREE.Vector3();
+function updateCompass() {
+  const s = WORLD.mode === 'surface' ? WORLD.surface : null, st = s && s.st, on = !!st && (st.phase === 'walk' || st.phase === 'drive');
+  cmp.el.hidden = !on; if (!on) return;
+  const PX = 3, W = cmp.el.firstElementChild.clientWidth || 360;
+  s.camera.getWorldDirection(_cf); const head = ((Math.atan2(_cf.x, -_cf.z) * 180 / Math.PI) + 360) % 360; // north is -z, east +x
+  const off = W / 2 - (head + 180) * PX; cmp.tape.style.transform = `translateX(${off.toFixed(1)}px)`;
+  const here = s.here, list = s.labels(); let best = null, n = 0;
+  for (const L of list) {
+    const dx = L.pos.x - here.x, dz = L.pos.z - here.z, dist = Math.hypot(dx, dz); if (dist < 2) continue;
+    let rel = ((Math.atan2(dx, -dz) * 180 / Math.PI) - head + 540) % 360 - 180; if (Math.abs(rel) > 62) continue;
+    let p = cmp.pool[n]; if (!p) { p = cmp.pool[n] = document.createElement('i'); cmp.pips.append(p); } n++;
+    p.style.display = ''; p.style.left = (W / 2 + rel * PX).toFixed(1) + 'px';
+    const bc = L.beacon ? (s.beacons.find((b) => b.name === L.name) || {}).lamp : null;
+    p.className = L.beacon ? 'b' : L.lander ? 'l' : ''; p.style.background = bc ? '#' + bc.userData.tint.getHexString() : '';
+    if (Math.abs(rel) < 6 && (!best || Math.abs(rel) < best.r)) best = { r: Math.abs(rel), name: L.name, d: dist };
+  }
+  for (let i = n; i < cmp.pool.length; i++) cmp.pool[i].style.display = 'none';
+  cmp.pips.style.transform = '';
+  const dirs = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+  let t = `${String(Math.round(head) % 360).padStart(3, '0')}° ${dirs[Math.round(head / 45) % 8]}`;
+  if (st.phase === 'drive') t += ` · ${Math.round(Math.abs(s.rover ? s.rover.speed : 0) * 3.6)} km/h` + (s.night > 0.3 ? ` · ${st.beam === 'high' ? 'high beam' : 'dipped'}` : '');
+  if (best) t += ` · ${best.name} · ${fmtM(best.d)}`;
+  if (t !== cmp.last) { cmp.read.textContent = t; cmp.last = t; }
 }
 // labels over the places on a surface, with their distance
 const sBox = document.getElementById('s-markers'); const sEls = new Map();

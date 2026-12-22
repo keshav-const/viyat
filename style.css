@@ -258,7 +258,7 @@ body.touch #inspect { bottom: 16px; left: 16px; right: 16px; width: auto; }
 #fuel b { display: block; width: 140px; height: 4px; background: #2a2b2d; }
 #fuel i { display: block; height: 100%; width: 100%; background: var(--amber); transform-origin: left; }
 /* photo mode (O): only the picture */
-body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-ring, body.photo #fuel, body.photo #s-markers, body.photo #topbar, body.photo #luna, body.photo #hints, body.photo #w-actions { display: none !important; }
+body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-ring, body.photo #fuel, body.photo #compass, body.photo #s-markers, body.photo #topbar, body.photo #luna, body.photo #hints, body.photo #w-actions { display: none !important; }
 @media (max-width: 760px) { #scan-card { right: 16px; left: 16px; width: auto; bottom: 150px; } }
 
 /* the controls sheet (?) */
@@ -284,3 +284,19 @@ body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-r
 #rebind h3 { grid-column: 1 / -1; }
 #help.keys .help-cols { display: none; }
 @media (max-width: 860px) { #help .help-cols, #rebind .rb-cols { grid-template-columns: 1fr; } }
+
+/* the compass tape on a planet: heading, places, the lander, the rover and your beacons */
+#compass { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none; }
+#compass .cmp-win { position: relative; width: 300px; height: 30px; overflow: hidden; border-bottom: 1px solid rgba(232, 230, 225, 0.35);
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); mask-image: linear-gradient(90deg, transparent, #000 18%, #000 82%, transparent); }
+#cmp-tape, #cmp-pips { position: absolute; left: 0; top: 0; height: 100%; will-change: transform; }
+#cmp-tape span { position: absolute; bottom: 0; width: 1px; height: 6px; background: rgba(232, 230, 225, 0.45); }
+#cmp-tape span.m { height: 10px; background: rgba(232, 230, 225, 0.8); }
+#cmp-tape b { position: absolute; bottom: 12px; transform: translateX(-50%); font-weight: 400; font-size: 11px; color: #e8e6e1; letter-spacing: 0.08em; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+#cmp-tape b.c { color: var(--amber); }
+#cmp-pips i { position: absolute; bottom: 1px; width: 7px; height: 7px; margin-left: -3.5px; transform: rotate(45deg); border: 1px solid #e8e6e1; background: rgba(0, 0, 0, 0.35); }
+#cmp-pips i.l { border-color: var(--amber); }
+#cmp-pips i.b { border: 0; border-radius: 50%; transform: none; }
+#compass .cmp-mark { position: absolute; left: 50%; bottom: -1px; width: 1px; height: 14px; background: var(--amber); }
+#cmp-read { font-size: 10.5px; letter-spacing: 0.1em; color: #e8e6e1; text-transform: uppercase; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); white-space: nowrap; }
+@media (max-width: 1100px) { #compass { top: auto; bottom: 118px; } #compass .cmp-win { width: 240px; } }
