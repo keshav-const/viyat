@@ -17,6 +17,41 @@ import { motes as fxMotes, flames, plume } from './fx.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 // fast raycasts against the buildings' real geometry (the third-person camera stops in front of walls)
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast;
+let skyList = null; const skyDiscs = [], _kd = new THREE.Vector3(), _kl = new THREE.Vector3(), _km = new THREE.Matrix4();
+// a world in the sky: a camera-facing quad drawn as a lit sphere (and a ring round it for Cosmos), at the far plane
+function skyDisc() {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+    uniforms: { uCol: { value: new THREE.Color() }, uL: { value: new THREE.Vector3(0, 0, 1) }, uA: { value: 1 }, uRing: { value: 0 }, uRingIn: { value: 0 }, uRingOut: { value: 0 } },
+    vertexShader: `varying vec2 vP; void main(){ vP = position.xy; vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }`,
+    fragmentShader: `uniform vec3 uCol, uL; uniform float uA, uRing, uRingIn, uRingOut; varying vec2 vP;
+      float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+      float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
+      void main(){
+        float sc = uRing > 0.5 ? 2.9 : 1.0; vec2 p = vP * sc; float r2 = dot(p,p);
+        vec4 c = vec4(0.0);
+        if (r2 < 1.0) {
+          vec3 n = vec3(p, sqrt(1.0-r2)); vec3 L = normalize(uL);
+          float lit = smoothstep(-0.08, 0.25, dot(n, L));
+          float band = 0.85 + 0.15*n2(vec2(p.x*3.0, p.y*9.0)) + 0.1*n2(p*7.0);
+          vec3 base = uCol * uCol * 1.6; // deeper colour than the air tint alone
+          vec3 col = base * band * (0.015 + 0.42*lit) + uCol * pow(1.0-n.z, 3.0) * 0.22 * lit; // the bright limb of its air
+          c = vec4(col, smoothstep(1.0, 0.97, r2));
+        }
+        if (uRing > 0.5) { // the ring, seen tilted: an ellipse round the disc, hidden behind it on the far side
+          vec2 q = vec2(vP.x*2.9, vP.y*2.9/0.32); float rr = length(q);
+          float band = smoothstep(uRingIn*2.9, uRingIn*2.9+0.05, rr) * smoothstep(uRingOut*2.9, uRingOut*2.9-0.05, rr);
+          float front = step(0.0, -vP.y) + step(1.0, r2);
+          float a = band * (0.55 + 0.35*sin(rr*40.0)) * min(front, 1.0);
+          vec3 rc = vec3(0.86,0.84,0.8) * 0.4 * (0.25 + 0.75*clamp(uL.z*0.5+0.6, 0.0, 1.0));
+          c.rgb = mix(c.rgb, rc, a * (1.0 - c.a*step(0.0, vP.y))); c.a = max(c.a, a);
+        }
+        gl_FragColor = vec4(c.rgb, c.a * uA);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, fog: false }));
+  m.renderOrder = -1; m.frustumCulled = false; return m;
+}
 const _dbs = new THREE.Vector2(), _sl = new THREE.Vector3(), _sf = new THREE.Vector3(), _sc = new THREE.Vector3(), _su = new THREE.Vector3(), _sv = new THREE.Vector3();
 import { createWeather, createRain, canRain, createStars, GALAXY_N, GALAXY_CORE } from './weather.js';
 import { createKit } from './buildings/kit.js';
@@ -870,6 +905,7 @@ export function createSurface(renderer, key, opts = {}) {
     landerPos: () => sim.s.pos,
     thrust: () => sim.s.thrust,
     setSun(v) { sunDir.copy(v).normalize(); },
+    setSky(list) { skyList = list; }, get sky() { return skyList; },
     skipToLanded(x = 0, z = 0, yaw = 0.3) { sim.place(x, groundAt(x, z) + 0.05, z, yaw); sim.s.auto = null; sim.s.aglHold = 0; sim.s.wasContact = true; sim.s.contact = true; sim.s.landed = true; sim.s.thrust = 0; st.phase = 'pilot'; },
     stepOut() {
       if (st.phase !== 'pilot' || !sim.s.landed) return false;
@@ -1182,6 +1218,15 @@ export function createSurface(renderer, key, opts = {}) {
       for (const b of beacons) { const on = ((t + b.ph) % 1.4) < 0.18; b.lamp.material.color.copy(b.lamp.userData.tint).multiplyScalar(on ? 6 : 0.35); b.light.intensity = on ? 3 + 10 * night0 : 0; }
       sky.position.copy(camera.position);
       stars.points.position.copy(camera.position); stars.u.uTime.value = t;
+      if (skyList) { // the other worlds: discs on the sky, lit from the sun, fainter by day and in thick air
+        const vis = (1 - 0.8 * day) * (1 - 0.9 * wx.overcast) * (1 - 0.6 * wx.mist) * (1 - indoor * 0.5);
+        skyList.forEach((b, i) => { let m = skyDiscs[i]; if (!m) { m = skyDiscs[i] = skyDisc(); scene.add(m); }
+          const D = 4200, r = Math.tan(b.ang) * D * 1.4; // a little larger than true, as the eye sees a low moon
+          _kd.set(...b.dir); m.position.copy(camera.position).addScaledVector(_kd, D); m.scale.setScalar(r * (b.ring ? 2.9 : 1)); m.lookAt(camera.position);
+          const u = m.material.uniforms; u.uCol.value.setRGB(...b.col); u.uRing.value = b.ring ? 1 : 0; u.uRingIn.value = b.ring ? b.ring[0] / 2.9 : 0; u.uRingOut.value = b.ring ? b.ring[1] / 2.9 : 0;
+          _kl.set(...b.sun); m.updateMatrixWorld(); _km.extractRotation(m.matrixWorld).invert(); _kl.applyMatrix4(_km); u.uL.value.copy(_kl);
+          u.uA.value = vis * THREE.MathUtils.smoothstep(b.dir[1], -0.02, 0.08); m.visible = u.uA.value > 0.005; });
+      }
       skyWind.addScaledVector(tmpV2.set(windNow.x, windNow.z), dt * 0.00035); skyU.uWind.value.copy(skyWind);
       { // the shadow box sits ahead of you, where you are looking (not centred on your feet, half of it behind you), is
         // larger on High, and moves in whole shadow texels across the light so the edges do not crawl as you walk

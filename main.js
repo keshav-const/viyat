@@ -689,6 +689,21 @@ function siteSun() {
   const toSun = SUN.clone().sub(b.pos).normalize();
   return new THREE.Vector3(toSun.dot(E), toSun.dot(up), -toSun.dot(N));
 }
+// the other worlds as seen from the site: direction in the site's frame (east, up, south), angular radius, the way
+// to the sun from each (for its phase) and a colour from its air and ground
+const _kb = new THREE.Vector3(), _ks = new THREE.Vector3(), rgb = (c) => (Array.isArray(c) ? c : c && c.isColor ? [c.r, c.g, c.b] : c && c.isVector3 ? [c.x, c.y, c.z] : [0.6, 0.6, 0.6]);
+function siteSky() {
+  const { body: b, local } = WORLD.site;
+  const up = local.clone().applyQuaternion(b.group.quaternion).normalize();
+  const axis = spinAxis(b, b.pos, _ks);
+  const N = axis.clone().addScaledVector(up, -axis.dot(up)); if (N.lengthSq() < 1e-6) N.set(1, 0, 0); N.normalize();
+  const E = new THREE.Vector3().crossVectors(N, up), L = (v) => [v.dot(E), v.dot(up), -v.dot(N)];
+  return BODIES.filter((o) => o !== b).map((o) => {
+    _kb.copy(o.pos).sub(b.pos); const d = _kb.length(); _kb.divideScalar(d);
+    _ks.copy(SUN).sub(o.pos).normalize();
+    return { key: o.key, dir: L(_kb), ang: Math.atan(o.R / d), sun: L(_ks), col: [0, 1, 2].map((i) => rgb(o.atmo)[i] * 0.6 + rgb(o.shine)[i] * 0.9), ring: o.ring || null, tilt: o.tilt };
+  });
+}
 // when the sun next sets and rises at the site: run the planet's spin and its orbit forward and find the crossings
 const _sq = new THREE.Quaternion(), _se = new THREE.Euler(), _sp = new THREE.Vector3(), _su = new THREE.Vector3();
 function elevAt(t) { // sine of the sun's height above the horizon, t seconds from now
@@ -1346,7 +1361,7 @@ function frame(now) {
   const lost = raw / 1000 - dt; if (lost > 0.002 && (!Q.has('shot') || Q.has('catchup'))) catchUp(lost);
   const k = (c) => (keys.has(c) ? 1 : 0);
   if (WORLD.mode === 'surface') {
-    const s = WORLD.surface; advanceSystem(dt); s.setSun(siteSun());
+    const s = WORLD.surface; advanceSystem(dt); s.setSun(siteSun()); if (s.setSky) s.setSky(siteSky());
     const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
     const cl = (v) => THREE.MathUtils.clamp(v, -1, 1);
     pollPad(dt);
