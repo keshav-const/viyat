@@ -88,7 +88,8 @@
 <aside id="scan-card" hidden aria-live="polite"><span class="mono small sc-k" id="sc-k"></span><h3 id="sc-t"></h3><dl class="mono" id="sc-d"></dl><p class="mono dim small" id="sc-w"></p></aside>
 <div id="scan-ring" hidden aria-hidden="true"><i></i><i></i><span class="mono small">Scanning</span></div>
 <div id="help" hidden role="dialog" aria-modal="true" aria-labelledby="help-t"><div class="help-in">
-  <header><div style="flex:1"><span class="mono small dim">Controls</span><h2 id="help-t">What every key does</h2></div><button type="button" id="help-x" aria-label="Close">Close · ?</button></header>
+  <header><div style="flex:1"><span class="mono small dim">Controls</span><h2 id="help-t">What every key does</h2></div><button type="button" id="help-keys" aria-pressed="false">Change keys</button><button type="button" id="help-x" aria-label="Close">Close · ?</button></header>
+  <div id="rebind" hidden><p class="mono small dim">On a planet: click a key, then press the new one (Esc cancels). A key already in use swaps over. <button type="button" id="rebind-reset">Reset all</button></p><div class="rb-cols" id="rebind-list"></div></div>
   <div class="help-cols">
     <section><h3 class="mono">On foot</h3><dl>
       <dt>W A S D</dt><dd>Walk (Shift: run)</dd><dt>Space</dt><dd>Jump · again in the air: jetpack</dd><dt>Q</dt><dd>Scan what is in view</dd><dt>E</dt><dd>Drive the rover · board the lander</dd>

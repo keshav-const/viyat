@@ -272,4 +272,15 @@ body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-r
 #help dt { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #fff; border: 1px solid #4a4b4e; padding: 1px 6px; justify-self: start; align-self: center; }
 #help dd { margin: 0; color: var(--dim); font-family: 'Newsreader', serif; font-size: 15px; }
 #help > .help-in > p { margin: 6px 0 0; }
-@media (max-width: 860px) { #help .help-cols { grid-template-columns: 1fr; } }
+#help header button { background: none; border: 1px solid #4a4b4e; color: #fff; font: 12px 'JetBrains Mono', monospace; padding: 6px 10px; cursor: pointer; }
+#help header button[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+#rebind > p { margin: 0 0 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+#rebind button { background: none; border: 1px solid #4a4b4e; color: #fff; font: 11px 'JetBrains Mono', monospace; padding: 3px 8px; cursor: pointer; }
+#rebind .rb-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px 28px; }
+#rebind .rb-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 4px 0; border-bottom: 1px solid #26272a; font-family: 'Newsreader', serif; font-size: 15px; color: var(--dim); }
+#rebind .rb-row button { min-width: 74px; text-align: center; }
+#rebind .rb-row button.changed { border-color: #8a7a52; }
+#rebind .rb-row button.wait { border-color: var(--amber); color: var(--amber); }
+#rebind h3 { grid-column: 1 / -1; }
+#help.keys .help-cols { display: none; }
+@media (max-width: 860px) { #help .help-cols, #rebind .rb-cols { grid-template-columns: 1fr; } }

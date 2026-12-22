@@ -351,6 +351,49 @@ const smoother = (x) => x * x * x * (x * (x * 6 - 15) + 10);
 const keys = new Set();
 // the controls sheet: ? (or F1) anywhere, Esc or ? to close
 const helpEl = document.getElementById('help');
+// ---------- key remapping (on a planet): BIND maps each default key to the key you chose; keys pressed are
+// translated back to the default before anything reads them, so the rest of the game keeps its own names ----------
+const ACTIONS = [
+  ['Moving', [['Forward', 'KeyW'], ['Back', 'KeyS'], ['Left', 'KeyA'], ['Right', 'KeyD'], ['Run · fast · descend', 'ShiftLeft'], ['Jump · jetpack · brake · climb', 'Space'], ['Boost (lander)', 'KeyR']]],
+  ['Doing', [['Use · drive · board', 'KeyE'], ['Scan', 'KeyQ'], ['Lamp · beam', 'KeyH'], ['Beacon', 'KeyG'], ['Wave', 'KeyZ'], ['Sit', 'KeyX']]],
+  ['Going', [['Call the rover', 'KeyF'], ['Back to the lander', 'KeyB'], ['Leave the planet', 'KeyT'], ['First / third person', 'KeyC'], ['Photo mode', 'KeyO'], ['Next weather', 'KeyY'], ['Place labels', 'KeyM']]],
+];
+const KEYTOK = /\b(W|A|S|D|Shift|Space|R|E|Q|H|G|Z|X|F|B|T|C|O|Y|M)\b/g, _kk = new Map();
+let BIND = {}; try { BIND = JSON.parse(localStorage.getItem('viyat-keys') || '{}') || {}; } catch (e) { BIND = {}; }
+let UNBIND = {};
+const keyName = (c) => (c || '').replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft', 'Shift').replace('ShiftRight', 'R Shift').replace('ControlLeft', 'Ctrl').replace('AltLeft', 'Alt').replace(/^Arrow(.*)/, (m, d) => ({ Up: '↑', Down: '↓', Left: '←', Right: '→' }[d])).replace('Space', 'Space');
+function rebuildBinds() { UNBIND = {}; _kk.clear(); for (const [d, c] of Object.entries(BIND)) if (c !== d) UNBIND[c] = d; for (const [d, c] of Object.entries(BIND)) if (c !== d && !(d in UNBIND)) UNBIND[d] = null; try { localStorage.setItem('viyat-keys', JSON.stringify(BIND)); } catch (e) {} }
+// the key the game should see: a chosen key gives its action's default, a default key that was moved away gives nothing
+const gameKey = (code) => (WORLD.mode === 'surface' && code in UNBIND ? UNBIND[code] : code);
+rebuildBinds();
+// the prompts name the keys you chose: each key named in a prompt is swapped for its new key
+function kk(text) {
+  if (!text || !Object.keys(BIND).length) return text; let r = _kk.get(text); if (r !== undefined) return r;
+  const byName = {}; for (const [d, c] of Object.entries(BIND)) byName[keyName(d)] = keyName(c);
+  r = text.replace(KEYTOK, (m) => byName[m] || m); if (_kk.size > 400) _kk.clear(); _kk.set(text, r); return r;
+}
+let rbWait = null;
+function drawRebind() {
+  const el = document.getElementById('rebind-list'); el.textContent = '';
+  for (const [g, list] of ACTIONS) { const h = document.createElement('h3'); h.className = 'mono'; h.textContent = g; el.append(h);
+    for (const [label, d] of list) { const row = document.createElement('div'); row.className = 'rb-row'; const l = document.createElement('span'); l.textContent = label;
+      const b = document.createElement('button'); b.type = 'button'; const cur = BIND[d] || d; b.textContent = rbWait === d ? 'Press a key…' : keyName(cur);
+      b.className = (rbWait === d ? 'wait ' : '') + (cur !== d ? 'changed' : ''); b.setAttribute('aria-label', `${label}: ${keyName(cur)}. Change`);
+      b.addEventListener('click', () => { rbWait = d; drawRebind(); }); row.append(l, b); el.append(row); } }
+}
+addEventListener('keydown', (e) => { // while waiting for a new key, take it before the game does
+  if (!rbWait) return; e.preventDefault(); e.stopImmediatePropagation();
+  if (e.code !== 'Escape' && e.code !== 'Slash' && e.code !== 'F1') {
+    const all = ACTIONS.flatMap(([, l]) => l.map(([, d]) => d)), cur = (d) => BIND[d] || d;
+    const other = all.find((d) => d !== rbWait && cur(d) === e.code); // a key already in use swaps over
+    if (other) BIND[other] = cur(rbWait); BIND[rbWait] = e.code;
+    for (const d of Object.keys(BIND)) if (BIND[d] === d) delete BIND[d];
+    rebuildBinds(); keys.clear();
+  }
+  const was = rbWait; rbWait = null; drawRebind(); const btn = [...document.querySelectorAll('#rebind-list button')].find((b) => b.getAttribute('aria-label').startsWith(ACTIONS.flatMap(([, l]) => l).find(([, d]) => d === was)[0] + ':')); if (btn) btn.focus();
+}, true);
+document.getElementById('help-keys').addEventListener('click', (e) => { const on = !helpEl.classList.contains('keys'); helpEl.classList.toggle('keys', on); e.currentTarget.setAttribute('aria-pressed', on); document.getElementById('rebind').hidden = !on; if (on) drawRebind(); });
+document.getElementById('rebind-reset').addEventListener('click', () => { BIND = {}; rebuildBinds(); drawRebind(); });
 function toggleHelp(on = helpEl.hidden) { helpEl.hidden = !on; if (on) document.getElementById('help-x').focus(); }
 document.getElementById('help-x').addEventListener('click', () => toggleHelp(false));
 helpEl.addEventListener('click', (e) => { if (e.target === helpEl) toggleHelp(false); });
@@ -375,6 +418,8 @@ function pollPad(dt) {
     st.camPitch = THREE.MathUtils.clamp(st.camPitch + padAxes.ly * dt * 1.4, -0.6, 1.2); }
 }
 addEventListener('keydown', (e) => {
+  const gk = gameKey(e.code); if (gk === null) { if (e.code === 'Space') e.preventDefault(); return; } // a default key that was moved away
+  if (gk !== e.code) { const ev = e; e = { code: gk, repeat: ev.repeat, shiftKey: ev.shiftKey, preventDefault: () => ev.preventDefault() }; }
   keys.add(e.code);
   if (e.code === 'KeyP' && !e.repeat) GFX.cycle();
   if ((e.code === 'Slash' || e.code === 'F1') && !e.repeat) { e.preventDefault(); toggleHelp(); return; }
@@ -418,7 +463,7 @@ addEventListener('keydown', (e) => {
   if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) setLevel(+e.code.slice(5) - 1);
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
 });
-addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('keyup', (e) => { keys.delete(e.code); const gk = gameKey(e.code); if (gk) keys.delete(gk); });
 addEventListener('blur', () => keys.clear());
 document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); }); // no key left held down after switching away
 const drag = { on: false, x: 0, y: 0, dx: 0, dy: 0, lx: 0, ly: 0 };
@@ -820,15 +865,15 @@ function updateWorldHUD() {
     setText(worldEls.s, `Gravity ${W.g} g · Wind ${W.wind > 0.5 ? 'strong' : W.wind > 0.1 ? 'light' : W.wind > 0 ? 'faint' : 'none, almost no air'} · ${tod}, sun ${el.toFixed(0)}° · ${s.weather}`);
     const rs = s.rover, msg = st.phase === 'drive' ? (rs.msgT > 0 ? rs.msg : '') : L.msgT > 0 ? L.msg : '';
     const T = document.body.classList.contains('touch'); // on a touch screen the prompts name buttons, not keys
-    setText(worldEls.p, msg || (st.phase === 'descent' ? (T ? 'Descending · move the stick to take over' : 'Descending · any flight key to take over')
+    setText(worldEls.p, kk(msg || (st.phase === 'descent' ? (T ? 'Descending · move the stick to take over' : 'Descending · any flight key to take over')
       : st.phase === 'ascent' ? 'Lifting off to orbit'
       : st.phase === 'pilot' ? (L.landed ? (T ? 'Landed · step outside, or Up to lift off' : 'Landed · E step outside · Space lift off · T back to orbit') : L.aglHold <= 0.4 ? 'Settling' : (T ? 'Flying · hold Down to land' : 'Flying · Shift down to land'))
       : st.phase === 'drive' ? `Driving · ${Math.round(Math.abs(rs.speed) * 3.6)} km/h${rs.air ? ' · airborne' : rs.float ? ' · afloat' : rs.depth > 0.08 ? ` · wading · ${rs.depth < 0.95 ? Math.round(rs.depth * 100) + ' cm' : rs.depth.toFixed(1) + ' m'} deep` : ''}${st.poi ? ' · ' + st.poi.name : ''}`
       : T ? (st.sit ? 'Seated · tap Stand up, or move' : st.nearSeat ? 'A seat · tap Sit' : st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
-      : st.sit ? 'Seated · X or move to stand up' : st.nearRover ? 'E · Drive the rover' : st.nearSeat ? 'X · Sit down' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet'));
-    setText(worldEls.h, st.phase === 'drive' ? 'W S drive · A D steer · Shift fast · Space brake · H high / dipped beam · E get out · ? all controls'
+      : st.sit ? 'Seated · X or move to stand up' : st.nearRover ? 'E · Drive the rover' : st.nearSeat ? 'X · Sit down' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet')));
+    setText(worldEls.h, kk(st.phase === 'drive' ? 'W S drive · A D steer · Shift fast · Space brake · H high / dipped beam · E get out · ? all controls'
       : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump, again for the jetpack · Q scan · H lamp · F rover · B lander · ? all controls'
-      : st.phase === 'pilot' ? 'W S forward / back · A D turn · ← → sideways · Space up · Shift down · R boost · ? all controls' : 'Drag to look around');
+      : st.phase === 'pilot' ? 'W S forward / back · A D turn · ← → sideways · Space up · Shift down · R boost · ? all controls' : 'Drag to look around'));
     updateSunPanel(el);
     updateActions(st, L);
     const r = document.getElementById('w-read'); r.hidden = st.phase === 'walk' || st.phase === 'drive';
