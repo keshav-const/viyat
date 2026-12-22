@@ -91,6 +91,51 @@ export function createAmbience(ctx, out, key) {
   const churnL = wobble(churnAM.gain, 2, 0.45); const churn = layer([loop(brown), churnF, churnAM], 0.15);
   const spray = layer([loop(white), filt('highpass', 3200, 0.6), filt('lowpass', 9000, 0.5)], 0.25);
   let wetWas = 0, dripUntil = 0, waterOn = 0;
+  // ---- the suit (all worlds): footsteps by what is underfoot, breathing that follows effort, the jetpack, the scanner
+  // and the beacons. On airless Cosmos everything reaches you through the suit: duller and lower.
+  const thin = key === 'cosmos';
+  const breathF = filt('bandpass', thin ? 900 : 1100, 0.55), breath = layer([loop(white), breathF, filt('lowpass', 3200, 0.5)], 0.02);
+  const jetHiss = layer([loop(white), filt('highpass', thin ? 500 : 900, 0.6), filt('lowpass', thin ? 2200 : 5200, 0.5)], 0.15);
+  const jetRumble = layer([loop(brown), filt('lowpass', 220, 0.8)], 0.1);
+  let stepN = null, ex = 0.15, bPh = 0, seen = null;
+  function footstep(under, k, wet) {
+    const t = ctx.currentTime, pv = (Math.random() - 0.5) * 0.25, m = thin ? 0.55 : 1, lo = (f) => (thin ? f * 0.55 : f);
+    if (wet > 0.12) { splash(0.03 + 0.05 * k * Math.min(1, wet), 0.22); return; }
+    if (under === 'metal') { // a clang with a short ring
+      tone({ type: 'triangle', f: lo(430 + Math.random() * 40), to: lo(380), dur: 0.16, peak: 0.016 * k * m, send: 0.25, panV: pv });
+      tone({ f: lo(1260 + Math.random() * 80), dur: 0.1, peak: 0.006 * k * m, send: 0.3, panV: pv });
+      burst({ dur: 0.008, peak: 0.03 * k * m, decay: 0.04, filters: [filt('highpass', lo(2500), 0.7)], send: 0.1, panV: pv });
+    } else if (under === 'stone' || under === 'wood') { // a heel on stone or boards: a low knock and a dry click
+      tone({ f: lo(under === 'wood' ? 140 : 105), to: lo(70), dur: under === 'wood' ? 0.09 : 0.06, peak: 0.045 * k * m, send: 0.2, panV: pv });
+      burst({ dur: 0.01, peak: 0.028 * k * m, decay: 0.06, filters: [filt('bandpass', lo(under === 'wood' ? 1500 : 2600), 1.6)], send: 0.25, panV: pv });
+    } else if (under === 'grass') { // a soft thud in the soil and the blades brushing
+      burst({ dur: 0.04, peak: 0.06 * k, decay: 0.12, buf: brown, filters: [filt('lowpass', 650, 0.8)], send: 0.05, panV: pv });
+      burst({ dur: 0.1, peak: 0.014 * k, decay: 0.22, filters: [filt('highpass', 3200, 0.6)], send: 0.05, panV: pv, attack: 0.02 });
+    } else { // grit, sand, regolith: a crunch
+      burst({ dur: 0.035, peak: 0.04 * k * m, decay: 0.1, filters: [filt('bandpass', lo(2000), 1.1)], send: 0.08, panV: pv });
+      burst({ dur: 0.03, peak: 0.05 * k * m, decay: 0.1, buf: brown, filters: [filt('lowpass', lo(320), 0.8)], send: 0.05, panV: pv });
+    }
+  }
+  function suit(i, dt) {
+    const t = ctx.currentTime, walk = i.phase === 'walk';
+    // steps: one at each foot strike (twice a stride), louder running; a thump on landing
+    if (walk && i.onGround && i.stepV > 0.3 && !i.sit) { const n = Math.floor(i.gait * 2); if (stepN !== null && n !== stepN) footstep(i.under, Math.min(1.3, 0.45 + i.stepV * 0.16), i.wet); stepN = n; }
+    else stepN = null;
+    if (!seen) seen = { land: i.landN, scan: i.scanN, done: i.scanDone, bea: i.beaconN, lamp: i.lampN };
+    if (i.landN !== seen.land) { footstep(i.under, 1.4, i.wet); footstep(i.under, 1.0, i.wet); }
+    // breathing: slow at rest, faster and louder after running or flying the jetpack, easing back over half a minute
+    const want = !walk && i.phase !== 'drive' ? 0 : i.jet > 0.2 ? 0.85 : i.stepV > 4 ? 1 : i.stepV > 0.5 ? 0.35 : 0.12;
+    ex += (want - ex) * (1 - Math.exp(-dt * (want > ex ? 0.12 : 0.05)));
+    bPh = (bPh + dt * (0.2 + 0.38 * ex)) % 1;
+    const env = bPh < 0.42 ? Math.sin(Math.PI * bPh / 0.42) ** 2 : 0.7 * Math.sin(Math.PI * (bPh - 0.42) / 0.58) ** 2; // in, then a longer, softer out
+    breath.set((walk || i.phase === 'drive' ? 0.006 + 0.03 * ex : 0) * env, 0.05); breathF.frequency.setTargetAtTime((thin ? 800 : 1000) + 500 * (bPh < 0.42 ? 1 : 0), t, 0.1);
+    jetHiss.set(0.09 * i.jet, 0.06); jetRumble.set(0.12 * i.jet, 0.06);
+    if (i.scanN !== seen.scan) tone({ f: 520, to: 1500, dur: 0.6, peak: 0.022, send: 0.45 }); // the pulse goes out
+    if (i.scanDone !== seen.done && i.scanDone) { tone({ f: 1760, dur: 0.07, peak: 0.02, send: 0.3 }); tone({ f: 2350, dur: 0.09, peak: 0.018, send: 0.3, t: t + 0.11 }); }
+    if (i.beaconN !== seen.bea) { const up = i.beaconN > seen.bea; burst({ dur: 0.03, peak: 0.07, decay: 0.15, buf: brown, filters: [filt('lowpass', 260, 0.8)], send: 0.1 }); tone({ f: up ? 880 : 1500, to: up ? 1500 : 760, dur: 0.18, peak: 0.02, send: 0.4, t: t + 0.05 }); }
+    if (i.lampN !== seen.lamp) burst({ dur: 0.004, peak: 0.03, decay: 0.03, filters: [filt('highpass', 3500, 0.7)], send: 0 });
+    seen.land = i.landN; seen.scan = i.scanN; seen.done = i.scanDone; seen.bea = i.beaconN; seen.lamp = i.lampN;
+  }
   function splash(peak, len) { // a sheet of water thrown up and falling back: a rush that darkens as it lands
     const t = ctx.currentTime, src = ctx.createBufferSource(); src.buffer = white;
     const f = filt('lowpass', 5000, 0.6), v = voice(bus, rnd(-0.3, 0.3), 0.4);
@@ -232,6 +277,7 @@ export function createAmbience(ctx, out, key) {
     setLevel(v) { level = v; },
     update(i, dt) {
       if (!alive) return;
+      if (level > 0.01) suit(i, dt); // every frame: steps must land on the footfalls
       acc += dt; if (acc < 0.1) return; acc = 0;
       camYaw = i.camYaw;
       const t = ctx.currentTime;

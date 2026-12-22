@@ -555,6 +555,13 @@ export function createSurface(renderer, key, opts = {}) {
   // what lies under the middle of the view, up to 400 m: a building (and which place it belongs to), a tree, a rock,
   // water or bare ground, with its distance and height
   const _sd = new THREE.Vector3(), _sp = new THREE.Vector3(), _sq = [];
+  // what the boots are on: a building's floor (metal, stone or boards by world), water, or the world's own ground
+  function underfoot() {
+    if (st.phase !== 'walk') return 'ground';
+    const g = groundAt(st.pos.x, st.pos.z, st.pos.y + 0.3), land = at(st.pos.x, st.pos.z);
+    if (g - land > 0.03) return key === 'technova' || key === 'cosmos' ? 'metal' : key === 'arena' ? 'wood' : 'stone';
+    return key === 'ekatva' || key === 'arena' ? 'grass' : 'grit';
+  }
   function scanTarget() {
     camera.getWorldDirection(_sd); const o = camera.position; let hit = null;
     if (camSolids.length) { camRay.set(o, _sd); camRay.far = 400; const h = camRay.intersectObjects(camSolids, false)[0]; if (h) hit = { d: h.distance, p: h.point.clone(), kind: 'Structure' }; }
@@ -884,7 +891,10 @@ export function createSurface(renderer, key, opts = {}) {
       return { key, phase: st.phase, day, night, wind: windNow.length(), near, rain: wx.rain, dust: wx.dust, thunder, indoor,
         river: key === 'ekatva' ? Math.abs(p.x - RIVER(p.z)) : Infinity, riverX: key === 'ekatva' ? RIVER(p.z) : 0, windK: W.wind * wx.wind, wet: Math.max(0, waterAt - groundAt(p.x, p.z)),
         speed: st.phase === 'drive' ? Math.abs(rv.s.speed) : 0, splash: st.phase === 'drive' ? rv.s.splash : 0, float: st.phase === 'drive' && rv.s.float, thr: st.phase === 'drive' ? rv.s.thr || 0 : 0,
-        walking: st.phase === 'walk' && Math.hypot(st.vel.x, st.vel.z) > 0.5, camYaw: st.camYaw, x: p.x, z: p.z, pois };
+        walking: st.phase === 'walk' && Math.hypot(st.vel.x, st.vel.z) > 0.5, camYaw: st.camYaw, x: p.x, z: p.z, pois,
+        // the suit: the stride's phase and speed, what is underfoot, the jetpack, and counters for one-off sounds
+        gait: astro.gait.phase % 1, stepV: st.hs || 0, onGround: st.onGround, sit: !!st.sit, under: underfoot(), jet: st.jet,
+        landN: st.landN || 0, scanN: st.scanN || 0, scanDone: !!(st.scan && st.scan.result), beaconN: beacons.length, lampN: st.lampN || 0 };
     },
     rover: rv.s,
     // into the rover (when next to it) or out of it
@@ -920,7 +930,7 @@ export function createSurface(renderer, key, opts = {}) {
     // sit on the nearest seat in reach (st.nearSeat), or get up again (st.sit is set while seated)
     // Q: scan what is in the middle of the view, and ping the places round you (their labels show for a while)
     scan() { if (st.phase !== 'walk' && st.phase !== 'drive') return false; const p = st.phase === 'drive' ? rv.s.pos : st.pos;
-      st.scan = { t: 0, x: p.x, y: groundAt(p.x, p.z, p.y + 0.5), z: p.z, result: null }; st.pingT = 9; if (st.phase === 'walk' && !st.sit) { st.act = 'scan'; st.actT = 1.4; } return true; },
+      st.scanN = (st.scanN || 0) + 1; st.scan = { t: 0, x: p.x, y: groundAt(p.x, p.z, p.y + 0.5), z: p.z, result: null }; st.pingT = 9; if (st.phase === 'walk' && !st.sit) { st.act = 'scan'; st.actT = 1.4; } return true; },
     // Z: wave
     wave() { if (st.phase !== 'walk' || st.sit) return false; st.act = 'wave'; st.actT = 2.4; return true; },
     // G: plant a beacon where you stand, or pick up the one you are standing at
@@ -943,7 +953,7 @@ export function createSurface(renderer, key, opts = {}) {
     lights() {
       if (st.phase === 'drive') { st.beam = st.beam === 'high' ? 'dipped' : 'high'; rover.userData.beam = st.beam; rv.s.msg = st.beam === 'high' ? 'Headlamps: high beam' : 'Headlamps: dipped'; rv.s.msgT = 1.6; return true; }
       if (st.phase !== 'walk') return false;
-      st.lamp = LAMP_ORDER[(LAMP_ORDER.indexOf(st.lamp) + 1) % LAMP_ORDER.length]; st.lander.msg = LAMP_NAME[st.lamp]; st.lander.msgT = 1.6; return true;
+      st.lampN = (st.lampN || 0) + 1; st.lamp = LAMP_ORDER[(LAMP_ORDER.indexOf(st.lamp) + 1) % LAMP_ORDER.length]; st.lander.msg = LAMP_NAME[st.lamp]; st.lander.msgT = 1.6; return true;
     },
     sit() { if (st.phase !== 'walk') return false; if (st.sit) { standUp(); return true; } if (!st.nearSeat) return false; sitDown(st.nearSeat); return true; },
     board() { if (st.phase !== 'walk') return false; if (st.pos.distanceTo(sim.s.pos) > 7) return false; st.phase = 'pilot'; astro.root.visible = false; st.camDist = 22; return true; },
@@ -1071,7 +1081,7 @@ export function createSurface(renderer, key, opts = {}) {
         }
         if (wdepth > 0.2 && (st.vel.x * st.vel.x + st.vel.z * st.vel.z) > 1 && Math.random() < 0.3) spawnSplash(1, st.pos.x, st.pos.z, st.yaw, 1.2);
         const gy = swim ? st.pos.y : groundAt(st.pos.x, st.pos.z, Math.max(st.pos.y, yBefore));
-        if (st.pos.y <= gy) { if (!st.onGround && st.vel.y < -4) st.land = 0.25; st.pos.y = gy; st.vel.y = 0; st.onGround = true; }
+        if (st.pos.y <= gy) { if (!st.onGround && st.vel.y < -4) st.land = 0.25; if (!st.onGround && st.vel.y < -2.2) st.landN = (st.landN || 0) + 1; st.pos.y = gy; st.vel.y = 0; st.onGround = true; }
         else if (st.onGround && st.vel.y <= 0 && st.pos.y - gy < 0.45) { st.pos.y = gy; st.vel.y = 0; } // walking down a stair or off a step: keep your feet on it
         else if (st.pos.y > gy + 0.06) st.onGround = false;
         } else { // seated, or sitting down or getting up: the body eases between the standing spot and the seat
@@ -1087,7 +1097,7 @@ export function createSurface(renderer, key, opts = {}) {
         astro.root.position.copy(st.pos); astro.root.position.y = st.visY + SIT_DROP * sitE; astro.root.rotation.x = astro.root.rotation.z = 0;
         astro.root.rotation.y += wrapAngle(st.yaw - astro.root.rotation.y) * (1 - Math.exp(-dt * 10));
         // the gait runs on the distance really covered (not the wanted speed), so the feet do not slide against a wall
-        const hs = st.sit ? 0 : Math.min(Math.hypot(st.pos.x - px0, st.pos.z - pz0) / Math.max(dt, 1e-4), Math.hypot(st.vel.x, st.vel.z) + 0.3);
+        const hs = st.hs = st.sit ? 0 : Math.min(Math.hypot(st.pos.x - px0, st.pos.z - pz0) / Math.max(dt, 1e-4), Math.hypot(st.vel.x, st.vel.z) + 0.3);
         // gestures: the jetpack's balance pose while it fires, otherwise a wave or the scanner held out, for as long as they last
         const actKind = st.jet > 0.15 ? 'jet' : st.act; if (actKind) st.actKind = actKind;
         st.actT = Math.max(0, st.actT - dt); if (st.actT <= 0 && st.act) st.act = null;
