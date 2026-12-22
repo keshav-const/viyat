@@ -9,7 +9,7 @@ export const TIERS = {
   medium: {
     name: 'Medium', prMax: 1.5, prMin: 0.75, samples: 4, bloom: true, bloomScale: 0.5, shadows: true, shadowMap: 1024, softShadows: false,
     planetCube: 768, cloudCube: 384, planetSeg: [160, 110], detail: true,
-    grass: { r: 36, sp: 0.44, far: 130, fsp: 1.75 }, flowers: true, crad: 3, farSeg: 300, relief: 170, tiles: 3, lod: [110, 320], drawFar: 800, motes: 900, inflight: 3, workers: 2,
+    grass: { r: 36, sp: 0.44, far: 130, fsp: 1.75 }, flowers: true, crad: 3, farSeg: 300, relief: 170, tiles: 3, lod: [85, 280], drawFar: 800, motes: 900, inflight: 3, workers: 2,
   },
   high: {
     name: 'High', prMax: 2, prMin: 1, samples: 4, bloom: true, bloomScale: 1, shadows: true, shadowMap: 2048, softShadows: true,

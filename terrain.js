@@ -218,19 +218,20 @@ function tuftGeometry({ blades = 3, segs = 3, height = 0.6, width = 0.06, lean =
   g.setIndex(idx); return g;
 }
 export function createCover(scene, terrain, o) {
-  const G = Math.ceil((o.radius * 2) / o.spacing);
-  const geo = tuftGeometry(o.tuft); geo.instanceCount = G * G;
+  // the grid of tufts round the camera is drawn in T x T tiles, so the tiles behind you, in the corners outside
+  // the circle and inside a ring's hole are skipped (each tile is culled against the view like any mesh)
+  const G = Math.ceil((o.radius * 2) / o.spacing), T = 8, TS = Math.ceil(G / T);
+  const geo = tuftGeometry(o.tuft);
   const U = {
     uHM: { value: terrain.hmTex }, uOrigin: { value: new THREE.Vector2() }, uSp: { value: o.spacing }, uCam: { value: new THREE.Vector3() }, uRad: { value: o.radius }, uR0: { value: o.inner || 0 }, uSize: { value: o.size || 1 },
     uTime: terrain.time, uWind: { value: new THREE.Vector2(o.wind[0], o.wind[1]) }, uWindK: { value: o.windK },
     uWater: { value: o.water ?? -1e9 }, uBase: { value: new THREE.Color(...o.base) }, uTip: { value: new THREE.Color(...o.tip) }, uAlt: { value: new THREE.Color(...(o.alt || o.tip)) }, uPal: { value: (o.pal || [[1, 1, 1]]).concat([[1, 1, 1], [1, 1, 1], [1, 1, 1], [1, 1, 1]]).slice(0, 4).map((c) => new THREE.Color(...c)) },
   };
-  const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, side: THREE.DoubleSide });
-  mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U);
+  const compile = (tileU) => (sh) => {
+    Object.assign(sh.uniforms, U, { uTile: tileU });
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
-uniform sampler2D uHM; uniform vec2 uOrigin; uniform float uSp; uniform vec3 uCam; uniform float uRad; uniform float uR0; uniform float uSize; uniform float uTime; uniform vec2 uWind; uniform float uWindK;
+uniform sampler2D uHM; uniform vec2 uOrigin; uniform ivec2 uTile; uniform float uSp; uniform vec3 uCam; uniform float uRad; uniform float uR0; uniform float uSize; uniform float uTime; uniform vec2 uWind; uniform float uWindK;
 uniform float uWater; uniform vec3 uBase; uniform vec3 uTip; uniform vec3 uAlt; uniform vec3 uPal[4];
 attribute float aT; attribute float aH; attribute float aS; attribute float aR; varying vec3 vGCol; varying float vGT;
 float gh(vec2 p){ uvec2 q = uvec2(ivec2(floor(p))) * uvec2(1597334673U, 3812015801U); uint n = (q.x ^ q.y) * 1597334673U; return float(n) * 2.3283064e-10; }
@@ -239,7 +240,7 @@ vec4 hmAt(vec2 xz){ vec2 g = xz / ${CELL.toFixed(3)}; vec2 i = floor(g), f = g -
   vec4 h00 = texelFetch(uHM, ivec2(a.x, a.y), 0), h10 = texelFetch(uHM, ivec2(b.x, a.y), 0), h01 = texelFetch(uHM, ivec2(a.x, b.y), 0), h11 = texelFetch(uHM, ivec2(b.x, b.y), 0);
   return mix(mix(h00, h10, f.x), mix(h01, h11, f.x), f.y); }`)
       .replace('#include <beginnormal_vertex>', `
-int gi = gl_InstanceID % ${G}, gj = gl_InstanceID / ${G};
+int gi = gl_InstanceID % ${TS} + uTile.x, gj = gl_InstanceID / ${TS} + uTile.y;
 vec2 cell = uOrigin + vec2(float(gi), float(gj));
 float r1 = gh(cell + 0.5), r2 = gh(cell + 71.3), r3 = gh(cell + 13.7), r4 = gh(cell + 29.1), r5 = gh(cell + 53.9), r6 = gh(cell + 91.7);
 vec2 wp = (cell + vec2(r1, r2)) * uSp;
@@ -288,12 +289,36 @@ vGCol = aH > 1.5 ? vec3(0.55, 0.38, 0.08) : aH > 0.5 ? uPal[int(r2 * 3.999)] * (
       }
       #endif`);
   };
-  mat.customProgramCacheKey = () => 'cover4-' + o.channel + G;
-  const mesh = new THREE.Mesh(geo, mat); mesh.name = 'cover'; mesh.frustumCulled = false; mesh.receiveShadow = true; scene.add(mesh);
+  const group = new THREE.Group(); group.name = 'cover'; scene.add(group);
+  const tiles = [], mats = [];
+  for (let tj = 0; tj < T; tj++) for (let ti = 0; ti < T; ti++) {
+    const tileU = { value: new THREE.Vector2(ti * TS, tj * TS) };
+    const mat = o.cheap ? new THREE.MeshLambertMaterial({ color: 0xffffff, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, side: THREE.DoubleSide }); // cheap: no specular sheen, for far rings on lower levels
+    // one program for every tile: the same source, told apart only by the tile's uniform
+    mat.onBeforeCompile = compile(tileU); mat.customProgramCacheKey = () => 'cover5-' + o.channel + G + '-' + TS + (o.cheap ? 'L' : '');
+    const g = new THREE.InstancedBufferGeometry(); g.index = geo.index;
+    for (const k in geo.attributes) g.setAttribute(k, geo.attributes[k]);
+    g.instanceCount = TS * TS; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), TS * o.spacing * 0.75 + 4);
+    const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m);
+    tiles.push({ m, ti, tj }); mats.push(mat);
+  }
+  const half = TS * o.spacing * 0.5, rIn = (o.inner || 0) * 0.62;
+  let lastX = NaN, lastZ = NaN;
   return {
-    mesh,
-    update(cam) { U.uCam.value.copy(cam); U.uOrigin.value.set(Math.floor(cam.x / o.spacing) - G / 2, Math.floor(cam.z / o.spacing) - G / 2); },
-    dispose() { geo.dispose(); mat.dispose(); },
+    mesh: group,
+    update(cam) {
+      U.uCam.value.copy(cam);
+      const ox = Math.floor(cam.x / o.spacing) - G / 2, oz = Math.floor(cam.z / o.spacing) - G / 2;
+      U.uOrigin.value.set(ox, oz);
+      if (ox === lastX && oz === lastZ) return; lastX = ox; lastZ = oz;
+      for (const t of tiles) { // where each tile lies now, and whether any of it is inside the ring
+        const cx = (ox + t.ti * TS) * o.spacing + half, cz = (oz + t.tj * TS) * o.spacing + half;
+        const d = Math.hypot(cx - cam.x, cz - cam.z), r = half * 1.415;
+        t.m.visible = d - r < o.radius && d + r > rIn;
+        if (t.m.visible) t.m.geometry.boundingSphere.center.set(cx, terrain.heightAt(cx, cz), cz);
+      }
+    },
+    dispose() { geo.dispose(); for (const t of tiles) t.m.geometry.dispose(); mats.forEach((m) => m.dispose()); },
   };
 }
 

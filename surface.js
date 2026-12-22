@@ -552,7 +552,7 @@ export function createSurface(renderer, key, opts = {}) {
     // a long way off, so a field reads as grass to the horizon of the grass, not as a painted floor
     const grassRings = ({ height, lean, base, tip, alt, wind }) => {
       covers.push(createCover(scene, terrain, { water: W.waterSpec ? W.waterSpec.level : undefined, channel: 'y', radius: g.r, spacing: g.sp, tuft: { blades: g.blades || 7, segs: 3, fold: !!g.fold, height, width: 0.066 * k, spread: 0.34 * k, lean }, base, tip, alt, wind, windK: 1 }));
-      if (g.far) covers.push(createCover(scene, terrain, { water: W.waterSpec ? W.waterSpec.level : undefined, channel: 'y', radius: g.far, inner: g.r, spacing: g.fsp, tuft: { blades: 6, segs: 1, height: height * 0.95, width: 0.28, spread: g.fsp * 0.85, lean: lean * 0.6 }, base, tip, alt, wind, windK: 0.7 }));
+      if (g.far) covers.push(createCover(scene, terrain, { water: W.waterSpec ? W.waterSpec.level : undefined, channel: 'y', radius: g.far, inner: g.r, spacing: g.fsp, tuft: { blades: 6, segs: 1, height: height * 0.95, width: 0.28, spread: g.fsp * 0.85, lean: lean * 0.6 }, cheap: !g.fold, base, tip, alt, wind, windK: 0.7 }));
     };
     if (key === 'ekatva') {
       grassRings({ height: 0.8, lean: 0.3, base: [0.2, 0.11, 0.035], tip: [0.92, 0.68, 0.32], alt: [0.78, 0.4, 0.14], wind: wv(0.6) });
