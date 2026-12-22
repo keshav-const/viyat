@@ -20,6 +20,11 @@ Press ? (or F1) anywhere for the full controls sheet. A gamepad works on the sur
 stick to look, A jump and jetpack, B use, X scan, Y lamp, LB beacon, RB view, LT run, RT boost, the d-pad for the
 rover, the lander, a wave and the weather, Back for labels and Start for the controls sheet.
 
+Change keys: on the controls sheet press Change keys, click an action and press the new key (a key already in use
+swaps over; Reset all puts them back). The planet keys are remembered in this browser, and the prompts name the keys
+you chose. On a planet a compass tape across the top shows your heading and, along it, the lander, the rover, your
+beacons in their colours and the places in that direction; driving at night it also shows the beam.
+
 | Key | Action |
 |---|---|
 | W / S | Throttle up / down |

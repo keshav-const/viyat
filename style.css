@@ -300,3 +300,4 @@ body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-r
 #compass .cmp-mark { position: absolute; left: 50%; bottom: -1px; width: 1px; height: 14px; background: var(--amber); }
 #cmp-read { font-size: 10.5px; letter-spacing: 0.1em; color: #e8e6e1; text-transform: uppercase; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); white-space: nowrap; }
 @media (max-width: 1100px) { #compass { top: auto; bottom: 118px; } #compass .cmp-win { width: 240px; } }
+@media (max-width: 720px) { body.touch #compass { display: none; } }
