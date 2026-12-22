@@ -126,9 +126,11 @@ export function materials() {
 }
 
 // box projection: u, v from the two axes the face does not point along, in metres / scale
-function worldUV(g, scale) {
-  const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2);
+// mask: vertices whose uv is already in metres (the reveals of wall openings), only scaled
+function worldUV(g, scale, mask) {
+  const p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2), own = mask && g.attributes.uv;
   for (let i = 0; i < p.count; i++) {
+    if (own && mask[i]) { uv[i * 2] = own.getX(i) / scale; uv[i * 2 + 1] = own.getY(i) / scale; continue; }
     const ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
     let u, v; if (ay >= ax && ay >= az) { u = p.getX(i); v = p.getZ(i); } else if (ax >= az) { u = p.getZ(i); v = p.getY(i); } else { u = p.getX(i); v = p.getY(i); }
     uv[i * 2] = u / scale; uv[i * 2 + 1] = v / scale;
@@ -169,7 +171,7 @@ export function createKit(ctx) {
     const cs = Math.cos(ry), sn = Math.sin(ry), ry0 = ry;
     const toWorld = (lx, lz) => [x + lx * cs + lz * sn, z - lx * sn + lz * cs]; // three's rotation.y convention
     const parts = new Map(), plain = [], fires = [];
-    const put = (g, mat, m) => { let gg = g.index ? g.toNonIndexed() : g; if (gg === g) gg = g.clone(); for (const k of Object.keys(gg.attributes)) if (!['position', 'normal', 'uv'].includes(k)) gg.deleteAttribute(k); if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(gg.attributes.position.count * 2), 2)); if (m) gg.applyMatrix4(m); if (!parts.has(mat)) parts.set(mat, []); parts.get(mat).push(gg); };
+    const put = (g, mat, m) => { let gg = g.index ? g.toNonIndexed() : g; if (gg === g) gg = g.clone(); for (const k of Object.keys(gg.attributes)) if (!['position', 'normal', 'uv'].includes(k)) gg.deleteAttribute(k); if (!gg.attributes.uv) gg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(gg.attributes.position.count * 2), 2)); if (m) gg.applyMatrix4(m); gg.userData.uvMask = g.userData.uvMask; if (!parts.has(mat)) parts.set(mat, []); parts.get(mat).push(gg); };
     const mtx = (px, py, pz, ry2 = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1) => new THREE.Matrix4().compose(new THREE.Vector3(px, py, pz), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry2, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz));
     const B = {
       group, M, toWorld, y,
@@ -196,7 +198,21 @@ export function createKit(ctx) {
         const len = Math.hypot(x1 - x0, z1 - z0), ang = Math.atan2(-(z1 - z0), x1 - x0);
         const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(len, 0), new THREE.Vector2(len, h), new THREE.Vector2(0, h)]);
         for (const o of openings) { const pts = archPoints(o.w, o.h, o.type || 'round').map((p) => new THREE.Vector2(o.u + p.x, (o.y0 || 0) + p.y)); if ((o.y0 || 0) < 0.01) { pts[0].y = 0.02; pts[pts.length - 1].y = 0.02; } shape.holes.push(new THREE.Path(pts.reverse())); }
-        const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, curveSegments: 8 }); g.translate(0, 0, -thick / 2);
+        // the reveals (the faces inside each opening) are mapped along the opening's outline, depth across: one
+        // continuous course round an arch, not the box projection, which tears where the curve turns past 45°
+        const arc = new Map(), kf = (x, y) => `${x.toFixed(3)},${y.toFixed(3)}`;
+        for (const h of shape.holes) { const pts = h.getPoints(); let L = 0; for (let i = 0; i < pts.length; i++) { if (i) L += pts[i].distanceTo(pts[i - 1]); arc.set(kf(pts[i].x, pts[i].y), L + (pts[0].y || 0)); } }
+        const side = [];
+        const UVG = { generateTopUV: (geo, v, a, b, c) => [a, b, c].map((i) => new THREE.Vector2(v[i * 3], v[i * 3 + 1])),
+          generateSideWallUV: (geo, v, a, b, c, d) => {
+            const A = arc.get(kf(v[a * 3], v[a * 3 + 1])), Bv = arc.get(kf(v[b * 3], v[b * 3 + 1]));
+            const ok = A !== undefined && Bv !== undefined && Math.abs(A - Bv) < 2; side.push(ok);
+            if (ok) return [a, b, c, d].map((i) => new THREE.Vector2(v[i * 3 + 2], arc.get(kf(v[i * 3], v[i * 3 + 1]))));
+            const P = (i, j) => v[i * 3 + j], V = (i, x, y) => new THREE.Vector2(P(i, x), 1 - P(i, y)); // three's own side mapping
+            return Math.abs(P(a, 1) - P(b, 1)) < Math.abs(P(a, 0) - P(b, 0)) ? [V(a, 0, 2), V(b, 0, 2), V(c, 0, 2), V(d, 0, 2)] : [V(a, 1, 2), V(b, 1, 2), V(c, 1, 2), V(d, 1, 2)];
+          } };
+        const g = new THREE.ExtrudeGeometry(shape, { depth: thick, bevelEnabled: false, curveSegments: 8, UVGenerator: UVG }); g.translate(0, 0, -thick / 2);
+        if (side.some(Boolean)) { const n = g.attributes.position.count, mask = new Uint8Array(n), s0 = n - side.length * 6; side.forEach((ok, j) => { if (ok) mask.fill(1, s0 + j * 6, s0 + j * 6 + 6); }); g.userData.uvMask = mask; }
         put(g, mat, mtx(x0, y0, z0, ang));
         if (solid) { // collision: the wall minus its doorways (at floor level, and raised doors marked door: true)
           const isDoor = (o) => (o.y0 || 0) < 0.5 || o.door;
@@ -303,8 +319,8 @@ export function createKit(ctx) {
       flame(px, py, pz, h = 0.8) { fires.push([px, py, pz, h]); return B; },
       done() {
         for (const [mat, geos] of parts) {
+          if (mat.userData && mat.userData.worldUV) for (const gg of geos) worldUV(gg, mat.userData.worldUV, gg.userData.uvMask);
           const g = mergeGeometries(geos, false); if (!g) continue;
-          if (mat.userData && mat.userData.worldUV) worldUV(g, mat.userData.worldUV);
           const m = new THREE.Mesh(g, mat); m.castShadow = !mat.isMeshBasicMaterial && !(mat.userData && mat.userData.glow); m.receiveShadow = !mat.isMeshBasicMaterial; group.add(m);
           if (mat.userData && mat.userData.glow && !ctx.lamps.some((l) => l.mat === mat)) ctx.lamps.push({ mat, day: mat.userData.glow[0], night: mat.userData.glow[1] });
         }

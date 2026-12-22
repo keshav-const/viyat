@@ -17,7 +17,7 @@ import { motes as fxMotes, flames, plume } from './fx.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 // fast raycasts against the buildings' real geometry (the third-person camera stops in front of walls)
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast;
-const _dbs = new THREE.Vector2();
+const _dbs = new THREE.Vector2(), _sl = new THREE.Vector3(), _sf = new THREE.Vector3(), _sc = new THREE.Vector3(), _su = new THREE.Vector3(), _sv = new THREE.Vector3();
 import { createWeather, createRain, canRain, createStars, GALAXY_N, GALAXY_CORE } from './weather.js';
 import { createKit } from './buildings/kit.js';
 import { BUILD } from './buildings/index.js';
@@ -529,6 +529,9 @@ export function createSurface(renderer, key, opts = {}) {
   sun.castShadow = q.shadows; sun.shadow.mapSize.set(q.shadowMap, q.shadowMap); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.05;
   const sc = sun.shadow.camera; sc.left = sc.bottom = -80; sc.right = sc.top = 80; sc.near = 1; sc.far = 900;
   scene.add(sun, sun.target);
+  // the house lights: inside a building after dark the halls are lit (their fittings are too many to light one by one),
+  // so a soft warm light hangs above you while you are indoors at night
+  const hallLight = new THREE.PointLight(0xffe0b8, 0, 34, 1); hallLight.castShadow = false; scene.add(hallLight);
   const hemi = new THREE.HemisphereLight(W.hemi[0], W.hemi[1], W.hemi[2]); scene.add(hemi);
 
   const pool = createPool(key, q.workers);
@@ -1168,7 +1171,8 @@ export function createSurface(renderer, key, opts = {}) {
         const minY = groundAt(camera.position.x, camera.position.z, focus.y - 1) + 0.8; if (camera.position.y < minY) camera.position.y = minY;
         camera.up.set(0, 1, 0); camera.lookAt(camF || focus);
       }
-      { const inside = st.phase === 'walk' && zoneAt(st.pos.x, st.pos.z, st.pos.y) ? 1 : 0; indoor += (inside - indoor) * (1 - Math.exp(-dt * 2.5)); }
+      { const inside = st.phase === 'walk' && zoneAt(st.pos.x, st.pos.z, st.pos.y) ? 1 : 0; indoor += (inside - indoor) * (1 - Math.exp(-dt * 2.5));
+        hallLight.intensity = night * indoor * 38; if (hallLight.intensity > 0.01) { const rm = inside ? zoneAt(st.pos.x, st.pos.z, st.pos.y) : null; hallLight.position.set(st.pos.x, rm ? Math.min(rm.ceil - 0.6, st.pos.y + 8) : st.pos.y + 4, st.pos.z); } }
       // the scanner: the pulse runs out over the ground; halfway through, what is under the middle of the view is read
       if (st.scan) { const sc = st.scan; sc.t += dt; const k = sc.t / 1.3;
         pulse.visible = k < 1; pulse.position.set(sc.x, sc.y + 0.15, sc.z); pulse.scale.setScalar(0.5 + 85 * (1 - (1 - Math.min(k, 1)) ** 2.2)); pulse.material.opacity = Math.max(0, 1 - k) * 0.85;
@@ -1179,7 +1183,18 @@ export function createSurface(renderer, key, opts = {}) {
       sky.position.copy(camera.position);
       stars.points.position.copy(camera.position); stars.u.uTime.value = t;
       skyWind.addScaledVector(tmpV2.set(windNow.x, windNow.z), dt * 0.00035); skyU.uWind.value.copy(skyWind);
-      sun.position.copy(focus).addScaledVector(sunDir.y > 0 ? sunDir : new THREE.Vector3(sunDir.x, 0.05, sunDir.z).normalize(), 400); sun.target.position.copy(focus);
+      { // the shadow box sits ahead of you, where you are looking (not centred on your feet, half of it behind you), is
+        // larger on High, and moves in whole shadow texels across the light so the edges do not crawl as you walk
+        const R = q.shadowMap >= 2048 ? 125 : 85, sc = sun.shadow.camera;
+        if (sc.right !== R) { sc.left = sc.bottom = -R; sc.right = sc.top = R; sc.updateProjectionMatrix(); }
+        const L = sunDir.y > 0 ? _sl.copy(sunDir) : _sl.set(sunDir.x, 0.05, sunDir.z).normalize();
+        camera.getWorldDirection(_sf); _sf.y = 0; if (_sf.lengthSq() > 1e-6) _sf.normalize();
+        _sc.copy(focus).addScaledVector(_sf, R * 0.45);
+        _su.set(0, 1, 0).cross(L); if (_su.lengthSq() < 1e-6) _su.set(1, 0, 0); _su.normalize(); _sv.crossVectors(L, _su);
+        const tx = (2 * R) / q.shadowMap, a = Math.round(_sc.dot(_su) / tx) * tx - _sc.dot(_su), b = Math.round(_sc.dot(_sv) / tx) * tx - _sc.dot(_sv);
+        _sc.addScaledVector(_su, a).addScaledVector(_sv, b);
+        sun.position.copy(_sc).addScaledVector(L, 400); sun.target.position.copy(_sc);
+      }
       // stream the land, the plants and the rocks around you
       terrain.update(focus); scatter.update(focus); for (const c of covers) c.update(camera.position);
       if (rain) { // the rain falls round the eye, and not indoors
