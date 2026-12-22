@@ -34,7 +34,7 @@ const canvas2 = document.createElement('canvas'); canvas2.id = 'gl2'; canvas2.se
 const makeRenderer = (cv, logDepth) => {
   const r = new THREE.WebGLRenderer({ canvas: cv, antialias: false, logarithmicDepthBuffer: logDepth, preserveDrawingBuffer: Q.has('shot'), powerPreference: 'high-performance' });
   r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.0; r.outputColorSpace = THREE.SRGBColorSpace;
-  r.shadowMap.enabled = true; r.shadowMap.type = GFX.t.softShadows ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+  r.shadowMap.enabled = true; r.shadowMap.type = THREE.PCFShadowMap; // since r180 PCF is the soft filter (PCFSoft was removed)
   return r;
 };
 const renderer = makeRenderer(canvas, true);
@@ -48,7 +48,7 @@ function makePipeline(r, sc, cam) {
   const rt = new THREE.WebGLRenderTarget(16, 16, { type: THREE.HalfFloatType, samples: GFX.t.samples });
   const composer = new EffectComposer(r, rt);
   const pass = new RenderPass(sc, cam); composer.addPass(pass);
-  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.32, 0.35, 1.8); bloom.enabled = GFX.t.bloom; composer.addPass(bloom);
+  const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.2, 0.2, 1.8); bloom.enabled = GFX.t.bloom; composer.addPass(bloom);
   composer.addPass(new OutputPass());
   // without multisampling (the low level), a cheap edge smoothing pass instead, so grass, leaves and thin
   // rails do not break up into crawling pixels
@@ -1218,7 +1218,7 @@ function watchFrames(raw, dt) {
   if (perf.trial === 0 && perf.trialFrom) perf.trialFrom = null; // the trial passed: this level stays
 }
 const pipeline = () => (WORLD.mode === 'surface' && ground ? ground : space);
-if (Q.has('shot')) window.__dbg = { sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, get world() { return WORLD; }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
+if (Q.has('shot')) window.__dbg = { sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, get world() { return WORLD; }, get pipe() { return pipeline(); }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
 setLevel(1); applyLuna(); updateGfxLabel();
 // ---------- touch: the controls on screen follow what you are doing ----------
 const touchAxes = { x: 0, y: 0 };

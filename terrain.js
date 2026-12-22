@@ -289,7 +289,7 @@ vGCol = aH > 1.5 ? vec3(0.55, 0.38, 0.08) : aH > 0.5 ? uPal[int(r2 * 3.999)] * (
       #endif`);
   };
   mat.customProgramCacheKey = () => 'cover4-' + o.channel + G;
-  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.receiveShadow = true; scene.add(mesh);
+  const mesh = new THREE.Mesh(geo, mat); mesh.name = 'cover'; mesh.frustumCulled = false; mesh.receiveShadow = true; scene.add(mesh);
   return {
     mesh,
     update(cam) { U.uCam.value.copy(cam); U.uOrigin.value.set(Math.floor(cam.x / o.spacing) - G / 2, Math.floor(cam.z / o.spacing) - G / 2); },
@@ -752,7 +752,7 @@ export function impostorMaterial(imp) {
           float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))); sampledDiffuseColor.a *= 1.0 + lod * 0.5; }
         diffuseColor *= sampledDiffuseColor;
         vec4 impN = textureGrad(uImpN, iuv, gx, gy);`)
-      .replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vec3(1.0), vColor, impN.a);')
+      .replace('#include <color_fragment>', 'diffuseColor.rgb *= mix(vec3(1.0), vColor.rgb, impN.a);')
       .replace('#include <normal_fragment_begin>', `float faceDirection = 1.0;
         vec3 ion = impN.xyz * 2.0 - 1.0; vec3 normal = normalize(vB0 * ion.x + vB1 * ion.y + vB2 * ion.z); vec3 nonPerturbedNormal = normal;`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
