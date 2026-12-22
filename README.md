@@ -16,6 +16,10 @@ Open http://localhost:8123 in Chrome, Edge or Safari. An internet connection is 
 
 ## Controls
 
+Press ? (or F1) anywhere for the full controls sheet. A gamepad works on the surfaces: left stick to move, right
+stick to look, A jump and jetpack, B use, X scan, Y lamp, LB beacon, RB view, LT run, RT boost, the d-pad for the
+rover, the lander, a wave and the weather, Back for labels and Start for the controls sheet.
+
 | Key | Action |
 |---|---|
 | W / S | Throttle up / down |

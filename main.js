@@ -349,9 +349,36 @@ const smoother = (x) => x * x * x * (x * (x * 6 - 15) + 10);
 
 // ---------- input ----------
 const keys = new Set();
+// the controls sheet: ? (or F1) anywhere, Esc or ? to close
+const helpEl = document.getElementById('help');
+function toggleHelp(on = helpEl.hidden) { helpEl.hidden = !on; if (on) document.getElementById('help-x').focus(); }
+document.getElementById('help-x').addEventListener('click', () => toggleHelp(false));
+helpEl.addEventListener('click', (e) => { if (e.target === helpEl) toggleHelp(false); });
+// a gamepad (standard layout) on a surface: sticks to move and look, buttons pressed or held as the matching keys
+const PAD_TAP = { 1: 'KeyE', 2: 'KeyQ', 3: 'KeyH', 4: 'KeyG', 5: 'KeyC', 8: 'KeyM', 12: 'KeyF', 13: 'KeyB', 14: 'KeyZ', 15: 'KeyY' };
+const PAD_HOLD = { 0: 'Space', 6: 'ShiftLeft', 7: 'KeyR' }, padWas = [];
+const padAxes = { x: 0, y: 0, lx: 0, ly: 0 };
+function pollPad(dt) {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : []; const p = [...pads].find((g) => g && g.connected);
+  padAxes.x = padAxes.y = padAxes.lx = padAxes.ly = 0; if (!p) return;
+  const dz = (v) => (Math.abs(v) < 0.16 ? 0 : (v - Math.sign(v) * 0.16) / 0.84);
+  padAxes.x = dz(p.axes[0] || 0); padAxes.y = dz(p.axes[1] || 0); padAxes.lx = dz(p.axes[2] || 0); padAxes.ly = dz(p.axes[3] || 0);
+  p.buttons.forEach((b, i) => {
+    const on = b.pressed || b.value > 0.5, was = !!padWas[i]; padWas[i] = on;
+    if (i === 9 && on && !was) toggleHelp();
+    if (PAD_TAP[i] && on && !was) tapKey(PAD_TAP[i]);
+    if (PAD_HOLD[i]) { if (on) keys.add(PAD_HOLD[i]); else if (was) keys.delete(PAD_HOLD[i]); }
+  });
+  // the right stick looks round
+  if (WORLD.mode === 'surface' && (padAxes.lx || padAxes.ly)) { const st = WORLD.surface.st;
+    if (st.phase === 'pilot' || st.phase === 'drive') st.camOff -= padAxes.lx * dt * 2.2; else st.camYaw -= padAxes.lx * dt * 2.4;
+    st.camPitch = THREE.MathUtils.clamp(st.camPitch + padAxes.ly * dt * 1.4, -0.6, 1.2); }
+}
 addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'KeyP' && !e.repeat) GFX.cycle();
+  if ((e.code === 'Slash' || e.code === 'F1') && !e.repeat) { e.preventDefault(); toggleHelp(); return; }
+  if (e.code === 'Escape' && !helpEl.hidden) { toggleHelp(false); return; }
   if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
   if (WORLD.mode === 'surface') {
     const s = WORLD.surface;
@@ -784,9 +811,9 @@ function updateWorldHUD() {
       : st.phase === 'drive' ? `Driving · ${Math.round(Math.abs(rs.speed) * 3.6)} km/h${rs.air ? ' · airborne' : rs.float ? ' · afloat' : rs.depth > 0.08 ? ` · wading · ${rs.depth < 0.95 ? Math.round(rs.depth * 100) + ' cm' : rs.depth.toFixed(1) + ' m'} deep` : ''}${st.poi ? ' · ' + st.poi.name : ''}`
       : T ? (st.sit ? 'Seated · tap Stand up, or move' : st.nearSeat ? 'A seat · tap Sit' : st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
       : st.sit ? 'Seated · X or move to stand up' : st.nearRover ? 'E · Drive the rover' : st.nearSeat ? 'X · Sit down' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet'));
-    setText(worldEls.h, st.phase === 'drive' ? 'W S drive / reverse · A D steer · Shift fast · Space brake · H high / dipped beam · Q scan · E get out · B lander · C first / third person · drag to look'
-      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump (again in the air: jetpack) · Q scan · G beacon · Z wave · X sit · H lamp · O photo · C first / third person · F rover · B lander · T leave · Y weather · M labels · P graphics'
-      : st.phase === 'pilot' ? 'W S forward/back · A D turn · ← → sideways · Space up · Shift down · R boost · C first / third person · drag to look · M labels · P graphics' : 'Drag to look around');
+    setText(worldEls.h, st.phase === 'drive' ? 'W S drive · A D steer · Shift fast · Space brake · H high / dipped beam · E get out · ? all controls'
+      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump, again for the jetpack · Q scan · H lamp · F rover · B lander · ? all controls'
+      : st.phase === 'pilot' ? 'W S forward / back · A D turn · ← → sideways · Space up · Shift down · R boost · ? all controls' : 'Drag to look around');
     updateSunPanel(el);
     updateActions(st, L);
     const r = document.getElementById('w-read'); r.hidden = st.phase === 'walk' || st.phase === 'drive';
@@ -1322,7 +1349,8 @@ function frame(now) {
     const s = WORLD.surface; advanceSystem(dt); s.setSun(siteSun());
     const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
     const cl = (v) => THREE.MathUtils.clamp(v, -1, 1);
-    s.update(dt, { fwd: cl(k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - touchAxes.y), side: cl(k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touchAxes.x), turn: cl(k('KeyD') - k('KeyA') + touchAxes.x), strafe: k('ArrowRight') - k('ArrowLeft'),
+    pollPad(dt);
+    s.update(dt, { fwd: cl(k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - touchAxes.y - padAxes.y), side: cl(k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touchAxes.x + padAxes.x), turn: cl(k('KeyD') - k('KeyA') + touchAxes.x + padAxes.x), strafe: k('ArrowRight') - k('ArrowLeft'),
       up: keys.has('Space'), down: shift, run: shift, jump: keys.has('Space'), boost: keys.has('KeyR'), dragging: drag.on });
     if (s.st.done && !WORLD.busy) leaveSurface();
     updateWorldHUD();

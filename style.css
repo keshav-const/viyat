@@ -260,3 +260,16 @@ body.touch #inspect { bottom: 16px; left: 16px; right: 16px; width: auto; }
 /* photo mode (O): only the picture */
 body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-ring, body.photo #fuel, body.photo #s-markers, body.photo #topbar, body.photo #luna, body.photo #hints, body.photo #w-actions { display: none !important; }
 @media (max-width: 760px) { #scan-card { right: 16px; left: 16px; width: auto; bottom: 150px; } }
+
+/* the controls sheet (?) */
+#help { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.72); display: grid; place-items: center; padding: 24px; overflow: auto; }
+#help .help-in { width: min(1040px, 100%); background: var(--console); border: 1px solid var(--rule); padding: 22px 26px 18px; }
+#help header { display: flex; align-items: flex-end; gap: 16px; border-bottom: 1px solid var(--rule); padding-bottom: 14px; margin-bottom: 16px; }
+#help h2 { margin: 4px 0 0; font-family: 'Newsreader', serif; font-weight: 400; font-size: 28px; color: #fff; }
+#help .help-cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px 28px; }
+#help h3 { margin: 6px 0 8px; color: var(--amber); font-weight: 400; }
+#help dl { display: grid; grid-template-columns: max-content 1fr; gap: 5px 14px; margin: 0 0 14px; font-size: 13px; }
+#help dt { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: #fff; border: 1px solid #4a4b4e; padding: 1px 6px; justify-self: start; align-self: center; }
+#help dd { margin: 0; color: var(--dim); font-family: 'Newsreader', serif; font-size: 15px; }
+#help > .help-in > p { margin: 6px 0 0; }
+@media (max-width: 860px) { #help .help-cols { grid-template-columns: 1fr; } }
