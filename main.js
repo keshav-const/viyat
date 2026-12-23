@@ -893,7 +893,7 @@ function updateWorldHUD() {
     poi = st.near && !st.near.hatch ? st.near : null;
   }
   worldEls.card.hidden = !poi; if (poi) { setText(worldEls.ct, poi.name); setText(worldEls.cx, poi.text); }
-  updateSurfaceLabels(); updateScan(); updateCompass();
+  updateSurfaceLabels(); updateScan(); updateCompass(); updateRoverHud();
 }
 // sunset and sunrise at the landing site, counted down; the dial shows the sun's way through the day or the night
 const sunEls = { box: document.getElementById('sunp'), dot: document.getElementById('sunp-dot'), ka: document.getElementById('sunp-ka'), a: document.getElementById('sunp-a'), kb: document.getElementById('sunp-kb'), b: document.getElementById('sunp-b'), c: document.getElementById('sunp-c') };
@@ -989,6 +989,30 @@ function updateCompass() {
   if (st.phase === 'drive') t += ` · ${Math.round(Math.abs(s.rover ? s.rover.speed : 0) * 3.6)} km/h` + (s.night > 0.3 ? ` · ${st.beam === 'high' ? 'high beam' : 'dipped'}` : '');
   if (best) t += ` · ${best.name} · ${fmtM(best.d)}`;
   if (t !== cmp.last) { cmp.read.textContent = t; cmp.last = t; }
+}
+// the rover's instruments while driving: only what the rover itself knows (rover.js), the same numbers as its
+// dashboard: speed and gear, pitch and roll, the beam, power (as on the cluster), distance and bearing to the lander
+const rh = { el: document.getElementById('rover-hud'), last: {} };
+for (const id of ['spd', 'gear', 'pitch', 'roll', 'beam', 'pwr', 'pwr-t', 'lander', 'odo', 'hz']) rh[id] = document.getElementById('rh-' + id);
+rh.flags = Object.fromEntries([...rh.el.querySelectorAll('[data-f]')].map((e) => [e.dataset.f, e]));
+const rhSet = (k, v) => { if (rh.last[k] !== v) { rh.last[k] = v; rh[k].textContent = v; } };
+function updateRoverHud() {
+  const s = WORLD.mode === 'surface' ? WORLD.surface : null, on = !!s && s.st.phase === 'drive' && !!s.rover;
+  rh.el.hidden = !on; if (!on) return;
+  const r = s.rover, kmh = Math.abs(r.speed) * 3.6;
+  rhSet('spd', String(Math.round(kmh)));
+  rhSet('gear', r.float ? 'F' : r.speed < -0.3 ? 'R' : (r.thr || 0) > 0.05 || r.speed > 0.3 ? 'D' : 'N');
+  rhSet('pitch', `${Math.round(r.pitch * 57.3)}°`); rhSet('roll', `${Math.round(r.roll * 57.3)}°`);
+  rh.hz.setAttribute('transform', `rotate(${(-r.roll * 57.3).toFixed(1)}) translate(0 ${(r.pitch * 40).toFixed(1)})`);
+  rhSet('beam', s.night > 0.25 ? (s.st.beam === 'high' ? 'high' : 'dipped') : 'off · day');
+  const pwr = Math.max(8, 97 - (r.odo || 0) / 300);
+  rh.pwr.style.width = pwr.toFixed(1) + '%'; rh.pwr.classList.toggle('low', pwr <= 25); rhSet('pwr-t', `${Math.round(pwr)}%`);
+  const L = s.landerPos(), dx = L.x - r.pos.x, dz = L.z - r.pos.z, brg = ((Math.atan2(dx, -dz) * 180 / Math.PI) + 360) % 360;
+  rhSet('lander', `${fmtM(Math.hypot(dx, dz))} · ${['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(brg / 45) % 8]}`);
+  rhSet('odo', `${((r.odo || 0) / 1000).toFixed(2)} km`);
+  const f = { brake: r.brk > 0.3, tilt: Math.abs(r.roll) > 0.22 || Math.abs(r.pitch) > 0.3, wade: !r.float && r.depth > 0.08, float: !!r.float, air: !!r.air };
+  for (const k in f) rh.flags[k].classList.toggle('on', f[k]);
+  rh.flags.tilt.classList.toggle('red', Math.abs(r.roll) > 0.4);
 }
 // labels over the places on a surface, with their distance
 const sBox = document.getElementById('s-markers'); const sEls = new Map();

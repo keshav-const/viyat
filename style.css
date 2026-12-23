@@ -258,7 +258,7 @@ body.touch #inspect { bottom: 16px; left: 16px; right: 16px; width: auto; }
 #fuel b { display: block; width: 140px; height: 4px; background: #2a2b2d; }
 #fuel i { display: block; height: 100%; width: 100%; background: var(--amber); transform-origin: left; }
 /* photo mode (O): only the picture */
-body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-ring, body.photo #fuel, body.photo #compass, body.photo #s-markers, body.photo #topbar, body.photo #luna, body.photo #hints, body.photo #w-actions { display: none !important; }
+body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-ring, body.photo #fuel, body.photo #compass, body.photo #rover-hud, body.photo #s-markers, body.photo #topbar, body.photo #luna, body.photo #hints, body.photo #w-actions { display: none !important; }
 @media (max-width: 760px) { #scan-card { right: 16px; left: 16px; width: auto; bottom: 150px; } }
 
 /* the controls sheet (?) */
@@ -301,3 +301,26 @@ body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-r
 #cmp-read { font-size: 10.5px; letter-spacing: 0.1em; color: #e8e6e1; text-transform: uppercase; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.7); white-space: nowrap; }
 @media (max-width: 1100px) { #compass { top: auto; bottom: 118px; } #compass .cmp-win { width: 240px; } }
 @media (max-width: 720px) { body.touch #compass { display: none; } }
+
+/* the rover's instruments on screen while driving: speed, attitude, beam, power, the way home */
+#rover-hud { position: fixed; left: 32px; bottom: 28px; z-index: 3; width: 240px; padding: 10px 12px 10px; background: rgba(17, 18, 20, 0.82); border: 1px solid var(--rule); border-left: 2px solid var(--amber); color: var(--ink); font-size: 10.5px; letter-spacing: 0.08em; text-transform: uppercase; pointer-events: none; }
+#rover-hud[hidden] { display: none; }
+#rover-hud .rh-top { display: flex; align-items: baseline; gap: 6px; }
+#rover-hud .rh-top b { font-size: 34px; font-weight: 400; line-height: 1; color: #fff; letter-spacing: 0; font-variant-numeric: tabular-nums; min-width: 2.4ch; }
+#rover-hud .rh-u { color: var(--dim); }
+#rover-hud .rh-gear { margin-left: auto; min-width: 22px; text-align: center; border: 1px solid var(--amber); color: var(--amber); padding: 1px 4px; }
+#rover-hud .rh-mid { display: flex; align-items: center; gap: 12px; margin: 8px 0 6px; }
+#rover-hud dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 0; flex: 1; }
+#rover-hud dt { color: var(--dim); } #rover-hud dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+#rover-hud .rh-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-top: 1px solid #2B2C2E; }
+#rover-hud .rh-row > span:first-child { color: var(--dim); width: 64px; }
+#rover-hud .rh-v { margin-left: auto; font-variant-numeric: tabular-nums; }
+#rover-hud .rh-bar { flex: 1; height: 4px; background: #2a2b2d; display: block; }
+#rover-hud .rh-bar i { display: block; height: 100%; background: #7fd68a; }
+#rover-hud .rh-bar i.low { background: #ff6a3a; }
+#rover-hud .rh-flags { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+#rover-hud .rh-flags i { font-style: normal; font-size: 8.5px; padding: 1px 3px; border: 1px solid #2B2C2E; color: #55565a; }
+#rover-hud .rh-flags i.on { border-color: var(--amber); color: var(--amber); }
+#rover-hud .rh-flags i.on.red { border-color: #ff4a30; color: #ff6a50; }
+@media (max-width: 900px) { body.touch #rover-hud { display: none; } }
+@media (max-height: 620px) { #rover-hud { display: none; } }

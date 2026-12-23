@@ -110,6 +110,17 @@
   <p class="mono small dim">Everywhere: P graphics · N sound · L Luna · ? this help</p>
 </div></div>
 <div id="compass" class="mono" hidden aria-hidden="true"><div class="cmp-win"><div id="cmp-tape"></div><div id="cmp-pips"></div><i class="cmp-mark"></i></div><span id="cmp-read"></span></div>
+<div id="rover-hud" class="mono" hidden aria-hidden="true">
+  <div class="rh-top"><b id="rh-spd">0</b><span class="rh-u">km/h</span><span id="rh-gear" class="rh-gear">N</span></div>
+  <div class="rh-mid">
+    <svg id="rh-ball" viewBox="-30 -30 60 60" width="60" height="60"><defs><clipPath id="rh-clip"><circle r="27"/></clipPath></defs><g clip-path="url(#rh-clip)"><g id="rh-hz"><rect x="-60" y="-60" width="120" height="60" fill="#22303a"/><rect x="-60" y="0" width="120" height="60" fill="#3a2e22"/><path d="M-60 0 H60" stroke="#e8e6e1" stroke-width="1"/></g></g><circle r="27" fill="none" stroke="#6A6964"/><path d="M-14 0 H-5 M5 0 H14 M0 -2 V2" stroke="#FFB200" stroke-width="1.5"/></svg>
+    <dl><dt>Pitch</dt><dd id="rh-pitch">0°</dd><dt>Roll</dt><dd id="rh-roll">0°</dd><dt>Beam</dt><dd id="rh-beam">off</dd></dl>
+  </div>
+  <div class="rh-row"><span>Power</span><b class="rh-bar"><i id="rh-pwr"></i></b><span id="rh-pwr-t">97%</span></div>
+  <div class="rh-row"><span>Lander</span><span id="rh-lander" class="rh-v">0 m</span></div>
+  <div class="rh-row"><span>Odometer</span><span id="rh-odo" class="rh-v">0.00 km</span></div>
+  <div class="rh-flags"><i data-f="brake">Brake</i><i data-f="tilt">Tilt</i><i data-f="wade">Wading</i><i data-f="float">Afloat</i><i data-f="air">Air</i></div>
+</div>
 <div id="fuel" class="mono small" hidden><span>Jetpack</span><b><i id="fuel-bar"></i></b></div>
 
 <div id="dockguide" hidden>
