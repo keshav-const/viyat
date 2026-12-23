@@ -454,10 +454,9 @@ export function createScatter(scene, defs, pool, q) {
 
 // ---------- models for the scatter ----------
 const rng = (seed) => { let s = seed % 2147483647; if (s <= 0) s += 2147483646; return () => ((s = (s * 16807) % 2147483647) / 2147483647); };
-// A spray of leaves on one card: each leaf a pointed oval with a midrib, darker at its base, radiating from the
-// twig in the middle. Grey, so each tree's colour comes from its instance tint. 'fine' is the umbrella thorn's:
-// feathery twigs of tiny paired leaflets.
-function leafTexture(fine) {
+// The umbrella thorn's leaf card: feathery twigs of tiny paired leaflets radiating from the middle. Grey, so each
+// tree's colour comes from its instance tint.
+function thornTexture(fine = true) {
   const S = 1024, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
   x.clearRect(0, 0, S, S);
   const R = rng(fine ? 23 : 7);
@@ -495,26 +494,142 @@ function leafTexture(fine) {
   }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
 }
+// Broadleaf cards: a 2 x 2 atlas, one species to a quarter (maple, oak, beech, birch), so each tree variant has its
+// own leaf on the one texture and material. Each quarter is a twig cluster: a few uneven twigs from the middle
+// with leaves set alternately along them on short stalks and a bunch at each tip, thinning to an irregular edge.
+// Every leaf has its own outline, size, hue and value (a crown is never one flat colour), a brighter rim where
+// light comes through its edge, a midrib and veins, and a soft shadow cast on the leaves under it. Grey-ish
+// overall, so the tree's colour still comes from its tint.
+const LEAF_Q = { maple: 0, oak: 1, beech: 2, birch: 3 };
+function leafAtlas() {
+  const S = 2048, Q = S / 2, c = document.createElement('canvas'); c.width = c.height = S; const x = c.getContext('2d');
+  x.clearRect(0, 0, S, S); x.lineCap = 'round'; x.lineJoin = 'round';
+  // outlines, along +x from the stalk at the origin, length L, half-width W
+  const outline = {
+    maple: (L, W, R) => { // palmate: five pointed lobes, a notch at the stalk, fine teeth
+      const pts = [], cx = L * 0.5, rb = L * 0.5, lobes = [[0, 1], [0.8, 0.92], [-0.8, 0.92], [1.65, 0.62], [-1.65, 0.62]].map(([a, k]) => [a + (R() - 0.5) * 0.15, k * (0.9 + R() * 0.2)]);
+      for (let i = 0; i <= 90; i++) {
+        const t = i / 90 * Math.PI * 2 - Math.PI; let lob = 0;
+        for (const [a, k] of lobes) lob = Math.max(lob, k * Math.exp(-(((t - a) / 0.4) ** 2)));
+        const r = rb * (0.36 + 0.64 * lob) * (1 + 0.05 * Math.sin(t * 31)) * (Math.abs(t) > 2.6 ? 0.7 : 1);
+        pts.push([cx + Math.cos(t) * r, Math.sin(t) * r * (W / (L * 0.5))]);
+      }
+      return { pts, veins: lobes.map(([a, k]) => [cx + Math.cos(a) * rb * k * 0.9, Math.sin(a) * rb * k * 0.9 * (W / (L * 0.5))]), base: [cx - rb * 0.3, 0] };
+    },
+    oak: (L, W, R) => { // oblong, deep rounded lobes down each side
+      const top = [], bot = [], nl = 4 + Math.floor(R() * 2), ph = R() * 0.5;
+      for (let i = 0; i <= 60; i++) {
+        const t = i / 60, env = Math.sin(Math.PI * Math.min(1, t * 1.08)) ** 0.75 * (0.55 + 0.45 * t), lob = 0.45 + 0.55 * Math.abs(Math.sin((t * nl + ph) * Math.PI));
+        top.push([t * L, -W * env * lob]); bot.push([t * L, W * env * (0.45 + 0.55 * Math.abs(Math.sin((t * nl + ph + 0.5) * Math.PI)))]);
+      }
+      return { pts: top.concat(bot.reverse()), pinnate: nl + 1 };
+    },
+    beech: (L, W, R) => { // ovate, pointed, a wavy toothed margin
+      const top = [], bot = [];
+      for (let i = 0; i <= 50; i++) { const t = i / 50, env = Math.sin(Math.PI * t ** 0.85) ** 0.9, th = 1 + 0.06 * Math.sin(t * 60); top.push([t * L, -W * env * th]); bot.push([t * L, W * env * th]); }
+      return { pts: top.concat(bot.reverse()), pinnate: 7 };
+    },
+    birch: (L, W, R) => { // a small triangular leaf, broad near the stalk, double-toothed
+      const top = [], bot = [];
+      for (let i = 0; i <= 50; i++) { const t = i / 50, env = Math.min(1, t * 4) ** 0.6 * (1 - t) ** 0.8 * 1.25, th = 1 + 0.08 * Math.abs(Math.sin(t * 45)); top.push([t * L, -W * env * th]); bot.push([t * L, W * env * th]); }
+      return { pts: top.concat(bot.reverse()), pinnate: 5 };
+    },
+  };
+  const sizes = { maple: [138, 0.95, 50], oak: [158, 0.42, 44], beech: [134, 0.38, 40], birch: [100, 0.5, 34] }; // length px, width ratio, spacing along a twig
+  // per-leaf hue factors around neutral: redder, yellower, a green that has not turned, browned, and plain
+  const hues = [[1.07, 0.85, 0.8], [1.04, 1.03, 0.8], [0.9, 1.04, 0.82], [0.88, 0.8, 0.72], [1, 1, 1], [1, 0.96, 0.9], [1, 0.98, 0.95]];
+  for (const [sp, qi] of Object.entries(LEAF_Q)) {
+    const R = rng(101 + qi * 37), ox = (qi % 2) * Q, oy = Math.floor(qi / 2) * Q, C = Q / 2, [L0, WR, step] = sizes[sp];
+    const twigs = [], leaves = [];
+    const nT = 5 + Math.floor(R() * 3), a0 = R() * 6.28;
+    const addTwig = (sx, sy, a, len, w, depth) => {
+      const bend = (R() - 0.5) * 0.9;
+      const pts = []; let px = sx, py = sy;
+      for (let i = 0; i <= 10; i++) { const t = i / 10, aa = a + bend * t; if (i) { px += Math.cos(aa) * len / 10; py += Math.sin(aa) * len / 10; } pts.push([px, py, aa]); }
+      twigs.push({ pts, w });
+      const at = (t) => { const f = t * 10, i = Math.min(9, Math.floor(f)), u = f - i, p = pts[i], q = pts[i + 1]; return [p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u, p[2]]; };
+      let side = R() < 0.5 ? -1 : 1;
+      for (let d = step * (0.6 + R() * 0.6); d < len; d += step * (0.8 + R() * 0.45)) {
+        const t = d / len, [px2, py2, aa] = at(t); side = -side;
+        if (depth === 0 && R() < 0.3 && t > 0.2 && t < 0.8) addTwig(px2, py2, aa + side * (0.6 + R() * 0.5), len * (0.3 + R() * 0.25), w * 0.6, 1);
+        else leaves.push({ px: px2, py: py2, rot: aa + side * (0.55 + R() * 0.6), stalk: 10 + R() * 16, k: (1 - t * 0.25) * (0.78 + R() * 0.4) });
+      }
+      const [tx, ty, ta] = at(1); // a bunch at the tip
+      for (let j = 0; j < 2 + Math.floor(R() * 2); j++) leaves.push({ px: tx, py: ty, rot: ta + (j - 1) * 0.6 + (R() - 0.5) * 0.4, stalk: 8 + R() * 12, k: 0.75 + R() * 0.3 });
+    };
+    for (let k = 0; k < nT; k++) addTwig(C + (R() - 0.5) * 30, C + (R() - 0.5) * 30, a0 + (k / nT) * 6.28 + (R() - 0.5) * 0.8, 170 + R() * 120, 4.5 + R() * 2, 0);
+    for (const l of leaves) { l.z = R(); l.h = hues[Math.floor(R() * hues.length)]; l.v = 150 + R() * 80; }
+    leaves.sort((p, q) => p.z - q.z);
+    x.save(); x.beginPath(); x.rect(ox + 4, oy + 4, Q - 8, Q - 8); x.clip(); x.translate(ox, oy);
+    for (const t of twigs) { x.strokeStyle = 'rgb(92,74,58)'; x.lineWidth = t.w * 0.7; x.beginPath(); t.pts.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py))); x.stroke(); }
+    for (const l of leaves) {
+      const fit = Math.min(1, (C - 12 - Math.hypot(l.px - C, l.py - C) - l.stalk) / (L0 * l.k)); if (fit < 0.45) continue;
+      const L = L0 * l.k * fit, W = L * WR, sh = outline[sp](L, W, R), path = () => { x.beginPath(); sh.pts.forEach(([px, py], i) => (i ? x.lineTo(px, py) : x.moveTo(px, py))); x.closePath(); };
+      // keep the whole leaf inside its quarter
+      x.save(); x.translate(l.px, l.py); x.rotate(l.rot);
+      x.strokeStyle = 'rgb(84,66,48)'; x.lineWidth = 2.2; x.beginPath(); x.moveTo(0, 0); x.lineTo(l.stalk + 2, 0); x.stroke();
+      x.translate(l.stalk, 0);
+      // its shadow on the leaves under it (only where there is leaf already)
+      x.save(); x.globalCompositeOperation = 'source-atop'; x.translate(7, 9); x.fillStyle = 'rgba(0,0,0,0.22)'; path(); x.fill(); x.restore();
+      const v = l.v, col = (k, a = 1) => `rgba(${Math.min(255, v * k * l.h[0]) | 0},${Math.min(255, v * k * l.h[1]) | 0},${Math.min(255, v * k * l.h[2]) | 0},${a})`;
+      const g = x.createLinearGradient(0, 0, L, 0); g.addColorStop(0, col(0.62)); g.addColorStop(0.45, col(0.95)); g.addColorStop(1, col(1.05));
+      x.fillStyle = g; path(); x.fill();
+      x.save(); path(); x.clip();
+      x.fillStyle = 'rgba(0,0,0,0.13)'; x.fillRect(0, 0, L * 1.2, W * 1.3); // one half turned from the light
+      x.strokeStyle = col(1.18, 0.32); x.lineWidth = 5; path(); x.stroke(); // the thin margin lets light through
+      x.strokeStyle = 'rgba(40,28,18,0.25)'; x.lineWidth = 1.3; x.beginPath();
+      if (sh.veins) for (const [vx, vy] of sh.veins) { x.moveTo(sh.base[0], sh.base[1]); x.lineTo(vx, vy); }
+      else for (let i = 1; i < sh.pinnate; i++) { const u = i / sh.pinnate * L * 0.9; x.moveTo(u, 0); x.lineTo(u + L * 0.1, -W * 0.7); x.moveTo(u, 0); x.lineTo(u + L * 0.1, W * 0.7); }
+      x.stroke();
+      x.strokeStyle = 'rgba(255,240,210,0.2)'; x.lineWidth = 1.6; x.beginPath(); x.moveTo(0, 0); x.lineTo(sh.veins ? sh.veins[0][0] : L * 0.92, 0); x.stroke();
+      x.restore(); x.restore();
+    }
+    x.restore();
+  }
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+}
 const _leaves = {};
-const leaf = (kind) => { const f = kind === 'parasol'; return _leaves[f] || (_leaves[f] = leafTexture(f)); };
-// bark: vertical fissures and ridges, lighter lichen patches
+const leaf = (kind) => { const f = kind === 'parasol'; return _leaves[f] || (_leaves[f] = f ? thornTexture() : leafAtlas()); };
+// bark: a net of fissures, long wandering vertical cracks joined by slanting ones, leaving raised plates whose
+// edges catch the light; fine grain over it all, paler weathered patches and a little lichen. Tiles both ways (no
+// seam round the trunk or up it): every crack wanders on a curve that comes back to where it started, and every
+// mark is drawn again one tile to either side.
 function barkTexture() {
-  // tiles both ways (no seam round the trunk or up it): every ridge wanders on a curve that comes back to where it
-  // started, and is drawn again one tile to either side
   const W = 256, H = 512, c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
   const R = rng(13);
-  x.fillStyle = '#62503f'; x.fillRect(0, 0, W, H);
-  for (let i = 0; i < 90; i++) {
-    const x0 = R() * W, dark = R() < 0.55, w = dark ? 2 + R() * 4 : 4 + R() * 9, a1 = 4 + R() * 8, a2 = 2 + R() * 4, p1 = R() * 6.28, p2 = R() * 6.28, k1 = 1 + Math.floor(R() * 2), k2 = 3 + Math.floor(R() * 3);
-    x.strokeStyle = dark ? `rgba(26,18,12,${0.5 + R() * 0.4})` : `rgba(${150 + R() * 40},${125 + R() * 30},${100 + R() * 25},${0.3 + R() * 0.3})`; x.lineWidth = w;
-    for (const off of [-W, 0, W]) { x.beginPath(); for (let y = 0; y <= H; y += 8) { const px = x0 + off + a1 * Math.sin(y / H * 6.283 * k1 + p1) + a2 * Math.sin(y / H * 6.283 * k2 + p2); y ? x.lineTo(px, y) : x.moveTo(px, y); } x.stroke(); }
-  }
-  for (let i = 0; i < 40; i++) { // cross cracks between the ridges, and lichen
-    const cx = R() * W, cy = R() * H; x.strokeStyle = `rgba(24,16,10,${0.3 + R() * 0.3})`; x.lineWidth = 1.5;
-    for (const [ox, oy] of [[0, 0], [-W, 0], [W, 0], [0, -H], [0, H]]) { x.beginPath(); x.moveTo(cx + ox, cy + oy); x.lineTo(cx + ox + 6 + R() * 10, cy + oy + (R() - 0.5) * 4); x.stroke(); }
-  }
-  for (let i = 0; i < 25; i++) { const cx = R() * W, cy = R() * H, rx = 6 + R() * 20, ry = 10 + R() * 40, col = `rgba(${150 + R() * 50},${150 + R() * 40},${110 + R() * 30},${R() * 0.16})`;
-    for (const [ox, oy] of [[0, 0], [-W, 0], [W, 0], [0, -H], [0, H]]) { x.fillStyle = col; x.beginPath(); x.ellipse(cx + ox, cy + oy, rx, ry, 0, 0, 7); x.fill(); } }
+  x.fillStyle = '#9a8670'; x.fillRect(0, 0, W, H);
+  const wrap = (f) => { for (const ox of [-W, 0, W]) for (const oy of [-H, 0, H]) f(ox, oy); };
+  // weathered patches first, under the cracks
+  for (let i = 0; i < 30; i++) { const cx = R() * W, cy = R() * H, rx = 10 + R() * 30, ry = 20 + R() * 60, k = R() < 0.5, col = k ? `rgba(165,150,130,${0.1 + R() * 0.15})` : `rgba(70,55,42,${0.1 + R() * 0.15})`;
+    wrap((ox, oy) => { x.fillStyle = col; x.beginPath(); x.ellipse(cx + ox, cy + oy, rx, ry, 0, 0, 7); x.fill(); }); }
+  // furrows: broken, tapering cracks down wandering tracks, each with a shadow on one side and the lit lip of the
+  // ridge on the other; the plates between them are the bark's surface
+  const nF = 14, F = [];
+  for (let i = 0; i < nF; i++) { const x0 = (i + R() * 0.7) / nF * W, a1 = 3 + R() * 7, a2 = 1.5 + R() * 3, p1 = R() * 6.28, p2 = R() * 6.28, k1 = 1 + Math.floor(R() * 2), k2 = 3 + Math.floor(R() * 3);
+    F.push((y) => x0 + a1 * Math.sin(y / H * 6.283 * k1 + p1) + a2 * Math.sin(y / H * 6.283 * k2 + p2)); }
+  const furrow = (f, y0, len, wm, a, dx = 0) => { // a tapered crack from y0 down len px along track f (dx: a sideways drift)
+    const N = Math.max(4, Math.round(len / 6)), L = [], Rr = [];
+    for (let k = 0; k <= N; k++) { const t = k / N, y = y0 + t * len, w = wm * Math.pow(Math.sin(Math.PI * t), 0.6) + 0.3, cx = f(y) + dx * t; L.push([cx - w, y]); Rr.push([cx + w, y]); }
+    const poly = L.concat(Rr.reverse());
+    wrap((ox, oy) => {
+      x.fillStyle = `rgba(0,0,0,${a * 0.22})`; x.beginPath(); poly.forEach(([px, py], k) => (k ? x.lineTo(px + ox - wm * 1.2, py + oy) : x.moveTo(px + ox - wm * 1.2, py + oy))); x.fill();
+      x.fillStyle = `rgba(214,198,174,${a * 0.3})`; x.beginPath(); poly.forEach(([px, py], k) => (k ? x.lineTo(px + ox + wm * 1.1, py + oy) : x.moveTo(px + ox + wm * 1.1, py + oy))); x.fill();
+      x.fillStyle = `rgba(30,21,14,${a})`; x.beginPath(); poly.forEach(([px, py], k) => (k ? x.lineTo(px + ox, py + oy) : x.moveTo(px + ox, py + oy))); x.fill();
+    });
+  };
+  for (const f of F) for (let y = R() * 40; y < H; ) { const len = 50 + R() * 150; furrow(f, y, len, 1.5 + R() * 3, 0.7 + R() * 0.3); y += len + 8 + R() * 36; }
+  // short slanting cracks from one furrow toward the next, breaking the ridges into plates
+  for (let i = 0; i < nF; i++) { const f = F[i], g = F[(i + 1) % nF], wrapX = i === nF - 1 ? W : 0;
+    for (let n = 0; n < 4; n++) { const y = R() * H, dy = 14 + R() * 26; furrow(f, y, dy, 1.2 + R() * 1.6, 0.55 + R() * 0.3, (g(y + dy) + wrapX - f(y)) * (0.4 + R() * 0.5)); } }
+  // short cross checks on the plates
+  for (let i = 0; i < 60; i++) { const cx = R() * W, cy = R() * H, l = 4 + R() * 9, a = 0.25 + R() * 0.3; wrap((ox, oy) => { x.strokeStyle = `rgba(30,22,15,${a})`; x.lineWidth = 1.2; x.beginPath(); x.moveTo(cx + ox, cy + oy); x.lineTo(cx + ox + l, cy + oy + (R() - 0.5) * 3); x.stroke(); }); }
+  // lichen
+  for (let i = 0; i < 14; i++) { const cx = R() * W, cy = R() * H, r = 4 + R() * 12, col = `rgba(${150 + R() * 30},${158 + R() * 30},${112 + R() * 20},${0.18 + R() * 0.2})`;
+    wrap((ox, oy) => { x.fillStyle = col; for (let k = 0; k < 6; k++) { x.beginPath(); x.arc(cx + ox + (R() - 0.5) * r * 1.6, cy + oy + (R() - 0.5) * r * 1.6, r * (0.3 + R() * 0.4), 0, 7); x.fill(); } }); }
+  // grain (per pixel, so it tiles by itself)
+  const im = x.getImageData(0, 0, W, H), d = im.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (R() - 0.5) * 26; d[i] = Math.max(0, Math.min(255, d[i] + n)); d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n * 0.95)); d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n * 0.9)); }
+  x.putImageData(im, 0, 0);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; return t;
 }
 let _bark = null;
@@ -610,14 +725,15 @@ function growTree(kind, R) {
   const nR = parasol ? 4 : 5 + Math.floor(R() * 2);
   for (let k = 0; k < nR; k++) {
     const a = (k / nR) * Math.PI * 2 + R() * 0.6;
-    const L = grow(V(0, 0.45, 0), V(Math.cos(a), -0.55, Math.sin(a)), rand(1.1, 1.9) * H / 9, r0 * 0.62, r0 * 0.12, 4, { rise: -0.07, gnarl: 0.12, level: 0 }); L.root = true;
+    const L = grow(V(0, 0.6, 0), V(Math.cos(a), -0.48, Math.sin(a)), rand(0.75, 1.25) * H / 9, r0 * 0.78, r0 * 0.12, 6, { rise: -0.1, gnarl: 0.1, level: 0 }); L.root = true;
+    L.rad = L.rad.map((r, i) => r * (1 - 0.25 * Math.sin(i / 6 * Math.PI))); // a root flattens as it leaves the trunk, then dives
   }
   let trunk, crownC, crownR, crownV;
   if (!parasol) {
     crownC = V(lean.x * H * 0.4, H * rand(0.57, 0.62), lean.z * H * 0.4); crownR = H * rand(0.48, 0.56); crownV = H * rand(0.37, 0.42);
     trunk = grow(V(0, -0.4, 0), lean, H * 0.74, r0, r0 * 0.22, 11, { gnarl: 0.09, level: 0 });
-    trunk.rad = trunk.rad.map((r, i) => r * (1 + 0.55 * Math.exp(-i * 1.4)));
-    trunk.lobe = 0.5;
+    trunk.rad = trunk.rad.map((r, i) => r * (1 + 0.75 * Math.exp(-i * 1.15)));
+    trunk.lobe = 0.6;
     const nP = 4 + Math.floor(R() * 3), prim = [];
     for (let k = 0; k < nP; k++) {
       const t = 0.32 + (k / nP) * 0.52 + R() * 0.05, s = at(trunk, Math.min(t, 0.96)), az = k * 2.4 + R() * 0.7;
@@ -637,7 +753,7 @@ function growTree(kind, R) {
         const nT = 3 + Math.floor(R() * 2);
         for (let m = 0; m < nT; m++) {
           const w = 0.45 + (m / nT) * 0.5 + R() * 0.05, c = at(S2, Math.min(w, 0.98));
-          const T3 = grow(c.p, sideways(c.d, R() * 6.28, rand(0.5, 0.95)).add(V(0, 0.15, 0)), rand(0.7, 1.4), Math.max(0.012, c.r * 0.7), 0.008, 2, { gnarl: 0.35, level: 3 });
+          const T3 = grow(c.p, sideways(c.d, R() * 6.28, rand(0.5, 0.95)).add(V(0, 0.15, 0)), rand(0.5, 1.0), Math.max(0.012, c.r * 0.7), 0.008, 2, { gnarl: 0.35, level: 3 });
           clusters.push({ p: T3.pts[T3.pts.length - 1].clone(), owner: k });
         }
       }
@@ -645,7 +761,8 @@ function growTree(kind, R) {
     }
     clusters.push({ p: trunk.pts[trunk.pts.length - 1].clone().add(V(0, 0.5, 0)), owner: 0 });
     // keep the crown's outline: leaves far outside the dome come in, a few lost deep inside are dropped
-    for (const c of clusters) { const e = V((c.p.x - crownC.x) / crownR, (c.p.y - crownC.y) / crownV, (c.p.z - crownC.z) / crownR), r = e.length(); if (r > 1.08) c.p.sub(crownC).multiplyScalar(1.08 / r).add(crownC); }
+    const cs = Math.floor(R() * 1000), lim = (e) => { const n = e.clone().normalize(); return 0.9 + 0.42 * (jsn3(n.x * 1.7, n.y * 1.7, n.z * 1.7, cs) - 0.5) * 2 * 0.5 + 0.12 * (jsn3(n.x * 4, n.y * 4, n.z * 4, cs + 5) - 0.5); };
+    for (const c of clusters) { const e = V((c.p.x - crownC.x) / crownR, (c.p.y - crownC.y) / crownV, (c.p.z - crownC.z) / crownR), r = e.length(), l = r > 1e-6 ? lim(e) : 1; if (r > l) c.p.sub(crownC).multiplyScalar(l / r).add(crownC); }
     for (let i = clusters.length - 1; i >= 0; i--) { const c = clusters[i].p, r = Math.hypot((c.x - crownC.x) / crownR, (c.y - crownC.y) / crownV, (c.z - crownC.z) / crownR); if (r < 0.4 && R() < 0.6) clusters.splice(i, 1); }
   } else {
     // pads first, then stems grown up to hold them
@@ -801,7 +918,7 @@ export function treeModels(kind, nVar = 3) {
     const woodOf = (maxLevel, radial, k = 1) => finish(T.limbs.filter((L) => L.level <= maxLevel && (!L.root || maxLevel >= 2)).map((L, li) => {
       const rad = L.level === 0 ? (L.root ? Math.max(4, radial - 4) : radial) : L.level === 1 ? Math.max(4, radial - 3) : L.level === 2 ? Math.max(3, Math.round(radial * 0.4)) : 3;
       const g = limbGeo(thin(L.pts, L.level >= 3 ? 1 : k), thin(L.rad, L.level >= 3 ? 1 : k), rad, L.lobe || 0, li * 1.3 + v); const p = g.attributes.position, col = new Float32Array(p.count * 3);
-      for (let i = 0; i < p.count; i++) { const y = p.getY(i), kk = 0.5 + 0.5 * Math.min(1, Math.max(0, y + 0.3) / (T.H * 0.45)); const tw = L.level >= 2 ? 1.08 : 1; col.set([kk * tw, kk * 0.97 * tw, kk * 0.93 * tw], i * 3); }
+      for (let i = 0; i < p.count; i++) { const y = p.getY(i), kk = 0.64 + 0.36 * Math.min(1, Math.max(0, y + 0.3) / (T.H * 0.45)), moss = Math.max(0, 1 - Math.max(0, y) / 0.9) * 0.6; const tw = L.level >= 2 ? 1.1 : 1; col.set([kk * tw * (1 - moss * 0.18), kk * 0.97 * tw * (1 - moss * 0.04), kk * 0.93 * tw * (1 - moss * 0.22)], i * 3); }
       g.setAttribute('color', new THREE.BufferAttribute(col, 3)); return g;
     }));
     const ell = (p) => V((p.x - crownC.x) / crownR, (p.y - crownC.y) / crownV, (p.z - crownC.z) / crownR);
@@ -824,6 +941,10 @@ export function treeModels(kind, nVar = 3) {
           if (!parasol && facing.dot(outward) < -0.2) facing.negate();
           const s = LS * sizeK * (parasol ? 1 : 1.12 - 0.3 * edge) * (0.8 + R() * 0.4);
           const g = new THREE.PlaneGeometry(s, s); g.rotateZ(R() * Math.PI * 2); g.lookAt(facing);
+          if (!parasol) { // this variant's quarter of the leaf atlas
+            const qi = v === 0 ? LEAF_Q.maple : v === 1 ? LEAF_Q.oak : R() < 0.5 ? LEAF_Q.beech : LEAF_Q.birch, uv = g.attributes.uv;
+            for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 0.5 + (qi % 2) * 0.5, uv.getY(i) * 0.5 + (1 - Math.floor(qi / 2)) * 0.5);
+          }
           g.translate(c.p.x + (R() - 0.5) * s * 0.45, c.p.y + (R() - 0.5) * s * (parasol ? 0.12 : 0.35), c.p.z + (R() - 0.5) * s * 0.45);
           const p = g.attributes.position, nr = g.attributes.normal, col = new Float32Array(p.count * 3);
           const h = R(), hue = parasol ? [1, 0.95 + R() * 0.12, 0.9 + R() * 0.15] : h < 0.18 ? [0.92, 1.12, 0.78] : h < 0.36 ? [1.06, 0.8, 0.82] : h < 0.5 ? [1.1, 1.06, 0.95] : [1, 1, 1];
@@ -890,7 +1011,7 @@ export function leafMaterial(wind, k, kind = 'broad') {
       transformed += vec3(fl, fl*0.6, -fl*0.8);`);
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <alphatest_fragment>', `{
-        vec2 tx = vMapUv * 512.0; vec2 dx = dFdx(tx), dy = dFdy(tx);
+        vec2 tx = vMapUv * ${kind === 'parasol' ? '512.0' : '1024.0'}; vec2 dx = dFdx(tx), dy = dFdy(tx);
         float lod = max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy))));
         diffuseColor.a *= 1.0 + lod * 0.3;
         diffuseColor.rgb *= 1.0 + min(lod, 4.0) * 0.1; // the lit leaves, not the twigs and gaps, are what reads from afar
@@ -901,8 +1022,9 @@ export function leafMaterial(wind, k, kind = 'broad') {
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
       { // light through the leaves when the sun is behind them
+        // a leaf held to the light glows a deeper, more saturated colour than it shows lit from the front
         float back = pow(max(dot(-normalize(vViewPosition), directionalLights[0].direction), 0.0), 3.0);
-        reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * back * 0.9 * vColor.r;
+        reflectedLight.directDiffuse += directionalLights[0].color * diffuseColor.rgb * (0.5 + 1.3 * diffuseColor.rgb) * back * vColor.r;
       }
       #endif`);
   };
