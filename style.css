@@ -258,7 +258,7 @@ body.touch #inspect { bottom: 16px; left: 16px; right: 16px; width: auto; }
 #fuel b { display: block; width: 140px; height: 4px; background: #2a2b2d; }
 #fuel i { display: block; height: 100%; width: 100%; background: var(--amber); transform-origin: left; }
 /* photo mode (O): only the picture */
-body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-ring, body.photo #fuel, body.photo #compass, body.photo #rover-hud, body.photo #s-markers, body.photo #topbar, body.photo #luna, body.photo #hints, body.photo #w-actions { display: none !important; }
+body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-ring, body.photo #fuel, body.photo #compass, body.photo #rover-hud, body.photo #planet-card, body.photo #s-markers, body.photo #topbar, body.photo #luna, body.photo #hints, body.photo #w-actions { display: none !important; }
 @media (max-width: 760px) { #scan-card { right: 16px; left: 16px; width: auto; bottom: 150px; } }
 
 /* the controls sheet (?) */
@@ -324,3 +324,26 @@ body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-r
 #rover-hud .rh-flags i.on.red { border-color: #ff4a30; color: #ff6a50; }
 @media (max-width: 900px) { body.touch #rover-hud { display: none; } }
 @media (max-height: 620px) { #rover-hud { display: none; } }
+
+/* arriving on a planet: its numbers, from the system's own table, for a few seconds */
+#planet-card { position: fixed; left: 32px; bottom: 28px; width: 320px; background: var(--console); border: 1px solid var(--rule); border-left: 2px solid var(--amber); padding: 12px 16px 14px; z-index: 4; animation: pc-in 0.45s ease-out; }
+#planet-card[hidden] { display: none; }
+#planet-card.out { animation: pc-out 0.4s ease-in forwards; }
+@keyframes pc-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes pc-out { to { opacity: 0; transform: translateY(10px); } }
+#planet-card .pc-k { color: var(--amber); }
+#planet-card h3 { margin: 6px 0 10px; font-family: 'Newsreader', serif; font-weight: 400; font-size: 26px; color: #fff; letter-spacing: 0; text-transform: none; }
+#planet-card dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin: 0 0 10px; font-size: 11px; }
+#planet-card dt { color: var(--dim); } #planet-card dd { margin: 0; color: var(--ink); text-align: right; }
+#planet-card p { margin: 0; line-height: 1.5; }
+#pc-x { position: absolute; right: 6px; top: 4px; min-height: 0; width: 26px; height: 26px; padding: 0; border: 0; background: none; color: var(--dim); font-size: 18px; }
+#pc-x:hover { color: #fff; }
+@media (max-width: 760px) { #planet-card { left: 16px; right: 16px; width: auto; top: calc(110px + env(safe-area-inset-top)); bottom: auto; } }
+/* toasts: short notes for things you did (a beacon, the lamp, the rover), stacked under the compass */
+#toasts { position: fixed; top: 82px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
+#toasts div { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink); background: rgba(17, 18, 20, 0.86); border: 1px solid var(--rule); border-left: 2px solid var(--amber); padding: 6px 12px; white-space: nowrap; animation: t-in 0.25s ease-out; transition: opacity 0.35s, transform 0.35s; }
+#toasts div.gone { opacity: 0; transform: translateY(-6px); }
+@keyframes t-in { from { opacity: 0; transform: translateY(-6px); } }
+@media (max-width: 1100px) { #toasts { top: 18px; } }
+body.photo #toasts div:not(.keep) { display: none; }
+@media (prefers-reduced-motion: reduce) { #planet-card, #toasts div { animation: none; } }

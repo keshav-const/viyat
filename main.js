@@ -438,7 +438,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyQ' && !e.repeat) s.scan(); // read what is in the middle of the view, ping the places round you
     if (e.code === 'KeyZ' && !e.repeat) s.wave();
     if (e.code === 'KeyG' && !e.repeat) s.beacon(); // plant a beacon, or pick up the one you stand at
-    if (e.code === 'KeyO' && !e.repeat) document.body.classList.toggle('photo'); // photo mode: only the picture
+    if (e.code === 'KeyO' && !e.repeat) { document.body.classList.toggle('photo'); if (document.body.classList.contains('photo')) toast('Photo mode · O or Esc to leave', { keep: true, ms: 2200 }); } // photo mode: only the picture
     if (e.code === 'Escape' && document.body.classList.contains('photo')) document.body.classList.remove('photo');
     if (e.code === 'KeyC' && !e.repeat) s.setView();
     if (e.code === 'KeyY' && !e.repeat) s.nextWeather();
@@ -822,7 +822,7 @@ async function recallToLander(leave) {
 // the rover drives over to you (the trip is skipped with a short fade)
 async function summonRover() {
   const s = WORLD.surface; if (!s || WORLD.busy || s.st.phase !== 'walk' || s.st.nearRover) return;
-  WORLD.busy = true; await fade(1, 300); s.summon(); await fade(0, 400); WORLD.busy = false;
+  WORLD.busy = true; await fade(1, 300); const ok = s.summon(); await fade(0, 400); WORLD.busy = false; if (ok) toast('Rover called · it drove over to you');
 }
 const loadingEl = document.getElementById('w-loading');
 function showLoading(text) { loadingEl.hidden = !text; if (text) loadingEl.textContent = text; }
@@ -893,7 +893,7 @@ function updateWorldHUD() {
     poi = st.near && !st.near.hatch ? st.near : null;
   }
   worldEls.card.hidden = !poi; if (poi) { setText(worldEls.ct, poi.name); setText(worldEls.cx, poi.text); }
-  updateSurfaceLabels(); updateScan(); updateCompass(); updateRoverHud();
+  updateSurfaceLabels(); updateScan(); updateCompass(); updateRoverHud(); updatePlanetCard(); watchMessages();
 }
 // sunset and sunrise at the landing site, counted down; the dial shows the sun's way through the day or the night
 const sunEls = { box: document.getElementById('sunp'), dot: document.getElementById('sunp-dot'), ka: document.getElementById('sunp-ka'), a: document.getElementById('sunp-a'), kb: document.getElementById('sunp-kb'), b: document.getElementById('sunp-b'), c: document.getElementById('sunp-c') };
@@ -1013,6 +1013,49 @@ function updateRoverHud() {
   const f = { brake: r.brk > 0.3, tilt: Math.abs(r.roll) > 0.22 || Math.abs(r.pitch) > 0.3, wade: !r.float && r.depth > 0.08, float: !!r.float, air: !!r.air };
   for (const k in f) rh.flags[k].classList.toggle('on', f[k]);
   rh.flags.tilt.classList.toggle('red', Math.abs(r.roll) > 0.4);
+}
+// toasts: a short note for each thing you did. The notes are the game's own messages (lamp levels, beams,
+// beacons, splashdown...), picked up when one is set, plus the few actions that have none (calling the rover,
+// photo mode). At most three at once; each stays about three seconds.
+const toastBox = document.getElementById('toasts');
+function toast(text, { keep = false, ms = 3000 } = {}) {
+  const last = toastBox.lastElementChild; if (last && last.textContent === text && !last.classList.contains('gone')) { clearTimeout(last._t); last._t = setTimeout(() => dropToast(last), ms); return; }
+  const el = document.createElement('div'); el.textContent = text; if (keep) el.className = 'keep'; toastBox.append(el);
+  while (toastBox.children.length > 3) toastBox.firstElementChild.remove();
+  el._t = setTimeout(() => dropToast(el), ms);
+}
+function dropToast(el) { el.classList.add('gone'); setTimeout(() => el.remove(), 400); }
+const seenMsg = { L: { m: '', t: 0 }, R: { m: '', t: 0 } };
+function watchMessages() {
+  const s = WORLD.mode === 'surface' ? WORLD.surface : null; if (!s || !s.st) return;
+  for (const [k, o] of [['L', s.st.lander], ['R', s.rover]]) {
+    if (!o) continue; const w = seenMsg[k];
+    if (o.msgT > 0 && o.msg && (o.msg !== w.m || o.msgT > w.t + 0.05)) toast(o.msg);
+    w.m = o.msgT > 0 ? o.msg : ''; w.t = o.msgT || 0;
+  }
+}
+// the planet card: on touching down (or arriving already landed), the world's numbers from BODIES and the line
+// about its ground and air from INFO; gone after twelve seconds, on driving off, or with its close button
+const pc = { el: document.getElementById('planet-card'), surf: null, t: 0, shown: false };
+document.getElementById('pc-x').addEventListener('click', () => hidePlanetCard());
+function hidePlanetCard() { if (pc.el.hidden || pc.el.classList.contains('out')) return; pc.el.classList.add('out'); setTimeout(() => { pc.el.hidden = true; pc.el.classList.remove('out'); }, 400); }
+function updatePlanetCard() {
+  const s = WORLD.mode === 'surface' ? WORLD.surface : null;
+  if (!s || !s.st) { if (!pc.el.hidden) pc.el.hidden = true; pc.surf = null; return; }
+  if (pc.surf !== s) { pc.surf = s; pc.shown = false; }
+  const landed = s.st.phase === 'walk' || s.st.phase === 'drive' || (s.st.phase === 'pilot' && s.st.lander && s.st.lander.landed);
+  if (!pc.shown && landed && !WORLD.busy && !s.loading) { // once the ground has streamed in and the fade is over
+    const b = BODIES.find((x) => x.key === s.key) || (WORLD.site && WORLD.site.body); if (!b) return;
+    pc.shown = true; pc.t = performance.now();
+    const [title, text] = INFO[b.key](), deg = (r) => `${Math.round(Math.abs(r) * 180 / Math.PI)}°`, min = (sec) => sec >= 7200 ? `${+(sec / 3600).toFixed(1)} h` : `${Math.round(sec / 60)} min`;
+    setText(document.getElementById('pc-k'), `Arrived · ${b.what}`);
+    setText(document.getElementById('pc-t'), title);
+    document.getElementById('pc-d').innerHTML = [['Gravity', `${b.g} g`], ['Day (sunrise to sunrise)', min(b.day)], ['Year', min(b.period)], ['Axial tilt', deg(b.tilt)], ['Orbit tilt', deg(b.inc)], ['Moon', b.moon ? 'yes' : 'none'], ['Ring', b.ring ? 'ice' : 'none']]
+      .map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+    setText(document.getElementById('pc-w'), text.split('. ').pop());
+    pc.el.hidden = false;
+  }
+  if (!pc.el.hidden && (s.st.phase === 'drive' || s.st.phase === 'ascent' || performance.now() - pc.t > 12000)) hidePlanetCard();
 }
 // labels over the places on a surface, with their distance
 const sBox = document.getElementById('s-markers'); const sEls = new Map();
