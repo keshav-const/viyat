@@ -121,9 +121,52 @@ export function materials() {
     lamp: new THREE.MeshBasicMaterial({ color: new THREE.Color(6, 4.6, 3) }),
     hull: MAT.hull, white: MAT.white, alu: MAT.alu, darkAlu: MAT.darkAlu, gold: MAT.gold, solar: MAT.solar,
   };
+  for (const [k, g] of Object.entries({ sand: 1, sandFine: 0.8, red: 1, plaster: 1, marble: 0.5, marbleWhite: 0.6, wood: 0.7, darkWood: 0.6, tile: 0.6, clad: 0.8, concrete: 1, deck: 0.7, steel: 0.5, paint: 0.6, jali: 0.8 })) weather(M[k], g);
   M.warm.userData.glow = [0.35, 2.6]; M.cool.userData.glow = [0.5, 2.2]; M.screen.userData.glow = [0.9, 1.4];
   return (materials.M = M);
 }
+
+// weathering, added to the building materials' own shaders (one shared variant, so no extra programs): a band of
+// dirt rising from the ground on walls (splash and dust), darker soffits under every overhang, slow patches of
+// staining, and faint streaks running down from the tops. Heights are in the mesh's own frame, where y = 0 is
+// the building's base, so it needs no extra data. Floors and roofs facing up are left clean.
+const GRIME = { k: 1 };
+// the hook sits on the MeshStandardMaterial prototype, so every standard material (buildings or not, made now or
+// later) compiles the same code and programs stay shared: strength comes from userData.grime, 0 by default, and
+// at 0 the shader skips the work. Materials with their own hook (terrain, grass, fades) keep theirs.
+const proto = THREE.MeshStandardMaterial.prototype;
+if (!proto.__grime) {
+  proto.__grime = true;
+  proto.onBeforeCompile = function (sh) {
+    sh.uniforms.uGrime = { value: (this.userData && this.userData.grime) || 0 };
+    // aGround: the terrain under each vertex, baked by the kit as 10000 + its height in the building's frame; any
+    // smaller value means no data (a mesh the kit did not build), and then the building's base stands in for it
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float aGround; varying vec3 vGP; varying vec3 vGN; varying float vGH;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGP = position; vGN = objectNormal; vGH = aGround > 1000.0 ? position.y - (aGround - 10000.0) : position.y;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 vGP; varying vec3 vGN; varying float vGH; uniform float uGrime;
+float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float gNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(gHash(i), gHash(i + vec2(1, 0)), f.x), mix(gHash(i + vec2(0, 1)), gHash(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <map_fragment>', `#include <map_fragment>
+if (uGrime > 0.0) {
+  vec3 n = normalize(vGN); float side = 1.0 - max(n.y, 0.0);
+  float along = vGP.x * (1.0 - abs(n.x)) + vGP.z * abs(n.x);
+  float patchy = gNoise(vec2(along, vGP.y) * 0.35) * 0.6 + gNoise(vec2(along, vGP.y) * 1.7) * 0.4;
+  float ground = (1.0 - smoothstep(0.0, 1.2 + patchy * 1.1, vGH)) * side; ground *= ground * (3.0 - 2.0 * ground);
+  float soffit = smoothstep(-0.3, -0.8, n.y);
+  float streak = smoothstep(0.55, 0.95, gNoise(vec2(along * 3.1, vGP.y * 0.12))) * (1.0 - abs(n.y)) * smoothstep(0.5, 3.0, vGH);
+  float g = ground * 0.62 + soffit * 0.35 + streak * 0.24 + (patchy - 0.5) * 0.16 * side;
+  diffuseColor.rgb *= 1.0 - clamp(g * uGrime, 0.0, 0.7);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.78, 0.68), clamp((ground + streak * 0.5) * uGrime, 0.0, 1.0)); // dust and runoff are brown
+}`);
+  };
+  proto.customProgramCacheKey = () => 'viyat-grime';
+}
+// the vehicles' materials (parts.js) are also used in buildings; they stay clean, or the lander would weather too
+const SHARED = () => SHARED.s || (SHARED.s = new Set(Object.values(MAT)));
+// a material's weathering strength (read when it compiles; 0 = clean)
+export function weather(m, k = 1) { if (m.userData.grime === undefined) m.userData.grime = k * GRIME.k; }
 
 // box projection: u, v from the two axes the face does not point along, in metres / scale
 // mask: vertices whose uv is already in metres (the reveals of wall openings), only scaled
@@ -194,8 +237,17 @@ export function createKit(ctx) {
       },
       // a wall from (x0, z0) to (x1, z1), standing on y0, with openings: [{ u (distance along the wall to the
       // opening's centre), w, h, y0 (sill, 0 = a door), type: round|pointed|cusped|flat }]. Doors stay walkable.
-      wall(x0, z0, x1, z1, h, thick, mat, y0 = 0, openings = [], { solid = true, top = h } = {}) {
+      // trim: a plinth at the foot (broken at doorways) and a stepped coping along the top, in the wall's own
+      // material; off for thin screens and low walls, or with trim: false
+      wall(x0, z0, x1, z1, h, thick, mat, y0 = 0, openings = [], { solid = true, top = h, trim = thick >= 0.18 && h >= 2.2 } = {}) {
         const len = Math.hypot(x1 - x0, z1 - z0), ang = Math.atan2(-(z1 - z0), x1 - x0);
+        if (trim && len > 0.6) {
+          const ux = (x1 - x0) / len, uz = (z1 - z0) / len, at = (u) => [x0 + ux * u, z0 + uz * u];
+          const band = (u0, u1, hh, out, yb) => { const [cx, cz] = at((u0 + u1) / 2); put(new THREE.BoxGeometry(u1 - u0, hh, thick + out * 2), mat, mtx(cx, y0 + yb + hh / 2, cz, ang)); };
+          band(0, len, 0.1, 0.035, h - 0.22); band(0, len, 0.12, 0.07, h - 0.12);
+          const gaps = openings.filter((o) => (o.y0 || 0) < 0.4).map((o) => [o.u - o.w / 2, o.u + o.w / 2]).sort((a, b) => a[0] - b[0]);
+          let u = 0; for (const [a, b] of gaps) { if (a - u > 0.2) band(u, a, 0.32, 0.04, 0); u = Math.max(u, b); } if (len - u > 0.2) band(u, len, 0.32, 0.04, 0);
+        }
         const shape = new THREE.Shape([new THREE.Vector2(0, 0), new THREE.Vector2(len, 0), new THREE.Vector2(len, h), new THREE.Vector2(0, h)]);
         for (const o of openings) { const pts = archPoints(o.w, o.h, o.type || 'round').map((p) => new THREE.Vector2(o.u + p.x, (o.y0 || 0) + p.y)); if ((o.y0 || 0) < 0.01) { pts[0].y = 0.02; pts[pts.length - 1].y = 0.02; } shape.holes.push(new THREE.Path(pts.reverse())); }
         // the reveals (the faces inside each opening) are mapped along the opening's outline, depth across: one
@@ -318,8 +370,18 @@ export function createKit(ctx) {
       // flames are one instanced mesh, brighter at night
       flame(px, py, pz, h = 0.8) { fires.push([px, py, pz, h]); return B; },
       done() {
+        // the terrain height under every vertex (for the weathering band), cached on a 0.5 m grid
+        const gc = new Map();
+        const groundUnder = (gg) => { const p = gg.attributes.position, a = new Float32Array(p.count);
+          for (let i = 0; i < p.count; i++) { const lx = p.getX(i), lz = p.getZ(i), k = `${Math.round(lx * 2)},${Math.round(lz * 2)}`;
+            let h = gc.get(k); if (h === undefined) { const [wx, wz] = toWorld(lx, lz); h = ctx.at(wx, wz) - y; gc.set(k, h); } a[i] = 10000 + h; }
+          gg.setAttribute('aGround', new THREE.BufferAttribute(a, 1)); };
         for (const [mat, geos] of parts) {
+          // every building's own materials weather too (worlds make their own, and a clone loses the hook)
+          if (mat.isMeshStandardMaterial && !SHARED().has(mat) && !mat.transparent && !(mat.userData && mat.userData.glow) && !mat.emissiveMap && mat.emissiveIntensity * Math.max(mat.emissive.r, mat.emissive.g, mat.emissive.b) < 0.05)
+            weather(mat, mat.userData.grime ?? (mat.metalness > 0.7 && !mat.map ? 0.4 : 1));
           if (mat.userData && mat.userData.worldUV) for (const gg of geos) worldUV(gg, mat.userData.worldUV, gg.userData.uvMask);
+          for (const gg of geos) groundUnder(gg);
           const g = mergeGeometries(geos, false); if (!g) continue;
           const m = new THREE.Mesh(g, mat); m.castShadow = !mat.isMeshBasicMaterial && !(mat.userData && mat.userData.glow); m.receiveShadow = !mat.isMeshBasicMaterial; group.add(m);
           if (mat.userData && mat.userData.glow && !ctx.lamps.some((l) => l.mat === mat)) ctx.lamps.push({ mat, day: mat.userData.glow[0], night: mat.userData.glow[1] });
