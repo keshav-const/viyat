@@ -414,3 +414,39 @@ body.playing #world, body.playing #w-card, body.playing #scan-card, body.playing
 @media (max-width: 760px) { #journal { left: 12px; right: 12px; width: auto; top: 60px; } }
 #w-actions .play-btn { border-color: var(--amber); color: var(--amber); }
 #lp-next { min-height: 30px; padding: 0 10px; }
+
+/* ---------- a quieter HUD ---------- */
+body[data-world="surface"] #topbar button#btn-help, body[data-world="interior"] #topbar button#btn-help { display: inline-block !important; }
+#w-hint, #w-sub, #sunp .rows > :nth-child(n+3), #w-card p:not(#w-card-m), #w-actions { transition: opacity 0.8s ease, max-height 0.8s ease; }
+body.calm #w-hint, body.calm #w-sub { opacity: 0; }
+body.calm #sunp .rows > :nth-child(n+3) { display: none; }
+body.calm #w-card p:not(#w-card-m) { opacity: 0; max-height: 0; overflow: hidden; }
+body.calm #w-card h3 { margin-bottom: 2px; }
+body.calm #w-actions { opacity: 0.35; } body.calm #w-actions:hover { opacity: 1; }
+#w-card p { max-height: 12em; }
+#w-card-m { margin: 10px 0 0 !important; font-size: 10px !important; color: var(--amber); cursor: pointer; letter-spacing: 0.12em; }
+#w-card-m:empty { display: none; }
+#w-card-m.open { font-family: 'Newsreader', serif; font-size: 15px !important; letter-spacing: 0; text-transform: none; color: var(--ink); line-height: 1.45; }
+/* with a keyboard, the action row keeps only what matters where you stand; the rest is in the help sheet (?) */
+body:not(.touch) #w-actions button[data-act="call"], body:not(.touch) #w-actions button[data-act="back"], body:not(.touch) #w-actions button[data-act="leave"],
+body:not(.touch) #w-actions button[data-act="view"], body:not(.touch) #w-actions button[data-act="labels"], body:not(.touch) #w-actions button:not([data-act]):not(.play-btn) { display: none; }
+#luna.quiet #luna-text { display: none; }
+
+/* ---------- the tutorial ---------- */
+#tutorial { position: fixed; inset: 0; z-index: 40; background: rgba(0, 0, 0, 0.62); display: grid; place-items: center; padding: 20px; animation: pc-in 0.35s ease-out; }
+#tutorial .tut-in { width: min(540px, 100%); background: var(--console); border: 1px solid var(--rule); border-left: 2px solid var(--amber); padding: 18px 22px 16px; }
+#tutorial .tut-top { display: flex; justify-content: space-between; align-items: center; }
+#tutorial .tut-skip { min-height: 30px; border-color: transparent; color: var(--dim); } #tutorial .tut-skip:hover { color: #fff; border-color: var(--rule); }
+#tutorial h2 { margin: 10px 0 8px; font-weight: 400; font-size: 34px; color: #fff; }
+#tutorial .tut-p { margin: 0 0 14px; font-size: 17px; line-height: 1.5; color: var(--ink); }
+#tutorial .tut-keys { display: grid; grid-template-columns: auto 1fr; gap: 7px 18px; margin: 0 0 16px; font-size: 12px; }
+#tutorial .tut-keys dt { color: var(--amber); white-space: nowrap; } #tutorial .tut-keys dd { margin: 0; color: var(--ink); text-transform: none; letter-spacing: 0.04em; }
+#tutorial .tut-foot { display: flex; gap: 10px; align-items: center; }
+#tutorial .tut-dots { display: flex; gap: 6px; margin-right: auto; } #tutorial .tut-dots i { width: 7px; height: 7px; background: var(--rule); } #tutorial .tut-dots i.on { background: var(--amber); }
+#tutorial .tut-back:disabled { opacity: 0.35; cursor: default; }
+#tutorial .tut-next { border-color: var(--amber); color: var(--amber); }
+/* in space the key strip sits clear of the speed buttons, and fades like the rest */
+#hints { left: 370px; right: 300px; transform: none; justify-content: center; flex-wrap: wrap; row-gap: 6px; white-space: normal; bottom: 30px; transition: opacity 0.8s ease; }
+#hints span { white-space: nowrap; }
+@media (max-width: 1000px) { #hints { display: none; } }
+body.calm #hints { opacity: 0; }

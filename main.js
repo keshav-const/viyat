@@ -18,6 +18,7 @@ import { createAmbience } from './ambience.js';
 import { fxTime } from './fx.js';
 import { installMaker } from './maker.js';
 import { createGames } from './games/index.js';
+import { createTutorial } from './tutorial.js';
 import { createMusic } from './music.js';
 
 const Q = new URLSearchParams(location.search);
@@ -126,6 +127,7 @@ const sky = new THREE.Group(); scene.add(sky);
 }
 // the maker's marks: console, metadata, the star's card, Luna's shelves, credits (type his name) and his initials in the sky
 // the games (cricket on the Ground, penalties in the Grand Arena, a quiz at each place) and the journal of tasks (J)
+const tutorial = createTutorial(); // made first, so while it is open it has the keys before anything else
 const games = createGames({ toast });
 const maker = installMaker({ sky, toast, onCredits: () => games.tasks.tick('credits') });
 
@@ -403,6 +405,8 @@ document.getElementById('help-keys').addEventListener('click', (e) => { const on
 document.getElementById('rebind-reset').addEventListener('click', () => { BIND = {}; rebuildBinds(); drawRebind(); });
 function toggleHelp(on = helpEl.hidden) { helpEl.hidden = !on; if (on) document.getElementById('help-x').focus(); }
 document.getElementById('help-x').addEventListener('click', () => toggleHelp(false));
+document.getElementById('help-tut').addEventListener('click', () => { toggleHelp(false); tutorial.open(0); });
+document.getElementById('btn-help').addEventListener('click', (e) => { toggleHelp(); e.currentTarget.blur(); });
 helpEl.addEventListener('click', (e) => { if (e.target === helpEl) toggleHelp(false); });
 // a gamepad (standard layout) on a surface: sticks to move and look, buttons pressed or held as the matching keys
 const PAD_TAP = { 1: 'KeyE', 2: 'KeyQ', 3: 'KeyH', 4: 'KeyG', 5: 'KeyC', 8: 'KeyM', 12: 'KeyF', 13: 'KeyB', 14: 'KeyZ', 15: 'KeyY' };
@@ -442,6 +446,7 @@ addEventListener('keydown', (e) => {
       else if (s.st.phase === 'drive' && !s.drive()) { s.st.lander.msg = 'Slow down to get out'; s.st.lander.msgT = 2; }
     }
     if (e.code === 'KeyR' && !e.repeat && s.st.phase === 'walk') { games.play(s, s.st.poi); return; } // play what is here
+    if (e.code === 'KeyI' && !e.repeat) { cardOpen = !cardOpen; calmAt = performance.now(); return; } // read more about the place
     if (e.code === 'KeyF' && !e.repeat) summonRover();
     if (e.code === 'KeyX' && !e.repeat) s.sit(); // sit on a seat nearby, or get up
     if (e.code === 'KeyH' && !e.repeat) s.lights(); // helmet lamp level, or the rover's beam
@@ -645,6 +650,7 @@ function updateLuna(dt) {
   lunaTick -= dt; if (lunaTick > 0) return; lunaTick = 0.25;
   const tr = music.now, on = audio.mode === 2 && music.m, f = tr.pos / tr.dur;
   drawLuna(on ? f : 0.5);
+  document.getElementById('luna').classList.toggle('quiet', !on); // with no music Luna is only the moon
   setText(document.getElementById('luna-k'), on ? 'Composing · live' : 'Luna · music off');
   setText(document.getElementById('luna-track'), on ? tr.title : 'N · turn the music on');
   setText(document.getElementById('lp-track'), on ? tr.title : 'Off · press N until Sound says Music');
@@ -701,6 +707,7 @@ function updateAudio() {
 function boardIfNeeded() {
   document.getElementById('mc').hidden = true;
   initAudio(); if (audio.ctx && audio.ctx.state === 'suspended') audio.ctx.resume();
+  if (!Q.has('shot')) tutorial.firstTime(); // the first time aboard: the tutorial (skip it, or replay it from the help sheet)
 }
 tap('board', () => { boardIfNeeded(); flight.view = 'chase'; camInit = false; document.body.classList.remove('inspecting'); });
 
@@ -868,6 +875,16 @@ async function leaveInterior() {
   await fade(0, 700); WORLD.busy = false;
 }
 const worldEls = { t: document.getElementById('w-title'), s: document.getElementById('w-sub'), p: document.getElementById('w-prompt'), h: document.getElementById('w-hint'), card: document.getElementById('w-card'), ct: document.getElementById('w-card-t'), cx: document.getElementById('w-card-x') };
+// the HUD keeps quiet: the key hints, the second and third lines of the sun panel and a place's card fade once nothing has
+// changed for a few seconds, and come back when something does (or the pointer goes to them)
+let cardFor = null, cardOpen = false, calmKey = '', calmAt = 0;
+const cardMore = document.createElement('p'); cardMore.id = 'w-card-m'; cardMore.className = 'mono small'; document.getElementById('w-card').append(cardMore);
+cardMore.addEventListener('click', () => { cardOpen = !cardOpen; calmAt = performance.now(); });
+function calmHud(key) {
+  const now = performance.now(); if (key !== calmKey) { calmKey = key; calmAt = now; }
+  document.body.classList.toggle('calm', now - calmAt > 7000 && !cardOpen);
+}
+addEventListener('pointermove', (e) => { if (e.clientX < 780 && (e.clientY < 520 || e.clientY > innerHeight - 460)) calmAt = performance.now(); }, { passive: true });
 function updateWorldHUD() {
   let poi = null;
   if (WORLD.mode === 'surface') {
@@ -905,7 +922,14 @@ function updateWorldHUD() {
     setText(worldEls.h, 'W A S D walk · drag to look · I or Esc to leave');
     poi = st.near && !st.near.hatch ? st.near : null;
   }
-  worldEls.card.hidden = !poi; if (poi) { setText(worldEls.ct, poi.name); setText(worldEls.cx, poi.text); }
+  worldEls.card.hidden = !poi;
+  if (poi) { // the place's name and its line; what its theme holds right now only when asked for (I)
+    if (cardFor !== poi.name) { cardFor = poi.name; cardOpen = false; }
+    const more = poi.more !== undefined ? poi.more : null;
+    setText(worldEls.ct, poi.name); setText(worldEls.cx, more === null && poi.base === undefined ? poi.text : poi.base);
+    setText(cardMore, more ? (cardOpen ? more : `I · read more`) : ''); cardMore.classList.toggle('open', cardOpen && !!more);
+  }
+  calmHud(`${WORLD.mode}|${WORLD.mode === 'surface' && WORLD.surface.st ? WORLD.surface.st.phase : ''}|${poi ? poi.name : ''}|${worldEls.p.textContent}`);
   if (WORLD.mode === 'surface') games.hud(WORLD.surface, poi); // the R button, and places ticked in the journal
   updateSurfaceLabels(); updateScan(); updateCompass(); updateRoverHud(); updatePlanetCard(); watchMessages();
 }
@@ -1060,7 +1084,7 @@ function updatePlanetCard() {
   const landed = s.st.phase === 'walk' || s.st.phase === 'drive' || (s.st.phase === 'pilot' && s.st.lander && s.st.lander.landed);
   if (!pc.shown && landed && !WORLD.busy && !s.loading) { // once the ground has streamed in and the fade is over
     const b = BODIES.find((x) => x.key === s.key) || (WORLD.site && WORLD.site.body); if (!b) return;
-    pc.shown = true; pc.t = performance.now(); maker.arrivalTrivia(b.key); games.tasks.arrive(b.key);
+    pc.shown = true; pc.t = performance.now(); games.tasks.arrive(b.key);
     const [title, text] = INFO[b.key](), deg = (r) => `${Math.round(Math.abs(r) * 180 / Math.PI)}°`, min = (sec) => sec >= 7200 ? `${+(sec / 3600).toFixed(1)} h` : `${Math.round(sec / 60)} min`;
     setText(document.getElementById('pc-k'), `Arrived · ${b.what}`);
     setText(document.getElementById('pc-t'), title);
@@ -1537,7 +1561,7 @@ function frame(now) {
     step(dt); measureThrust(dt); updateSeparation(dt); updateCamera(dt); updateStreaks(dt, ship.speed, flight.warp);
     animateVessel(ship.mesh, thrust.main, thrust.torque, thrust.force, clock.value, flight.warp);
     adaptToStar(camera.position);
-    updateMarkers(); updateHUD(); updateDockGuide(); updateStarCard(); if (maker.gaze(camera)) games.tasks.tick('stars');
+    updateMarkers(); updateHUD(); updateDockGuide(); updateStarCard(); calmHud(`space|${flight.mode}|${flight.target ? flight.target.name : ''}|${flight.view}`); if (maker.gaze(camera)) games.tasks.tick('stars');
   }
   updateLuna(dt); updateAudio();
   { const P = pipeline(); P.r.info.autoReset = false; P.r.info.reset(); P.composer.render(dt); }

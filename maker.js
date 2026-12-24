@@ -4,7 +4,7 @@
 // what it does is make the authorship visible everywhere a copy would show it: the console, the page's metadata,
 // the star at the centre of the system, the boards in the worlds, a credits screen, and his initials in the sky.
 import * as THREE from 'three';
-import { MAKER, MAKER_HANDLE, subscribe, current, trivia, ago, lead } from './content.js';
+import { MAKER, MAKER_HANDLE, subscribe, current, ago, lead } from './content.js';
 
 const URL_GH = `https://github.com/${MAKER_HANDLE}`;
 // "Viyat · Keshav Laddha · keshav-const", spelled out as character codes so a find-and-replace on the name misses it
@@ -51,15 +51,6 @@ export function lunaShelves() {
     row.children[0].textContent = label;
     const v = row.children[1];
     subscribe(key, (f) => { const it = f.items[f.i % f.items.length]; v.textContent = !it ? '…' : key === 'onthisday' ? `${it.title}: ${lead(it.text, 120)}` : it.title; v.title = it ? lead(it.text, 300) : ''; });
-  });
-}
-
-// ---------- a question on arriving at a world, its answer a little later ----------
-export function arrivalTrivia(world, toast) {
-  trivia(world).then((q) => {
-    if (!q) return;
-    setTimeout(() => toast(`Question · ${q.q}`, { keep: true, ms: 9000 }), 2500);
-    setTimeout(() => toast(`Answer · ${q.a}`, { keep: true, ms: 6000 }), 11500);
   });
 }
 
@@ -131,5 +122,5 @@ export function installMaker({ sky, toast, onCredits: oc }) {
   // found: the view held on the initials (within about 4 degrees) for a second and a half
   let held = 0, lastT = 0; const _f = new THREE.Vector3();
   const gaze = (camera) => { const now = performance.now(), dt = Math.min(0.2, (now - lastT) / 1000); lastT = now; camera.getWorldDirection(_f); held = _f.dot(INITIALS_DIR) > 0.9975 ? held + dt : 0; if (held > 1.5) { held = -1e9; toast('Found · his initials, written in the stars', { keep: true, ms: 3500 }); return true; } return false; };
-  return { arrivalTrivia: (world) => arrivalTrivia(world, toast), current, gaze };
+  return { current, gaze };
 }

@@ -230,6 +230,15 @@ All of them allow requests from a browser (CORS) and need no key. Answers are ca
 asked one request at a time, a source that fails is asked again later (15 s, 45 s, 2 min, then every 5 min), and
 offline a board shows the names of what it would read about. The topic lists are at the top of `content.js`.
 
+## A quiet screen, a tutorial, every key
+
+- **The tutorial**: six short cards the first time you board (Skip tutorial, or replay it from the help sheet).
+- **The HUD keeps quiet**: the key hints, the sun panel's detail and a place's card fade once nothing has changed
+  for seven seconds, and come back when something does (or the pointer goes to them). A place's card shows its name
+  and one line; what its theme holds right now opens with **I** (or a click on *read more*). With a keyboard the
+  action row shows only what matters where you stand; with no music playing, Luna is only the moon.
+- **Help** (**?** or the ? button): every key in every mode, the games and quizzes included, and *Change keys*.
+
 ## Games, quizzes and tasks
 
 On foot, **R** plays what is where you stand, and **J** opens the journal.

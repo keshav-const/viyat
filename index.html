@@ -92,14 +92,14 @@
 <aside id="scan-card" hidden aria-live="polite"><span class="mono small sc-k" id="sc-k"></span><h3 id="sc-t"></h3><dl class="mono" id="sc-d"></dl><p class="mono dim small" id="sc-w"></p></aside>
 <div id="scan-ring" hidden aria-hidden="true"><i></i><i></i><span class="mono small">Scanning</span></div>
 <div id="help" hidden role="dialog" aria-modal="true" aria-labelledby="help-t"><div class="help-in">
-  <header><div style="flex:1"><span class="mono small dim">Controls</span><h2 id="help-t">What every key does</h2></div><button type="button" id="help-keys" aria-pressed="false">Change keys</button><button type="button" id="help-x" aria-label="Close">Close · ?</button></header>
+  <header><div style="flex:1"><span class="mono small dim">Controls</span><h2 id="help-t">What every key does</h2></div><button type="button" id="help-tut">Tutorial</button><button type="button" id="help-keys" aria-pressed="false">Change keys</button><button type="button" id="help-x" aria-label="Close">Close · ?</button></header>
   <div id="rebind" hidden><p class="mono small dim">On a planet: click a key, then press the new one (Esc cancels). A key already in use swaps over. <button type="button" id="rebind-reset">Reset all</button></p><div class="rb-cols" id="rebind-list"></div></div>
   <div class="help-cols">
     <section><h3 class="mono">On foot</h3><dl>
       <dt>W A S D</dt><dd>Walk (Shift: run)</dd><dt>Space</dt><dd>Jump · again in the air: jetpack</dd><dt>Q</dt><dd>Scan what is in view</dd><dt>E</dt><dd>Drive the rover · board the lander</dd>
       <dt>X</dt><dd>Sit down · stand up</dd><dt>H</dt><dd>Helmet lamp: auto, low, medium, high, off</dd><dt>G</dt><dd>Plant · pick up a beacon</dd><dt>Z</dt><dd>Wave</dd>
       <dt>F</dt><dd>Call the rover</dd><dt>B</dt><dd>Back to the lander</dd><dt>T</dt><dd>Leave the planet</dd><dt>C</dt><dd>First / third person</dd>
-      <dt>O</dt><dd>Photo mode</dd><dt>Y</dt><dd>Next weather</dd><dt>M</dt><dd>Place labels</dd><dt>Drag</dt><dd>Look round · scroll to zoom</dd></dl></section>
+      <dt>O</dt><dd>Photo mode</dd><dt>Y</dt><dd>Next weather</dd><dt>M</dt><dd>Place labels</dd><dt>R</dt><dd>Play what is here (game · quiz)</dd><dt>I</dt><dd>Read more about this place</dd><dt>J</dt><dd>Journal of tasks</dd><dt>Drag</dt><dd>Look round · scroll to zoom</dd></dl></section>
     <section><h3 class="mono">Rover</h3><dl>
       <dt>W / S</dt><dd>Drive · reverse</dd><dt>A / D</dt><dd>Steer</dd><dt>Shift</dt><dd>Fast</dd><dt>Space</dt><dd>Brake</dd><dt>H</dt><dd>Dipped · high beam</dd><dt>Q</dt><dd>Scan</dd><dt>E</dt><dd>Get out (when slow)</dd></dl>
       <h3 class="mono">Lander</h3><dl>
@@ -110,8 +110,18 @@
       <h3 class="mono">Gamepad</h3><dl>
       <dt>Sticks</dt><dd>Move · look</dd><dt>A · B</dt><dd>Jump / jetpack · use</dd><dt>X · Y</dt><dd>Scan · lamp</dd><dt>LB · RB</dt><dd>Beacon · view</dd><dt>LT · RT</dt><dd>Run · boost</dd>
       <dt>D-pad</dt><dd>Rover · lander · wave · weather</dd><dt>Back · Start</dt><dd>Labels · this help</dd></dl></section>
+    <section><h3 class="mono">Cricket · the Ground</h3><dl>
+      <dt>A D · ← → · mouse</dt><dd>Aim the shot</dd><dt>Shift</dt><dd>Hit it in the air</dd><dt>Space · click</dt><dd>Swing (timing is everything)</dd><dt>X</dt><dd>Bat right- or left-handed</dd><dt>Esc</dt><dd>Leave</dd></dl>
+      <h3 class="mono">Penalties · the Grand Arena</h3><dl>
+      <dt>Mouse · A D W S</dt><dd>Aim in the goal</dd><dt>Hold Space · mouse</dt><dd>Power; let go to shoot</dd><dt>Esc</dt><dd>Leave</dd></dl>
+      <h3 class="mono">Quizzes</h3><dl>
+      <dt>1 – 4 · click</dt><dd>Answer</dd><dt>R</dt><dd>Again (at the end)</dd><dt>Esc</dt><dd>Leave</dd></dl></section>
+    <section><h3 class="mono">Mission Control</h3><dl>
+      <dt>W A S D</dt><dd>Walk · Shift: sprint</dd><dt>E</dt><dd>Back to the vessel (at the hatch)</dd><dt>I · Esc</dt><dd>Leave</dd></dl>
+      <h3 class="mono">Everywhere</h3><dl>
+      <dt>?</dt><dd>This help</dd><dt>N</dt><dd>Sound: vacuum, ambience, music, off</dd><dt>L</dt><dd>Luna: open, small, hidden</dd><dt>J</dt><dd>Journal of tasks</dd><dt>P</dt><dd>Graphics level</dd></dl></section>
   </div>
-  <p class="mono small dim">Everywhere: P graphics · N sound · L Luna · ? this help</p>
+  <p class="mono small dim">Keys on a planet can be changed (Change keys). The tutorial can be replayed any time (Tutorial).</p>
 </div></div>
 <div id="compass" class="mono" hidden aria-hidden="true"><div class="cmp-win"><div id="cmp-tape"></div><div id="cmp-pips"></div><i class="cmp-mark"></i></div><span id="cmp-read"></span></div>
 <aside id="planet-card" hidden aria-live="polite"><button type="button" id="pc-x" aria-label="Close">×</button><span class="mono small pc-k" id="pc-k"></span><h3 id="pc-t"></h3><dl class="mono" id="pc-d"></dl><p class="mono dim small" id="pc-w"></p></aside>
@@ -155,6 +165,7 @@
   <button type="button" id="btn-inspect">Inspect · V</button>
   <button type="button" id="btn-home">Mission Control · H</button>
   <button type="button" id="btn-sound">Sound: Ambience · N</button>
+  <button type="button" id="btn-help" aria-label="Help: every key">?</button>
   <button type="button" id="btn-gfx">Graphics: Auto · P</button>
 </nav>
 

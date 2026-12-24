@@ -167,17 +167,19 @@ const PLACE_FEED = { 'The Fort': 'fort', 'The river': 'books', 'Russet forest': 
 export function livePlace(p) {
   const key = PLACE_FEED[p.name]; if (!key) return p;
   const base = String(p.text).replace(/\s*\[(CONTENT|LIVE DATA)[^\]]*\]\s*/g, '').trim();
+  const baseLine = base.replace(/\s+[^.]*:$/, ''); // a line that only led into the live part ("The great grounds of the game:") goes
   feed(key);
-  Object.defineProperty(p, 'text', {
-    configurable: true, enumerable: true,
-    get() {
-      const it = current(key); if (!it || !feeds.get(key).live) return base;
-      if (key === 'github') return `${base} Last signal from ${MAKER_HANDLE}: ${it.title}${it.lang ? ` (${it.lang})` : ''}, pushed ${ago(it.date)}.`;
-      if (key === 'news') return `${base} On the wire: ${it.title}.`;
-      if (key === 'launches') return `${base} Next launch: ${it.title}${it.date ? `, ${new Date(it.date).toUTCString().slice(5, 22)} UTC` : ''}.`;
-      return `${base} ${it.title}: ${lead(it.text, 200)}`;
-    },
-  });
+  // more: what the theme's feed holds right now (shown only when asked for, I); text: the line and that, for the scan
+  const more = () => {
+    const it = current(key); if (!it || !feeds.get(key).live) return null;
+    if (key === 'github') return `Last signal from ${MAKER_HANDLE}: ${it.title}${it.lang ? ` (${it.lang})` : ''}, pushed ${ago(it.date)}.`;
+    if (key === 'news') return `On the wire: ${it.title}.`;
+    if (key === 'launches') return `Next launch: ${it.title}${it.date ? `, ${new Date(it.date).toUTCString().slice(5, 22)} UTC` : ''}.`;
+    return `${key === 'grounds' ? 'One of the great grounds · ' : ''}${it.title}: ${lead(it.text, 260)}`;
+  };
+  Object.defineProperty(p, 'base', { value: baseLine, configurable: true, enumerable: true });
+  Object.defineProperty(p, 'more', { get: more, configurable: true, enumerable: true });
+  Object.defineProperty(p, 'text', { get() { const m = more(); return m ? `${baseLine} ${m}` : baseLine; }, configurable: true, enumerable: true });
   return p;
 }
 
