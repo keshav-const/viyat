@@ -14,6 +14,7 @@ import { buildRover, createRoverSim, poseRover, SEAT } from './rover.js';
 import { createWater } from './water.js';
 import { ATMO, installAtmosphere } from './atmosphere.js';
 import { motes as fxMotes, flames, plume } from './fx.js';
+import { livePlace } from './content.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 // fast raycasts against the buildings' real geometry (the third-person camera stops in front of walls)
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast;
@@ -347,7 +348,7 @@ function lattice(g, x, y, z, w, h, m, step = 8) {
   for (let k = 0; k < h / step; k++) { const yy = y + k * step + step / 2; for (const r of [0, Math.PI / 2]) { const b = box(g, w * 1.4, 0.3, 0.3, m, x, yy, z, r); b.rotation.z = Math.atan2(step, w) * (k % 2 ? 1 : -1); } }
 }
 
-// ---------- features per world. Returns places you can visit, with placeholder content ----------
+// ---------- features per world. Returns places you can visit; what they say is read live (content.js) ----------
 function features(key, W, root, colliders, lamps, at, use, tick) {
   makeMaterials();
   if (BUILD[key]) { const ctx = { root, at, colliders, lamps, ...use }; const kit = createKit(ctx);
@@ -388,9 +389,9 @@ function features(key, W, root, colliders, lamps, at, use, tick) {
     for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; cyl(F, 0.5, 0.8, 30, MAT.alu, Math.cos(a) * 120, 15, Math.sin(a) * 120, 8); const l = new THREE.Mesh(new THREE.BoxGeometry(4, 2.5, 0.5), glowM(8, 7.5, 6.5)); l.position.set(Math.cos(a) * 120, 31, Math.sin(a) * 120); l.lookAt(F.position.clone().setY(T_FY + 31)); F.add(l); }
     for (let k = 0; k < 6; k++) { const r = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 8), glowM(9, 0.8, 0.5)); r.position.set(5, 10 + k * 16, 5); F.add(r); lamps.push({ m: r, kind: 'beacon', phase: k * 0.13 }); }
     colliders.push({ x: fx, z: fz, r: 10, top: T_FY + 100 }, { x: fx + 18, z: fz, r: 6, top: T_FY + 76 }, { x: fx - 70, z: fz + 40, r: 42, top: T_FY + 24 });
-    return [{ name: 'The Workshop', x: hx, z: hz, r: 40, text: 'Engineering and software. Each project would be a bay in this hangar: what it is, how it was built, where it runs. [CONTENT — from your repositories]' },
-      { name: 'Antenna mast', x: mx, z: mz, r: 20, text: 'Live activity from GitHub would be received here. [LIVE DATA — needs the GitHub API, to be confirmed]' },
-      { name: 'The Foundry', x: fx, z: fz, r: 140, text: 'Larger work: systems, infrastructure and what has been shipped. [CONTENT — from your repositories]' }];
+    return [{ name: 'The Workshop', x: hx, z: hz, r: 40, text: 'Engineering and software: a great piece of engineering in each bay of this hangar.' },
+      { name: 'Antenna mast', x: mx, z: mz, r: 20, text: 'Live activity from GitHub is received here.' },
+      { name: 'The Foundry', x: fx, z: fz, r: 140, text: 'Larger work: systems, infrastructure and what is being shipped to orbit.' }];
   }
   if (key === 'ekatva') {
     const stone = std({ map: sandstoneTex(), roughness: 0.85 });
@@ -418,11 +419,11 @@ function features(key, W, root, colliders, lamps, at, use, tick) {
     box(A, 30, 2, 2.4, stone, 0, 11, -20);
     for (let i = 0; i < 8; i++) { const a = -Math.PI * 0.6 + i / 7 * Math.PI * 1.2; const t = new THREE.Mesh(new THREE.SphereGeometry(0.35, 8, 6), glowM(5, 2.4, 0.8)); t.position.set(Math.sin(a) * 74, 17, Math.cos(a) * 74); A.add(t); lamps.push({ m: t, flicker: true }); }
     colliders.push({ x: ax, z: az, r: 75, wall: true, top: E_AY + 17 });
-    return [{ name: 'The Fort', x: fx, z: fz, r: 75, text: 'History, heritage, and the forts and architecture of Rajasthan. [CONTENT — you supply]' },
-      { name: 'The river', x: RIVER(-60), z: -60, r: 40, text: 'Books, read and reading, along the slow water. [CONTENT — you supply]' },
+    return [{ name: 'The Fort', x: fx, z: fz, r: 75, text: 'History, heritage, and the forts and architecture of Rajasthan.' },
+      { name: 'The river', x: RIVER(-60), z: -60, r: 40, text: 'Books, read and reading, along the slow water.' },
       ...[['The ford', FORDS[0]], ['The upper ford', FORDS[1]], ['The lower ford', FORDS[2]]].map(([name, z]) => ({ name, x: RIVER(z), z, r: 35, text: 'A shallow crossing: the rover can drive through here. Elsewhere the river is deep enough to float in, the current carries you downstream, and the banks are too steep to climb out.' })),
-      { name: 'Russet forest', x: 60, z: 140, r: 60, text: 'Mythology and philosophy. [CONTENT — you supply]' },
-      { name: 'The Amphitheatre', x: ax, z: az, r: 110, text: 'Cinema and music. [CONTENT — you supply]' }];
+      { name: 'Russet forest', x: 60, z: 140, r: 60, text: 'Mythology and philosophy.' },
+      { name: 'The Amphitheatre', x: ax, z: az, r: 110, text: 'Cinema and music.' }];
   }
   if (key === 'arena') {
     const [gx, gz] = GROUND; const gy = A_GY + 0.05;
@@ -474,9 +475,9 @@ function features(key, W, root, colliders, lamps, at, use, tick) {
     const sp2 = new THREE.SpotLight(0xfff0dc, 40000, 600, 0.9, 0.7, 2); sp2.position.set(0, 200, 0); sp2.target.position.set(0, 0, 0); S.add(sp2, sp2.target); lamps.push({ light: sp2, day: 10000, night: 40000 });
     const bsign = new THREE.Mesh(new THREE.PlaneGeometry(90, 9), label('THE GRAND ARENA', { w: 1024, h: 102, size: 74, color: '#f4efe6' })); bsign.position.set(0, 80, -236); S.add(bsign);
     colliders.push({ x: bx, z: bz, r: 290, wall: true, top: A_BY + 76 });
-    return [{ name: 'The Ground', x: gx, z: gz, r: 90, text: 'Cricket: matches, teams and players, under lights that never go off. [LIVE DATA — needs a cricket data API, to be confirmed]' },
-      { name: 'The Pavilion', x: gx, z: gz - 104, r: 25, text: 'The records room: scores, tournaments and statistics. [CONTENT — you supply]' },
-      { name: 'The Grand Arena', x: bx, z: bz, r: 320, text: 'The big occasions: tournaments and the sport you follow beyond cricket. [CONTENT — you supply]' }];
+    return [{ name: 'The Ground', x: gx, z: gz, r: 90, text: 'Cricket: matches, teams and players, under lights that never go off. The great grounds of the game:' },
+      { name: 'The Pavilion', x: gx, z: gz - 104, r: 25, text: 'The records room: scores, tournaments and statistics.' },
+      { name: 'The Grand Arena', x: bx, z: bz, r: 320, text: 'The big occasions: tournaments and the sport you follow beyond cricket.' }];
   }
   // cosmos
   const [ox, oz] = OBS; const oy = 13;
@@ -507,9 +508,9 @@ function features(key, W, root, colliders, lamps, at, use, tick) {
   const cable = new THREE.LineBasicMaterial({ color: 0x9aa0a6 });
   for (let k = 0; k < 3; k++) { const a = k / 3 * Math.PI * 2; const g2 = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(Math.cos(a) * 300, 170, Math.sin(a) * 300), new THREE.Vector3(Math.cos(a) * 18, 150, Math.sin(a) * 18)]); T.add(new THREE.Line(g2, cable)); }
   for (let k = 0; k < 3; k++) { const r = new THREE.Mesh(new THREE.SphereGeometry(0.8, 10, 8), glowM(9, 0.8, 0.5)); const a = k / 3 * Math.PI * 2; r.position.set(Math.cos(a) * 300, 172, Math.sin(a) * 300); T.add(r); lamps.push({ m: r, kind: 'beacon', phase: k * 0.3 }); }
-  return [{ name: 'The Observatory', x: ox, z: oz, r: 35, text: 'Astronomy: celestial objects, catalogues and images. [CONTENT — you supply]' },
-    { name: 'The Array', x: 124, z: -178, r: 60, text: 'Space missions and live feeds would arrive here. [LIVE DATA — e.g. NASA APIs, to be confirmed]' },
-    { name: 'The Great Telescope', x: sx, z: sz, r: 320, text: 'Deep-sky observing: the objects you follow and the images you make. [CONTENT — you supply]' }];
+  return [{ name: 'The Observatory', x: ox, z: oz, r: 35, text: 'Astronomy: celestial objects, catalogues and images.' },
+    { name: 'The Array', x: 124, z: -178, r: 60, text: 'Space missions and live feeds arrive here.' },
+    { name: 'The Great Telescope', x: sx, z: sz, r: 320, text: 'Deep-sky observing: the objects you follow and the images you make.' }];
 }
 
 // ---------- vegetation and rocks per world ----------
@@ -583,7 +584,7 @@ export function createSurface(renderer, key, opts = {}) {
   const tick = () => new Promise((r) => setTimeout(r, 0));
   const built = (async () => {
     await tick();
-    pois.push(...await features(key, W, scene, colliders, lamps, at, { boxes, floors, zones, seats }, tick));
+    pois.push(...(await features(key, W, scene, colliders, lamps, at, { boxes, floors, zones, seats }, tick)).map(livePlace)); // places read their theme live (content.js)
     vehicleSolids.push(...colliders.filter((c) => c.top !== undefined));
     // what the camera cannot pass through: the buildings' opaque meshes, each given a bounds tree a few at a time
     const solids = []; scene.traverse((o) => { if (!o.userData.building) return; o.traverse((m) => { if (m.isMesh && !m.isInstancedMesh && m.geometry.index !== null || (m.isMesh && !m.isInstancedMesh && m.geometry.attributes.position)) { const mt = m.material; if (!mt || mt.transparent || mt.isShaderMaterial || mt.isMeshBasicMaterial) return; if (m.geometry.attributes.position.count < 3) return; solids.push(m); } }); });

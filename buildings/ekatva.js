@@ -3,9 +3,9 @@
 import * as THREE from 'three';
 import { FORT, AMPHI, RIVER, FORDS, E_AY } from '../fields.js';
 import { archPoints } from './kit.js';
+import { subscribe, picture, cover, wrap, lead } from '../content.js';
 
 const PI = Math.PI;
-const C = '[CONTENT — you supply]';
 
 // ---------- geometry helpers ----------
 // a triangle soup with explicit normals; quads are wound to face their normal
@@ -57,12 +57,27 @@ function merlonGeo(every = 1.6, h = 1.4, thick = 0.7) {
   const g = new THREE.ExtrudeGeometry(s, { depth: thick, bevelEnabled: false, curveSegments: 4 }); g.translate(0, 0, -thick / 2); return g;
 }
 
-// a placeholder board
-function board(text, w, h) {
+// the board in the side chamber: forts and palaces, read live (content.js), turning every forty seconds; its
+// footer carries the maker's mark
+function liveBoard(key, w, h) {
   const c = document.createElement('canvas'); c.width = 1024; c.height = Math.round(1024 * h / w); const x = c.getContext('2d');
-  x.fillStyle = '#2a1c12'; x.fillRect(0, 0, c.width, c.height); x.strokeStyle = '#c9a050'; x.lineWidth = 14; x.strokeRect(20, 20, c.width - 40, c.height - 40);
-  x.fillStyle = '#f0dcb0'; x.font = '600 64px Georgia, serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, c.width / 2, c.height / 2);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  const W = c.width, H = c.height;
+  const paint = (it, im) => {
+    x.fillStyle = '#2a1c12'; x.fillRect(0, 0, W, H); x.strokeStyle = '#c9a050'; x.lineWidth = 14; x.strokeRect(20, 20, W - 40, H - 40);
+    x.lineWidth = 3; x.strokeRect(38, 38, W - 76, H - 76);
+    let tx = 70; const tw0 = W - 140;
+    if (im) { cover(x, im, 64, 64, 360, H - 150); x.strokeStyle = '#c9a050'; x.lineWidth = 4; x.strokeRect(64, 64, 360, H - 150); tx = 456; }
+    const tw = tw0 - (tx - 70);
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.fillStyle = '#f0dcb0'; x.font = '600 50px Georgia, serif';
+    wrap(x, it ? it.title : 'The archive', tx, 120, tw, 56, 2);
+    x.fillStyle = '#e6d2a8'; x.font = '27px Georgia, serif';
+    wrap(x, it ? lead(it.text, 420) : '', tx, 200, tw, 36, 8);
+    x.fillStyle = '#b8955a'; x.font = '600 19px "JetBrains Mono", monospace'; x.textAlign = 'center';
+    x.fillText(`${it && it.src !== 'offline' ? 'FROM WIKIPEDIA' : 'THE ARCHIVE'}  ·  RAISED ON EKATVA BY KESHAV LADDHA`, W / 2, H - 52);
+    t.needsUpdate = true;
+  };
+  subscribe(key, (f) => { const it = f.items[f.i % f.items.length]; paint(it, null); if (it && it.img) picture(it.img, (im) => { if (f.items[f.i % f.items.length] === it) paint(it, im); }); });
   return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: t, roughness: 0.8, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 0.15 }));
 }
 
@@ -435,11 +450,11 @@ function buildFort(kit, lightsLeft) {
   B.box(EX1 - EX0 + 1.4, 0.04, EZ0 - EZ1, M.marble, ECX, YP, (EZ0 + EZ1) / 2);
   B.box(EX1 - EX0 + 1.4, 0.2, EZ0 - EZ1 + 1, M.darkWood, ECX, YE - 0.2, (EZ0 + EZ1) / 2);
   for (let j = 1; j < 6; j++) B.box(EX1 - EX0, 0.25, 0.2, M.wood, ECX, YE - 0.45, EZ0 - j * 3.33);
-  // niches with brass panels, a marble bench, a placeholder board
+  // niches with brass panels, a marble bench, the archive board
   for (const z of [-15.5, -20.5, -25.5, -29.5]) { B.arch(1.6, 2.6, 0.25, 0.1, M.sandFine, EX1 - 0.55, YP + 0.9, z, PI / 2); B.box(0.06, 2.0, 1.4, M.brass, EX1 - 0.52, YP + 1.0, z); }
   for (let i = 0; i < 3; i++) B.arch(2.0, 3.0, 0.25, 0.1, M.sandFine, EX0 + 2.2 + i * 4, YP + 0.6, EZ1 + 0.55);
   B.box(1.0, 0.5, 7, M.marbleWhite, EX1 - 1.4, YP, -22.5); B.solid(EX1 - 1.4, -22.5, 1.0, 7, 0, YP + 0.5);
-  { const b = board(C, 3.2, 1.8); b.position.set(ECX, YP + 2.6, EZ1 + 0.58); B.plain(b); }
+  { const b = liveBoard('fort', 3.2, 1.8); b.position.set(ECX, YP + 2.6, EZ1 + 0.58); B.plain(b); }
   lantern(F, M, ECX, YE - 0.45, -18, 1.2); lantern(F, M, ECX, YE - 0.45, -26, 1.2);
   if (lightsLeft.n-- > 0) B.light(ECX, YE - 2.4, -22, 0xffb878, 30, 12, 18, 0);
   B.zone(ECX, (EZ0 + EZ1) / 2, EX1 - EX0 - 0.5, EZ0 - EZ1 - 0.9, YE - 0.4, 0, 'The east chamber');
@@ -890,9 +905,9 @@ export default async function build(ctx, kit, tick = async () => {}) {
   const f = buildFort(kit, lightsLeft);
   await tick();
   const a = buildAmphi(kit, lightsLeft);
-  return [{ name: 'The Fort', x: f.x, z: f.z, r: 75, text: 'History, heritage, and the forts and architecture of Rajasthan. [CONTENT — you supply]' },
-    { name: 'The river', x: RIVER(-60), z: -60, r: 40, text: 'Books, read and reading, along the slow water. [CONTENT — you supply]' },
+  return [{ name: 'The Fort', x: f.x, z: f.z, r: 75, text: 'History, heritage, and the forts and architecture of Rajasthan.' },
+    { name: 'The river', x: RIVER(-60), z: -60, r: 40, text: 'Books, read and reading, along the slow water.' },
     ...[['The ford', FORDS[0]], ['The upper ford', FORDS[1]], ['The lower ford', FORDS[2]]].map(([name, z]) => ({ name, x: RIVER(z), z, r: 35, text: 'A shallow crossing: the rover can drive through here. Elsewhere the river is deep enough to float in, the current carries you downstream, and the banks are too steep to climb out.' })),
-    { name: 'Russet forest', x: 60, z: 140, r: 60, text: 'Mythology and philosophy. [CONTENT — you supply]' },
-    { name: 'The Amphitheatre', x: a.x, z: a.z, r: 110, text: 'Cinema and music. [CONTENT — you supply]' }];
+    { name: 'Russet forest', x: 60, z: 140, r: 60, text: 'Mythology and philosophy.' },
+    { name: 'The Amphitheatre', x: a.x, z: a.z, r: 110, text: 'Cinema and music.' }];
 }

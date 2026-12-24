@@ -3,6 +3,7 @@
 // the habitat, tank farm, solar field and antenna mast round the pad, and the Foundry, a launch complex 2.9 km out.
 // Throwaway sketch code.
 import * as THREE from 'three';
+import { subscribe, picture, cover, wrap, lead } from '../content.js';
 import { HANGAR, MAST, FOUNDRY, T_FY } from '../fields.js';
 import { MAT } from '../parts.js';
 
@@ -28,23 +29,35 @@ function textMat(text, { w = 1024, h = 128, size = 80, color = '#efe9dc', bg = n
   if (glow) { m.emissive = new THREE.Color(0xffffff); m.emissiveMap = t; m.userData.glow = glow; }
   return m;
 }
-// the bay displays: one atlas, a 512 x 288 cell per bay. Placeholder content only.
+// the bay displays: one atlas, a 512 x 288 cell per bay. Each bay reads a piece of engineering live (content.js):
+// a picture, its name and a few lines, turning every forty seconds; bays show different items of the same feed
 const CW = 512, CH = 288;
 function screenAtlas(n) {
-  const t = canvasTex(1024, 1024, (x) => {
+  const cell = (x, i, it, im) => {
+    const ox = (i % 2) * CW, oy = Math.floor(i / 2) * CH;
+    const g = x.createLinearGradient(0, oy, 0, oy + CH); g.addColorStop(0, '#0d2134'); g.addColorStop(1, '#06111c'); x.fillStyle = g; x.fillRect(ox, oy, CW, CH);
+    x.fillStyle = '#173d60'; x.fillRect(ox, oy, CW, 36); x.fillStyle = '#d0874a'; x.fillRect(ox, oy + 36, CW, 3);
+    x.textBaseline = 'middle'; x.font = '600 20px "JetBrains Mono", monospace'; x.fillStyle = '#d8ecff'; x.textAlign = 'left';
+    x.fillText(`BAY ${String(i + 1).padStart(2, '0')}`, ox + 16, oy + 18);
+    x.textAlign = 'right'; x.fillStyle = '#86aed0'; x.fillText('K. LADDHA WORKS', ox + CW - 16, oy + 18);
+    if (im) { cover(x, im, ox + 16, oy + 54, 200, 176); x.strokeStyle = 'rgba(140,190,240,0.5)'; x.lineWidth = 2; x.strokeRect(ox + 16, oy + 54, 200, 176); }
+    else { x.strokeStyle = 'rgba(140,190,240,0.4)'; x.setLineDash([7, 5]); x.lineWidth = 2; x.strokeRect(ox + 16, oy + 54, 200, 176); x.setLineDash([]); }
+    x.textAlign = 'left'; x.textBaseline = 'alphabetic'; x.fillStyle = '#ffd7a6'; x.font = '600 21px "JetBrains Mono", monospace';
+    const lines = wrap(x, it ? it.title.toUpperCase() : 'STANDING BY', ox + 232, oy + 76, 262, 25, 2);
+    x.fillStyle = '#bcd6ee'; x.font = '15px "JetBrains Mono", monospace';
+    wrap(x, it ? lead(it.text, 300) : '', ox + 232, oy + 82 + lines * 25, 262, 19, 7 - lines);
+    x.fillStyle = '#86aed0'; x.font = '13px "JetBrains Mono", monospace';
+    x.fillText(it && it.src !== 'offline' ? 'SOURCE · WIKIPEDIA' : 'OFFLINE · NAME ONLY', ox + 16, oy + 262);
+    x.strokeStyle = 'rgba(0,0,0,0.25)'; x.lineWidth = 1; for (let k = 0; k < CH; k += 3) { x.beginPath(); x.moveTo(ox, oy + k); x.lineTo(ox + CW, oy + k); x.stroke(); }
+  };
+  const t = canvasTex(1024, 1024, (x) => { for (let i = 0; i < n; i++) cell(x, i, null, null); });
+  const x = t.image.getContext('2d');
+  subscribe('eng', (f) => {
     for (let i = 0; i < n; i++) {
-      const ox = (i % 2) * CW, oy = Math.floor(i / 2) * CH;
-      const g = x.createLinearGradient(0, oy, 0, oy + CH); g.addColorStop(0, '#0d2134'); g.addColorStop(1, '#06111c'); x.fillStyle = g; x.fillRect(ox, oy, CW, CH);
-      x.fillStyle = '#173d60'; x.fillRect(ox, oy, CW, 36); x.fillStyle = '#d0874a'; x.fillRect(ox, oy + 36, CW, 3);
-      x.textBaseline = 'middle'; x.font = '600 20px "JetBrains Mono", monospace'; x.fillStyle = '#d8ecff'; x.textAlign = 'left';
-      x.fillText(`BAY ${String(i + 1).padStart(2, '0')}`, ox + 16, oy + 18);
-      x.textAlign = 'right'; x.fillStyle = '#86aed0'; x.fillText('THE WORKSHOP', ox + CW - 16, oy + 18);
-      x.strokeStyle = 'rgba(140,190,240,0.4)'; x.setLineDash([7, 5]); x.lineWidth = 2;
-      x.strokeRect(ox + 16, oy + 54, 232, 150); x.strokeRect(ox + 262, oy + 54, 234, 68); x.strokeRect(ox + 262, oy + 136, 234, 68); x.setLineDash([]);
-      x.textAlign = 'center'; x.font = '500 19px "JetBrains Mono", monospace'; x.fillStyle = '#ffd7a6';
-      x.fillText('[CONTENT — from your repositories]', ox + CW / 2, oy + 244);
-      x.strokeStyle = 'rgba(0,0,0,0.25)'; x.lineWidth = 1; for (let k = 0; k < CH; k += 3) { x.beginPath(); x.moveTo(ox, oy + k); x.lineTo(ox + CW, oy + k); x.stroke(); }
+      const it = f.items.length ? f.items[(f.i + i) % f.items.length] : null; cell(x, i, it, null);
+      if (it && it.img) picture(it.img, (im) => { if (f.items[(f.i + i) % f.items.length] === it) { cell(x, i, it, im); t.needsUpdate = true; } });
     }
+    t.needsUpdate = true;
   });
   const m = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: t, emissiveIntensity: 1, roughness: 0.3 });
   m.userData.glow = [0.95, 1.25]; return m;
@@ -1336,7 +1349,7 @@ export default async function build(ctx, kit, tick = async () => {}) {
   await tick();
   foundry(ctx, kit, X);
   const [hx, hz] = HANGAR, [mx, mz] = MAST, [fx, fz] = FOUNDRY;
-  return [{ name: 'The Workshop', x: hx, z: hz, r: 40, text: 'Engineering and software. Each project would be a bay in this hangar: what it is, how it was built, where it runs. [CONTENT — from your repositories]' },
-    { name: 'Antenna mast', x: mx, z: mz, r: 20, text: 'Live activity from GitHub would be received here. [LIVE DATA — needs the GitHub API, to be confirmed]' },
-    { name: 'The Foundry', x: fx, z: fz, r: 140, text: 'Larger work: systems, infrastructure and what has been shipped. [CONTENT — from your repositories]' }];
+  return [{ name: 'The Workshop', x: hx, z: hz, r: 40, text: 'Engineering and software: a great piece of engineering in each bay of this hangar.' },
+    { name: 'Antenna mast', x: mx, z: mz, r: 20, text: 'Live activity from GitHub is received here.' },
+    { name: 'The Foundry', x: fx, z: fz, r: 140, text: 'Larger work: systems, infrastructure and what is being shipped to orbit.' }];
 }

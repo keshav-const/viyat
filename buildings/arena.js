@@ -2,6 +2,7 @@
 // Pavilion (red brick and white stone, with a walk-in Long Room) and the Grand Arena (a modern stadium bowl).
 // Everything is procedural: textures are drawn on canvases here, geometry is merged per material by the kit.
 import * as THREE from 'three';
+import { subscribe, picture, cover } from '../content.js';
 import { GROUND, GRAND, A_GY, A_BY } from '../fields.js';
 import { MAT } from '../parts.js';
 import { archPoints } from './kit.js';
@@ -112,22 +113,21 @@ const REG = {
 };
 const SERIF = 'Georgia, "Times New Roman", serif';
 function atlasTex() {
-  return tex(AT, AT, (x) => {
+  const t = tex(AT, AT, (x) => {
     x.fillStyle = '#222'; x.fillRect(0, 0, AT, AT); x.textAlign = 'center'; x.textBaseline = 'middle';
     // honours board: varnished mahogany, gilt border and lettering
     { const [X, Y, W, H] = REG.hon; const g = x.createLinearGradient(X, Y, X + W, Y + H); g.addColorStop(0, '#55291a'); g.addColorStop(1, '#2e160c'); x.fillStyle = g; x.fillRect(X, Y, W, H);
       for (let i = 0; i < 140; i++) { x.strokeStyle = `rgba(20,8,2,${rnd() * 0.25})`; x.beginPath(); const yy = Y + rnd() * H; x.moveTo(X, yy); x.bezierCurveTo(X + W / 3, yy + (rnd() - 0.5) * 10, X + W * 2 / 3, yy + (rnd() - 0.5) * 10, X + W, yy); x.stroke(); }
       x.strokeStyle = '#c9a24e'; x.lineWidth = 9; x.strokeRect(X + 16, Y + 16, W - 32, H - 32); x.lineWidth = 2.5; x.strokeRect(X + 34, Y + 34, W - 68, H - 68);
       x.fillStyle = '#e2c066'; x.font = `bold 58px ${SERIF}`; x.fillText('HONOURS', X + W / 2, Y + 104);
-      x.fillRect(X + 120, Y + 148, W - 240, 3); x.font = `italic 26px ${SERIF}`;
-      for (let k = 0; k < 9; k++) x.fillText('[CONTENT — you supply]', X + W / 2, Y + 200 + k * 52); }
-    // paintings: dark varnished canvases with the placeholder
+      x.fillRect(X + 120, Y + 148, W - 240, 3); } // the names are lettered in live (atlasTex, below)
+    // paintings: dark varnished canvases (the pictures are hung live, below)
     for (const key of ['pic1', 'pic2']) { const [X, Y, W, H] = REG[key];
       const g = x.createLinearGradient(X, Y, X, Y + H); g.addColorStop(0, '#77735a'); g.addColorStop(0.55, '#4f5838'); g.addColorStop(1, '#2d2a1c'); x.fillStyle = g; x.fillRect(X, Y, W, H);
       x.save(); x.beginPath(); x.rect(X, Y, W, H); x.clip();
       for (let i = 0; i < 26; i++) { const cx = X + rnd() * W, cy = Y + rnd() * H, r = 20 + rnd() * 90; const gg = x.createRadialGradient(cx, cy, 0, cx, cy, r); gg.addColorStop(0, `rgba(${rnd() < 0.5 ? '190,170,120' : '40,50,30'},${0.35 * rnd()})`); gg.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = gg; x.fillRect(cx - r, cy - r, 2 * r, 2 * r); }
       const v = x.createRadialGradient(X + W / 2, Y + H / 2, W * 0.2, X + W / 2, Y + H / 2, W * 0.75); v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.55)'); x.fillStyle = v; x.fillRect(X, Y, W, H); x.restore();
-      x.fillStyle = 'rgba(240,228,200,0.85)'; x.font = `italic ${key === 'pic1' ? 30 : 24}px ${SERIF}`; x.fillText('[CONTENT — you supply]', X + W / 2, Y + H / 2); }
+    } // the pictures are hung live (atlasTex, below)
     // clock face: white enamel, Roman numerals
     { const [X, Y, W] = REG.clock, cx = X + W / 2, cy = Y + W / 2, R = W / 2;
       x.fillStyle = '#20201e'; x.fillRect(X, Y, W, W); x.fillStyle = '#f3efe4'; x.beginPath(); x.arc(cx, cy, R - 6, 0, 7); x.fill();
@@ -156,8 +156,40 @@ function atlasTex() {
       for (const [t, px, py, sz, col] of lines) { x.fillStyle = col; x.font = `bold ${sz}px "Courier New", monospace`; x.fillText(t, X + px * W, Y + py * H); }
       x.fillStyle = 'rgba(0,0,0,0.55)'; for (let i = 0; i < W; i += 6) x.fillRect(X + i, Y, 2, H); for (let j = 0; j < H; j += 6) x.fillRect(X, Y + j, W, 2); };
     led('ebrd', [['THE GROUND', 0.5, 0.14, 46, '#ffffff'], ['— / —', 0.5, 0.45, 120, '#ffb43a'], ['OVERS  —', 0.27, 0.8, 46, '#ffffff'], ['RUN RATE  —', 0.72, 0.8, 46, '#ffffff']]);
-    led('escr', [['THE GRAND ARENA', 0.5, 0.2, 80, '#ffffff'], ['—   :   —', 0.5, 0.55, 150, '#ffcf4a'], ['[LIVE DATA]', 0.5, 0.86, 48, '#7fd0ff']]);
+    led('escr', [['THE GRAND ARENA', 0.5, 0.2, 80, '#ffffff'], ['—   :   —', 0.5, 0.55, 150, '#ffcf4a'], ['VIYAT · BUILT BY K. LADDHA', 0.5, 0.86, 44, '#7fd0ff']]);
   }, { wrap: false });
+  // live: the honours board letters cricket's greats and great matches, the two paintings are pictures of famous
+  // grounds with a brass plate under each (content.js); the varnished backgrounds are kept and put back each time
+  const x = t.image.getContext('2d'), keep = {};
+  for (const k of ['hon', 'pic1', 'pic2']) keep[k] = x.getImageData(...REG[k]);
+  subscribe('cricket', (f) => {
+    const [X, Y, W, H] = REG.hon; x.putImageData(keep.hon, X, Y);
+    x.save(); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#e2c066';
+    for (let k = 0; k < 9 && f.items.length; k++) { const it = f.items[(f.i + k) % f.items.length]; x.font = `italic 25px ${SERIF}`; let n = it.title; while (x.measureText(n).width > W - 90) n = n.slice(0, -1); x.fillText(n, X + W / 2, Y + 200 + k * 52); }
+    x.font = `13px ${SERIF}`; x.fillStyle = 'rgba(226,192,102,0.75)'; x.fillText('LETTERED BY K. LADDHA', X + W / 2, Y + H - 52); x.restore();
+    t.needsUpdate = true;
+  });
+  const hang = (key, it, im) => {
+    const [X, Y, W, H] = REG[key]; x.putImageData(keep[key], X, Y);
+    if (im) {
+      cover(x, im, X, Y, W, H);
+      const v = x.createRadialGradient(X + W / 2, Y + H / 2, W * 0.25, X + W / 2, Y + H / 2, W * 0.8); v.addColorStop(0, 'rgba(60,40,10,0.08)'); v.addColorStop(1, 'rgba(20,10,0,0.55)'); x.fillStyle = v; x.fillRect(X, Y, W, H); // varnish
+    }
+    if (it) { // the brass plate
+      x.save();
+      const pw = Math.min(W - 40, 300), ph = 40, px = X + (W - pw) / 2, py = Y + H - ph - 14;
+      x.fillStyle = '#b8913e'; x.fillRect(px, py, pw, ph); x.strokeStyle = '#6e5320'; x.lineWidth = 2; x.strokeRect(px + 3, py + 3, pw - 6, ph - 6);
+      x.fillStyle = '#2b1d08'; x.font = `italic ${key === 'pic1' ? 20 : 17}px ${SERIF}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+      let n = it.title; while (x.measureText(n).width > pw - 20) n = n.slice(0, -1); x.fillText(n, px + pw / 2, py + ph / 2 + 1);
+      x.restore();
+    }
+    t.needsUpdate = true;
+  };
+  subscribe('grounds', (f) => ['pic1', 'pic2'].forEach((key, k) => {
+    const it = f.items.length ? f.items[(f.i + k) % f.items.length] : null; hang(key, it, null);
+    if (it && it.img) picture(it.img, (im) => { if (f.items[(f.i + k) % f.items.length] === it) hang(key, it, im); });
+  }));
+  return t;
 }
 // remap a geometry's 0..1 uvs into an atlas region
 function region(g, key) { const [X, Y, W, H] = REG[key], uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, (X + uv.getX(i) * W) / AT, 1 - (Y + (1 - uv.getY(i)) * H) / AT); return g; }
@@ -291,9 +323,9 @@ export default async function build(ctx, kit, tick = async () => {}) {
   let n = 0, calls = 0; for (const g of groups) g.traverse((o) => { if (o.isMesh) { calls++; const gg = o.geometry; n += (gg.index ? gg.index.count : gg.attributes.position.count) / 3; } });
   console.log('[arena] triangles added', Math.round(n), 'meshes', calls);
   const [gx, gz] = GROUND, [bx, bz] = GRAND;
-  return [{ name: 'The Ground', x: gx, z: gz, r: 90, text: 'Cricket: matches, teams and players, under lights that never go off. [LIVE DATA — needs a cricket data API, to be confirmed]' },
-    { name: 'The Pavilion', x: gx, z: gz - 104, r: 25, text: 'The records room: scores, tournaments and statistics. [CONTENT — you supply]' },
-    { name: 'The Grand Arena', x: bx, z: bz, r: 320, text: 'The big occasions: tournaments and the sport you follow beyond cricket. [CONTENT — you supply]' }];
+  return [{ name: 'The Ground', x: gx, z: gz, r: 90, text: 'Cricket: matches, teams and players, under lights that never go off. The great grounds of the game:' },
+    { name: 'The Pavilion', x: gx, z: gz - 104, r: 25, text: 'The records room: scores, tournaments and statistics.' },
+    { name: 'The Grand Arena', x: bx, z: bz, r: 320, text: 'The big occasions: tournaments and the sport you follow beyond cricket.' }];
 }
 
 // ---------- The Ground ----------

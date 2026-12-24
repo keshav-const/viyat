@@ -1,6 +1,7 @@
 // The buildings of Cosmos: the Observatory (enterable), the Array of radio dishes and the Great Telescope.
 // An icy, airless, ringed world: insulated white and aluminium structures, stark lights, red light indoors at night.
 import * as THREE from 'three';
+import { subscribe, wrap, lead } from '../content.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OBS, SCOPE, K_SY } from '../fields.js';
 import { label, MAT, TEX } from '../parts.js';
@@ -97,8 +98,22 @@ function materials() {
     x.fillStyle = '#06070a'; x.fillRect(0, 0, w, h);
     x.strokeStyle = 'rgba(255,120,60,0.16)'; x.lineWidth = 1; for (let i = 0; i < w; i += 32) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i, h); x.stroke(); } for (let j = 0; j < h; j += 32) { x.beginPath(); x.moveTo(0, j); x.lineTo(w, j); x.stroke(); }
     x.strokeStyle = 'rgba(255,140,70,0.7)'; x.lineWidth = 3; x.strokeRect(10, 10, w - 20, h - 20);
-    x.fillStyle = '#ffb070'; x.font = '600 30px "JetBrains Mono", monospace'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('[CONTENT — you supply]', w / 2, h / 2);
   });
+  // the screen in the control room: the latest spaceflight news, read live (content.js) and turned every forty seconds
+  { const x = screenTex.image.getContext('2d'), w = 512, h = 320, keep = x.getImageData(0, 0, w, h);
+    subscribe('news', (f) => {
+      x.putImageData(keep, 0, 0); const it = f.items.length ? f.items[f.i % f.items.length] : null;
+      x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+      x.fillStyle = '#ff9a50'; x.font = '600 14px "JetBrains Mono", monospace'; x.fillText('SPACEFLIGHT · WIRE', 26, 40);
+      x.textAlign = 'right'; x.fillText(it && it.date ? new Date(it.date).toISOString().slice(0, 10) : 'STANDBY', w - 26, 40);
+      x.textAlign = 'left'; x.fillStyle = '#ffd2a8'; x.font = '600 22px "JetBrains Mono", monospace';
+      const n = wrap(x, it ? it.title : 'Waiting for the wire', 26, 78, w - 52, 27, 3);
+      x.fillStyle = '#e8a878'; x.font = '15px "JetBrains Mono", monospace';
+      wrap(x, it ? lead(it.text, 260) : '', 26, 88 + n * 27, w - 52, 20, 8 - n);
+      x.fillStyle = 'rgba(255,154,80,0.7)'; x.font = '12px "JetBrains Mono", monospace';
+      x.fillText(`${it ? it.src : ''}  ·  K.L. OBSERVATORY CONSOLE`, 26, h - 24);
+      screenTex.needsUpdate = true;
+    }); }
   const ledTex = canvas(128, 256, (x, w, h) => { // a rack front: dark panels with a few status lights
     x.fillStyle = '#16181b'; x.fillRect(0, 0, w, h); x.strokeStyle = '#2c3036'; x.lineWidth = 2; for (let j = 0; j < h; j += 32) x.strokeRect(4, j + 2, w - 8, 28);
     for (let j = 0; j < h; j += 32) for (let i = 0; i < 5; i++) if (rnd() < 0.6) { x.fillStyle = rnd() < 0.75 ? '#ff3a22' : '#ffae3a'; x.fillRect(12 + i * 9, j + 12, 4, 4); }
@@ -143,9 +158,9 @@ export default async function build(ctx, kit, tick = async () => {}) {
   await tick();
   greatTelescope(ctx, kit, K, M);
   const [ox, oz] = OBS, [sx, sz] = SCOPE;
-  return [{ name: 'The Observatory', x: ox, z: oz, r: 35, text: 'Astronomy: celestial objects, catalogues and images. [CONTENT — you supply]' },
-    { name: 'The Array', x: 124, z: -178, r: 60, text: 'Space missions and live feeds would arrive here. [LIVE DATA — e.g. NASA APIs, to be confirmed]' },
-    { name: 'The Great Telescope', x: sx, z: sz, r: 320, text: 'Deep-sky observing: the objects you follow and the images you make. [CONTENT — you supply]' }];
+  return [{ name: 'The Observatory', x: ox, z: oz, r: 35, text: 'Astronomy: celestial objects, catalogues and images.' },
+    { name: 'The Array', x: 124, z: -178, r: 60, text: 'Space missions and live feeds arrive here.' },
+    { name: 'The Great Telescope', x: sx, z: sz, r: 320, text: 'Deep-sky observing: the objects you follow and the images you make.' }];
 }
 
 // a railing from (x0, z0) to (x1, z1) on a floor at y: posts, two rails, and a solid that starts just under the floor
