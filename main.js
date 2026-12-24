@@ -1101,14 +1101,25 @@ function updateSurfaceLabels() {
   const s = WORLD.mode === 'surface' ? WORLD.surface : null;
   sBox.hidden = !s || (WORLD.labels === false && !(s.st.pingT > 0)); if (sBox.hidden) return;
   const cam = s.camera, w = innerWidth, h = innerHeight, from = s.here, seen = new Set();
+  // the HUD's panels, measured now and then: a label never draws over them
+  const now = performance.now();
+  if (!sBox._r || now - sBox._t > 500) { sBox._t = now; sBox._r = ['world', 'w-card', 'topbar', 'luna', 'w-actions', 'compass'].map((id) => document.getElementById(id)).filter((e) => e && e.offsetParent !== null).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0); }
+  const list = [];
   for (const l of s.labels()) {
     let el = sEls.get(l.name); if (!el) { el = document.createElement('div'); el.className = 'smk'; el.innerHTML = '<span class="n"></span><span class="d"></span>'; sBox.appendChild(el); sEls.set(l.name, el); el.querySelector('.n').textContent = l.name; }
     seen.add(l.name);
     const v = l.pos.clone().project(cam); const d = from.distanceTo(l.pos);
-    const show = v.z < 1 && v.z > -1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && d > 30;
-    el.style.display = show ? 'flex' : 'none'; if (!show) continue;
-    el.style.transform = `translate(${((v.x * 0.5 + 0.5) * w).toFixed(1)}px, ${((-v.y * 0.5 + 0.5) * h).toFixed(1)}px)`;
-    setText(el.querySelector('.d'), d > 1000 ? (d / 1000).toFixed(1) + ' km' : Math.round(d) + ' m');
+    if (!(v.z < 1 && v.z > -1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && d > 30)) { el.style.display = 'none'; continue; }
+    list.push({ el, d, x: Math.min(w - 64, Math.max(64, (v.x * 0.5 + 0.5) * w)), y: (-v.y * 0.5 + 0.5) * h });
+  }
+  list.sort((a, b) => a.d - b.d); const put = []; // nearest first; a farther label that would sit on a nearer one moves below it
+  for (const L of list) {
+    for (let k = 0; k < 4; k++) { const hit = put.find((P) => Math.abs(P.x - L.x) < 110 && Math.abs(P.y - L.y) < 38); if (!hit) break; L.y = hit.y + 40; }
+    const over = sBox._r.some((r) => L.x + 60 > r.left && L.x - 60 < r.right && L.y + 44 > r.top && L.y < r.bottom);
+    if (over || L.y > h - 40) { L.el.style.display = 'none'; continue; }
+    put.push(L); L.el.style.display = 'flex';
+    L.el.style.transform = `translate(${L.x.toFixed(1)}px, ${L.y.toFixed(1)}px)`;
+    setText(L.el.querySelector('.d'), L.d > 1000 ? (L.d / 1000).toFixed(1) + ' km' : Math.round(L.d) + ' m');
   }
   for (const [k, el] of sEls) if (!seen.has(k)) el.style.display = 'none';
 }
