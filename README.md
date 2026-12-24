@@ -248,3 +248,9 @@ Real music, Spotify. Not yet measured on real phones.
 Test parameters: `&q=low|medium|high` forces a graphics level; `&bake=64` uses small planet maps (fast in software
 rendering); `&touch` shows the touch controls; `&errors` shows script errors on the page; `&at=x,z` (with `&walk`) puts the astronaut at a point on the surface; `&weather=rain` (clear, fair, cloudy, overcast,
 rain, mist, hazy, dust) starts in that weather.
+
+## Licence
+
+MIT, © 2026 Keshav Laddha ([keshav-const](https://github.com/keshav-const)). Use it, change it, build on it: keep
+the copyright notice in `LICENSE` with any copy. The live content belongs to its sources (Wikipedia text is CC BY-SA;
+pictures carry their own licences on Wikimedia Commons).

@@ -1,4 +1,4 @@
-// Viyat · designed and built by Keshav Laddha (github.com/keshav-const). All rights reserved.
+// Viyat · designed and built by Keshav Laddha (github.com/keshav-const). MIT licence: keep this notice in copies.
 //
 // The maker's marks. A browser game ships its code to whoever plays it, so none of this can stop a determined copy;
 // what it does is make the authorship visible everywhere a copy would show it: the console, the page's metadata,
