@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { label } from './parts.js';
+import { puffs, blast, lightLevel } from './fx.js';
 
 function fabricTex() { // a woven outer layer (used as a bump map)
   const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
@@ -373,6 +374,46 @@ export function poseAstronaut(a, o) {
   apply(a, out); G.init = true;
   a.root.rotation.z = G.roll * (1 - (o.sit || 0)); // the turning lean, round the feet
   G.bob = Pg.py - 0.955;
+  jetFx(a, o, dt);
+}
+
+// the jetpack's exhaust beyond the flames themselves (those are fx plumes under the pack, faded by surface.js):
+// hot puffs trailing from the nozzles, a burst on ignition, and near the ground a pool of light and dust blown outward.
+// Made on first use and added beside the suit (to its parent), so the particles stay where they were blown.
+const _jw = new THREE.Vector3(), _jd = new THREE.Vector3(), JET_NOZ = [new THREE.Vector3(-0.11, 1.0, 0.2), new THREE.Vector3(0.11, 1.0, 0.2)];
+function jetFx(a, o, dt) {
+  const jet = o.jet || 0, par = a.root.parent; let J = a.jetFx;
+  if (!par || (!J && jet < 0.01)) return;
+  if (!J) J = a.jetFx = {
+    gas: puffs(48, { additive: true, color: 0xa8c4ff, color2: 0xff6a20, opacity: 0.32, grow: 3, drag: 3.5 }),
+    dust: puffs(64, { color: 0xa89a86, opacity: 0.6, grow: 4.5, drag: 1.8, gravity: 0.4 }),
+    bl: blast(1.4, { color: new THREE.Color(1.0, 0.72, 0.48), dust: new THREE.Color(0.55, 0.5, 0.43) }), was: 0, acc: 0, dacc: 0, gy: 0,
+  };
+  if (J.gas.points.parent !== par) par.add(J.gas.points, J.dust.points, J.bl.group);
+  const R = a.root; R.updateMatrix();
+  // how far down is the ground (the walker passes a ground probe relative to the root), and how lit is the scene (from its lights, every 30 frames)
+  const g0 = o.ground ? o.ground(0, 0) : NaN, agl = Number.isFinite(g0) ? Math.max(0, -g0) : 99;
+  if (Number.isFinite(g0)) J.gy = R.position.y + g0;
+  const light = (J.lt = (J.lt ?? 0) > 0 && (J.ltN = ((J.ltN || 0) + 1) % 30) ? J.lt : lightLevel(par));
+  J.dust.uniforms.uLight.value = light; J.bl.uniforms.uLight.value = light;
+  const noz = (R.userData.jetNoz ||= R.children.filter((c) => c.userData.isPlume).map((c) => c.position).slice(0, 2));
+  const nz = noz.length ? noz : JET_NOZ;
+  const ignite = jet > 0.08 && J.was <= 0.08; J.was = jet;
+  // hot gas: a steady stream while firing, a puff on ignition
+  J.acc += dt * 40 * jet; let nGas = Math.floor(J.acc); J.acc -= nGas; if (ignite) nGas += 14;
+  for (let i = 0; i < nGas; i++) {
+    _jw.copy(nz[i % nz.length]).applyMatrix4(R.matrix); const burst = ignite && i >= nGas - 14, sp = burst ? 1.2 + Math.random() * 2 : 3 + Math.random() * 2.5;
+    _jd.set((Math.random() - 0.5) * (burst ? 2.2 : 0.5), -1, (Math.random() - 0.5) * (burst ? 2.2 : 0.5)).normalize().multiplyScalar(sp);
+    J.gas.emit(_jw.x, _jw.y - 0.12, _jw.z, _jd.x, _jd.y, _jd.z, burst ? 0.4 : 0.2 + Math.random() * 0.18, burst ? 0.1 : 0.04 + Math.random() * 0.03);
+  }
+  // near the ground: dust thrown outward from under you, and the flame's light on the ground
+  const near = clamp(1 - agl / 2.6, 0, 1);
+  J.dacc += dt * 55 * jet * near; let nD = Math.floor(J.dacc); J.dacc -= nD; if (ignite && near > 0) nD += 10;
+  for (let i = 0; i < nD; i++) { const an = Math.random() * 6.283, r0 = 0.15 + Math.random() * 0.3, sp = 1.6 + Math.random() * 2.4;
+    J.dust.emit(R.position.x + Math.cos(an) * r0, J.gy + 0.06, R.position.z + Math.sin(an) * r0, Math.cos(an) * sp, 0.2 + Math.random() * 0.7, Math.sin(an) * sp, 0.9 + Math.random() * 0.6, 0.16 + Math.random() * 0.14); }
+  J.bl.group.position.set(R.position.x, J.gy + 0.1, R.position.z); // a little up, so short grass does not hide it
+  J.bl.set(jet * near * near * 0.7, jet * near * 0.6);
+  J.gas.update(dt); J.dust.update(dt, () => J.gy);
 }
 
 function actPose(S, kind, t, jet) {

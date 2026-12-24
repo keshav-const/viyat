@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MAT, makeMaterials, Builder, flame, label } from './parts.js';
+import { puffs, blast, lightLevel } from './fx.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const FEET = [45, 135, 225, 315].map((a) => { const r = THREE.MathUtils.degToRad(a); return V(Math.cos(r) * 3.05, 0, Math.sin(r) * 3.05); });
@@ -92,12 +93,16 @@ export function buildLander() {
     void dir; }
   // ---- engines: one main bell and four throttleable hover engines ----
   bell(B, MAT.nozzle, 0, 1.15, 0, 0.22, 0.6, 0.7);
-  const hover = [];
+  const hover = [], rcs = [];
   for (let k = 0; k < 4; k++) {
     const a = (k / 4) * Math.PI * 2, x = Math.cos(a) * 1.92, z = Math.sin(a) * 1.92;
     B.add(new THREE.BoxGeometry(0.4, 0.3, 0.4), MAT.darkAlu, x, 1.42, z, 0, -a, 0);
     bell(B, MAT.nozzle, x, 1.27, z, 0.08, 0.18, 0.32, 0.12 * Math.sign(x || 0.0001), 0);
     hover.push(V(x, 0.95, z));
+    // an RCS quad on the side of each pod: two small nozzles firing either way round
+    for (const sg of [-1, 1]) { const d = V(-Math.sin(a) * sg, 0, Math.cos(a) * sg), p = V(x, 1.42, z).addScaledVector(d, 0.2);
+      const q = new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), d), cone = new THREE.CylinderGeometry(0.035, 0.02, 0.07, 10, 1, true).applyQuaternion(q);
+      B.add(cone, MAT.nozzle, p.x + d.x * 0.03, p.y, p.z + d.z * 0.03); rcs.push({ p: p.clone().addScaledVector(d, 0.065), d }); }
   }
   // lights
   B.light(MAT.beacon, 0, 5.0, 0.2, 0.07, 'beacon');
@@ -108,9 +113,13 @@ export function buildLander() {
   for (const s of [-1, 1]) { const lens = new THREE.Mesh(new THREE.CircleGeometry(0.11, 16), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.3, 0.28) })); lens.position.set(s * 0.85, 2.98, -1.28); lens.rotation.y = Math.PI; g.add(lens); lamps.push(lens); }
   const reg = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.2), label('K.№ 01', { w: 512, h: 72, size: 52, color: '#1b1a18' })); reg.position.set(1.21, 3.95, 0.15); reg.rotation.y = Math.PI / 2; g.add(reg);
   // flames: wide base at the nozzle, pointing down
-  const main = flame(0.56, 5.5, new THREE.Color(3.0, 1.9, 1.0), { diamonds: 2 }); main.rotation.x = Math.PI; main.position.y = 0.45; g.add(main);
-  const plumes = hover.map((p) => { const f = flame(0.16, 2.0, new THREE.Color(3.2, 2.2, 1.3), { core: false }); f.rotation.x = Math.PI; f.position.copy(p); g.add(f); return f; });
-  g.userData.plume = main; g.userData.plumes = plumes; g.userData.lamps = lamps;
+  // (hypergolic engines: a near-white throat, a pale orange plume going deeper orange at the tip)
+  const hot = new THREE.Color(3.3, 3.0, 2.5), tail = new THREE.Color(2.6, 1.05, 0.35);
+  const main = flame(0.56, 5.5, new THREE.Color(3.0, 1.9, 1.0), { diamonds: 2, hot, tail }); main.rotation.x = Math.PI; main.position.y = 0.45; g.add(main);
+  const plumes = hover.map((p) => { const f = flame(0.16, 2.0, new THREE.Color(3.2, 2.2, 1.3), { core: false, hot, tail }); f.rotation.x = Math.PI; f.position.copy(p); g.add(f); return f; });
+  // RCS: short white-blue jets, fired in pulses
+  const rcsJets = rcs.map((r) => { const f = flame(0.03, 0.55, new THREE.Color(2.4, 2.6, 3.0), { core: false, glow: 0.8, tail: new THREE.Color(1.6, 1.7, 1.9) }); f.position.copy(r.p); f.quaternion.setFromUnitVectors(V(0, 1, 0), r.d); f.userData.rcs = r; g.add(f); return f; });
+  g.userData.plume = main; g.userData.plumes = plumes; g.userData.rcs = rcsJets; g.userData.lamps = lamps;
   g.traverse((o) => { if (o.isMesh && !o.material.isMeshBasicMaterial) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }
@@ -223,9 +232,55 @@ export function createLanderSim(env) {
   };
 }
 
+const _w = new THREE.Vector3(), _d2 = new THREE.Vector3(), _sl = new THREE.Vector3();
 export function poseLander(g, s, t) {
   g.position.copy(s.pos); g.quaternion.copy(s.quat);
+  const U = g.userData, dt = THREE.MathUtils.clamp(t - (U.lastT ?? t), 0, 0.05); U.lastT = t;
   const flick = 0.85 + 0.15 * Math.sin(t * 61) * Math.sin(t * 23);
-  const main = g.userData.plume; main.material.opacity = Math.min(1, s.thrust * 1.2) * flick; main.scale.set(0.6 + s.thrust * 0.5, 0.25 + s.thrust * 1.0, 0.6 + s.thrust * 0.5);
-  g.userData.plumes.forEach((p, k) => { const v = s.hover[k]; p.material.opacity = Math.min(1, v * 1.3) * flick; p.scale.set(0.7 + v * 0.4, 0.2 + v * 1.1, 0.7 + v * 0.4); });
+  // engines that are off are not drawn at all
+  const main = U.plume; main.material.opacity = Math.min(1, s.thrust * 1.2) * flick; main.scale.set(0.6 + s.thrust * 0.5, 0.25 + s.thrust * 1.0, 0.6 + s.thrust * 0.5); main.visible = main.material.opacity > 0.004;
+  U.plumes.forEach((p, k) => { const v = s.hover[k]; p.material.opacity = Math.min(1, v * 1.3) * flick; p.scale.set(0.7 + v * 0.4, 0.2 + v * 1.1, 0.7 + v * 0.4); p.visible = p.material.opacity > 0.004; });
+  // RCS: each jet pushes the craft the other way; it fires (in short pulses) when that helps the side thrust or the turn
+  const yawAcc = (s.yawRate - (U.yawR ?? s.yawRate)) / Math.max(dt, 1e-3); U.yawR = s.yawRate; U.yawA = (U.yawA || 0) + (yawAcc - (U.yawA || 0)) * Math.min(1, dt * 8);
+  _sl.set(s.side.x, 0, s.side.y).applyAxisAngle(_w.set(0, 1, 0), -s.yaw); // the side thrust wanted, in the craft's frame
+  const live = s.thrust > 0.05 || !s.landed;
+  (U.rcs || []).forEach((f, k) => { const { p, d } = f.userData.rcs;
+    const push = -(d.x * _sl.x + d.z * _sl.z), torque = -(p.z * d.x - p.x * d.z); // force is -d; its yaw torque about the centre
+    const want = live ? THREE.MathUtils.clamp(push * 0.9 + torque * U.yawA * 0.25, 0, 1) : 0;
+    const on = want > 0.08 && ((t * 9 + k * 0.37) % 1) < 0.25 + want * 0.75; // pulse-width: stronger wants fire longer
+    f.material.opacity += ((on ? 0.6 + 0.4 * want : 0) - f.material.opacity) * (on ? 1 : Math.min(1, dt * 30));
+    f.scale.set(1, 0.6 + 0.5 * want, 1); f.visible = f.material.opacity > 0.01; });
+  landerFx(g, s, dt);
+}
+
+// under the engines: the ground lit by the flame, dust streaming out in a ring when low, billows of it, a puff of hot
+// gas when the main engine lights. Lives beside the lander (in its parent) and is made on first use.
+function landerFx(g, s, dt) {
+  const par = g.parent, U = g.userData; if (!par) return;
+  let F = U.fx;
+  if (!F) {
+    if (s.thrust < 0.02) return;
+    F = U.fx = { gas: puffs(48, { additive: true, color: 0xfff0d8, color2: 0xff5a18, opacity: 0.35, grow: 4, drag: 2.5 }),
+      dust: puffs(120, { color: 0xa09080, opacity: 0.55, grow: 3.5, drag: 1.1, gravity: 0.25 }), bl: blast(9, { color: new THREE.Color(1.0, 0.6, 0.28) }), was: 0, acc: 0, n: 0, lt: 1, dk: 1 };
+    // the world's dust colour, read from the surface's own engine-dust points (if it has none, the dust stays faint)
+    par.children.forEach((o) => { if (o.isPoints && o.material.isPointsMaterial && o.material.map && o.material.size === 0.7) F.src = o; });
+  }
+  if (F.gas.points.parent !== par) par.add(F.gas.points, F.dust.points, F.bl.group);
+  if ((F.n = (F.n + 1) % 30) === 1) { F.lt = lightLevel(par); if (F.src) { const c0 = F.srcC || F.src.material.color; F.dust.uniforms.uC1.value.copy(c0); F.dust.uniforms.uC2.value.copy(c0).multiplyScalar(0.8); F.bl.uniforms.uDustC.value.copy(c0); F.dk = F.src.material.opacity > 0 ? 1 : 0.25;
+    // and shade those points by the light too (they are drawn unlit, so at night they glowed like snow)
+    F.srcC ||= F.src.material.color.clone(); F.src.material.color.copy(F.srcC).multiplyScalar(Math.min(1, F.lt * 0.85)); } }
+  F.dust.uniforms.uLight.value = F.lt; F.bl.uniforms.uLight.value = F.lt;
+  const T = s.thrust, agl = Math.max(0, s.agl), gy = s.pos.y - agl, near = THREE.MathUtils.clamp(1 - agl / 16, 0, 1);
+  // ignition: a burst of hot gas from the bell, and a cough of dust if the ground is close
+  const ignite = T > 0.06 && F.was <= 0.06; F.was = T;
+  _w.set(0, 0.45, 0).applyQuaternion(g.quaternion).add(g.position); // the main bell's exit (the parent is the scene)
+  if (ignite) for (let i = 0; i < 26; i++) { const an = Math.random() * 6.283, sp = 2 + Math.random() * 4; F.gas.emit(_w.x, _w.y - 0.3, _w.z, Math.cos(an) * sp, -1 - Math.random() * 3, Math.sin(an) * sp, 0.5 + Math.random() * 0.3, 0.35 + Math.random() * 0.3); }
+  // dust billows thrown outward along the ground, more the lower and harder the engine works
+  F.acc += dt * 90 * Math.sqrt(T) * near * near * F.dk; let n = Math.floor(F.acc); F.acc -= n; if (ignite && near > 0.5) n += 16;
+  for (let i = 0; i < n; i++) { const an = Math.random() * 6.283, r0 = 0.8 + Math.random() * 2.2, sp = (6 + Math.random() * 10) * (0.5 + 0.5 * T);
+    F.dust.emit(s.pos.x + Math.cos(an) * r0, gy + 0.2, s.pos.z + Math.sin(an) * r0, Math.cos(an) * sp, 0.4 + Math.random() * 1.6, Math.sin(an) * sp, 1.4 + Math.random() * 1.2, 0.6 + Math.random() * 0.7); }
+  F.bl.group.position.set(s.pos.x, gy + 0.12, s.pos.z);
+  const lowK = THREE.MathUtils.clamp(1 - agl / 12, 0, 1);
+  F.bl.set(T * lowK * lowK * 0.9, T * near * 0.75 * F.dk);
+  F.gas.update(dt); F.dust.update(dt, () => gy);
 }

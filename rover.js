@@ -50,6 +50,9 @@ function mats() {
     tread: S({ color: 0xa4a8ac, roughness: 0.42, metalness: 0.85, bumpMap: tread, bumpScale: 3 }),
     harness: S({ color: 0xc8481e, roughness: 0.8 }),
     led: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    cage: S({ color: 0xc9cdd1, roughness: 0.38, metalness: 0.75 }),
+    soft: S({ color: 0x2c2e33, roughness: 0.82, metalness: 0.0 }), // soft-touch dash top, no pattern
+    stitch: S({ color: 0xb8b2a6, roughness: 0.9 }),
     foot: new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.18, 0.15) }), // footwell and dash light strips
   };
   return _mats;
@@ -82,61 +85,101 @@ function setBeam(m, a, b) {
   m.scale.set(m.userData.r, m.userData.r, len);
 }
 
-// the cockpit screens: canvas textures redrawn a few times a second by poseRover
+// the cockpit screens: canvas textures redrawn a few times a second by poseRover. Each is drawn on a plane whose front
+// faces the driver (+Z in its frame), so the text reads left to right from the seat.
 function makeScreens() {
-  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    return { c, x: c.getContext('2d'), t, mat: new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1, 1, 1) }) }; };
-  return { cluster: mk(512, 200), nav: mk(320, 208), t: 0, i: 0 };
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+    return { c, x: c.getContext('2d'), t, mat: new THREE.MeshBasicMaterial({ map: t, color: new THREE.Color(1, 1, 1), toneMapped: false }) }; };
+  return { cluster: mk(768, 280), nav: mk(384, 256), sys: mk(320, 192), t: 0, i: 0, st: 0 };
 }
 const FONT = '"JetBrains Mono", ui-monospace, monospace';
+const AMB = '#ffb21e', MINT = '#7fe0c0', TXT = '#d8efe6', DIM = '#5f7a72', OFF = '#18201e';
+function panelBg(x, W, H) {
+  const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, '#0b1214'); g.addColorStop(1, '#040707'); x.fillStyle = g; x.fillRect(0, 0, W, H);
+  x.strokeStyle = '#1f2e2a'; x.lineWidth = 4; x.strokeRect(3, 3, W - 6, H - 6);
+}
+const HDGS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 function drawCluster(S, s, wheelA, night) {
   const { x, c, t } = S, W = c.width, H = c.height;
-  x.fillStyle = '#060808'; x.fillRect(0, 0, W, H);
-  x.strokeStyle = '#1d2a26'; x.lineWidth = 3; x.strokeRect(4, 4, W - 8, H - 8);
-  // speed: a big readout with an arc gauge
-  const kmh = Math.abs(s.speed) * 3.6, top = 72;
-  x.lineWidth = 12; x.strokeStyle = '#1a1f1d'; x.beginPath(); x.arc(110, 112, 78, Math.PI * 0.8, Math.PI * 2.2); x.stroke();
-  x.strokeStyle = kmh > 50 ? '#ff6a3a' : '#ffb21e'; x.beginPath(); x.arc(110, 112, 78, Math.PI * 0.8, Math.PI * (0.8 + 1.4 * Math.min(1, kmh / top))); x.stroke();
-  x.fillStyle = '#ffcf6a'; x.font = `700 58px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(kmh.toFixed(0), 110, 106);
-  x.fillStyle = '#8a7a52'; x.font = `500 17px ${FONT}`; x.fillText('KM/H', 110, 148);
-  // gear and the steering bar
+  panelBg(x, W, H); x.textAlign = 'center'; x.textBaseline = 'middle';
+  const kmh = Math.abs(s.speed) * 3.6, top = 80;
+  // speed: a dial with ticks every 10 km/h and a big number in the middle
+  const cx = 150, cy = 150, R = 112, a0 = Math.PI * 0.75, span = Math.PI * 1.5;
+  x.lineWidth = 14; x.strokeStyle = OFF; x.beginPath(); x.arc(cx, cy, R, a0, a0 + span); x.stroke();
+  x.strokeStyle = kmh > 60 ? '#ff6a3a' : AMB; x.beginPath(); x.arc(cx, cy, R, a0, a0 + span * Math.min(1, kmh / top)); x.stroke();
+  x.font = `600 17px ${FONT}`;
+  for (let v = 0; v <= top; v += 10) { const a = a0 + span * v / top, ca = Math.cos(a), sa = Math.sin(a), maj = v % 20 === 0;
+    x.strokeStyle = v <= kmh ? '#ffd890' : '#3c4a46'; x.lineWidth = maj ? 4 : 2; x.beginPath(); x.moveTo(cx + ca * (R - 12), cy + sa * (R - 12)); x.lineTo(cx + ca * (R - (maj ? 28 : 20)), cy + sa * (R - (maj ? 28 : 20))); x.stroke();
+    if (maj) { x.fillStyle = '#8a9a94'; x.fillText(String(v), cx + ca * (R - 46), cy + sa * (R - 46)); } }
+  x.fillStyle = '#ffe2a0'; x.font = `700 76px ${FONT}`; x.fillText(kmh.toFixed(0), cx, cy + 4);
+  x.fillStyle = '#9a8a62'; x.font = `600 18px ${FONT}`; x.fillText('KM/H', cx, cy + 50);
+  // centre: the drive mode, the steering, the heading
   const gear = s.float ? 'F' : s.speed < -0.3 ? 'R' : (s.thr || 0) > 0.05 || s.speed > 0.3 ? 'D' : 'N';
-  x.fillStyle = '#d8efe6'; x.font = `700 40px ${FONT}`; x.fillText(gear, 256, 64);
-  x.fillStyle = '#1a2420'; x.fillRect(196, 112, 120, 10); x.fillStyle = '#7fe0c0'; const k = wheelA / WHEEL_TURN; x.fillRect(256 + Math.min(0, k) * 60, 112, Math.abs(k) * 60, 10); x.fillStyle = '#d8efe6'; x.fillRect(255, 106, 2, 22);
-  x.fillStyle = '#6e8a80'; x.font = `500 15px ${FONT}`; x.fillText('STEER', 256, 142);
-  // heading, power, odometer
+  x.font = `700 34px ${FONT}`;
+  ['R', 'N', 'D', 'F'].forEach((gg, i) => { const gx = 318 + i * 44, on = gg === gear;
+    if (on) { x.fillStyle = gg === 'R' ? '#ffb21e' : MINT; x.fillRect(gx - 19, 34, 38, 46); }
+    x.fillStyle = on ? '#061010' : '#3a4a46'; x.fillText(gg, gx, 58); });
   const hdg = ((-s.yaw * 180 / Math.PI) % 360 + 360) % 360;
-  x.textAlign = 'left'; x.fillStyle = '#d8efe6'; x.font = `600 26px ${FONT}`; x.fillText(`HDG ${hdg.toFixed(0).padStart(3, '0')}`, 340, 50);
-  const pwr = Math.max(8, 97 - (s.odo || 0) / 300);
-  x.fillStyle = '#1a2420'; x.fillRect(340, 80, 140, 14); x.fillStyle = pwr > 25 ? '#7fd68a' : '#ff6a3a'; x.fillRect(340, 80, 140 * pwr / 100, 14);
-  x.fillStyle = '#6e8a80'; x.font = `500 15px ${FONT}`; x.fillText(`PWR ${pwr.toFixed(0)}%`, 340, 110);
-  x.fillText(`ODO ${((s.odo || 0) / 1000).toFixed(2)} KM`, 340, 132);
+  x.fillStyle = TXT; x.font = `700 40px ${FONT}`; x.fillText(hdg.toFixed(0).padStart(3, '0') + '°', 384, 128);
+  x.fillStyle = DIM; x.font = `600 18px ${FONT}`; x.fillText('HEADING · ' + HDGS[Math.round(hdg / 45) % 8], 384, 164);
+  // steering: a bar from the centre
+  x.fillStyle = OFF; x.fillRect(304, 196, 160, 12); x.fillStyle = MINT; const k = wheelA / WHEEL_TURN; x.fillRect(384 + Math.min(0, k) * 80, 196, Math.abs(k) * 80, 12); x.fillStyle = TXT; x.fillRect(383, 190, 3, 24);
+  x.fillStyle = DIM; x.font = `600 15px ${FONT}`; x.fillText('STEER', 384, 226);
+  // right: power, a ring with the charge, and the distance driven
+  const pwr = Math.max(8, 97 - (s.odo || 0) / 300), px = 618, py = 120, pr = 62;
+  x.lineWidth = 12; x.strokeStyle = OFF; x.beginPath(); x.arc(px, py, pr, 0, Math.PI * 2); x.stroke();
+  x.strokeStyle = pwr > 25 ? '#7fd68a' : '#ff6a3a'; x.beginPath(); x.arc(px, py, pr, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pwr / 100); x.stroke();
+  x.fillStyle = TXT; x.font = `700 36px ${FONT}`; x.fillText(pwr.toFixed(0) + '%', px, py - 2); x.fillStyle = DIM; x.font = `600 15px ${FONT}`; x.fillText('POWER', px, py + 30);
+  x.fillStyle = TXT; x.font = `600 22px ${FONT}`; x.fillText(((s.odo || 0) / 1000).toFixed(2) + ' KM', px, 214); x.fillStyle = DIM; x.font = `600 14px ${FONT}`; x.fillText('ODOMETER', px, 238);
   // warning lamps along the bottom
-  const lamps = [['LAMP', night > 0.25, '#7fd68a'], ['BRAKE', s.brk > 0.3, '#ff4a30'], ['TILT', Math.abs(s.roll) > 0.22 || Math.abs(s.pitch) > 0.3, '#ffb21e'], ['FLOAT', s.float, '#7fe0c0'], ['IMPACT', s.bump > 0.2, '#ff4a30']];
-  x.font = `600 14px ${FONT}`; x.textAlign = 'center';
-  lamps.forEach(([n, on, col], i) => { const cx = 60 + i * 98; x.fillStyle = on ? col : '#151a18'; x.fillRect(cx - 40, 168, 80, 22); x.fillStyle = on ? '#060808' : '#3a4642'; x.fillText(n, cx, 180); });
+  const lamps = [['LAMP', night > 0.25, '#7fd68a'], ['BRAKE', s.brk > 0.3, '#ff4a30'], ['TILT', Math.abs(s.roll) > 0.22 || Math.abs(s.pitch) > 0.3, '#ffb21e'], ['FLOAT', s.float, MINT], ['IMPACT', s.bump > 0.2, '#ff4a30']];
+  x.font = `700 14px ${FONT}`;
+  lamps.forEach(([n, on, col], i) => { const bx = 252 + i * 66; x.fillStyle = on ? col : '#111715'; x.fillRect(bx - 30, 246, 60, 22); x.fillStyle = on ? '#060808' : '#34403c'; x.fillText(n, bx, 258); });
   t.needsUpdate = true;
 }
 function drawNav(S, s, night) {
   const { x, c, t } = S, W = c.width, H = c.height;
-  x.fillStyle = '#060808'; x.fillRect(0, 0, W, H);
+  panelBg(x, W, H);
   // attitude: a horizon ball, pitch and roll
-  x.save(); x.beginPath(); x.arc(78, 104, 62, 0, Math.PI * 2); x.clip();
-  x.translate(78, 104); x.rotate(-s.roll); const py = s.pitch * 120;
-  x.fillStyle = '#2f5a52'; x.fillRect(-90, -150 + py, 180, 150); x.fillStyle = '#5a4428'; x.fillRect(-90, py, 180, 150);
-  x.strokeStyle = '#e8f0ea'; x.lineWidth = 2; x.beginPath(); x.moveTo(-90, py); x.lineTo(90, py); x.stroke();
-  x.restore(); x.strokeStyle = '#ffb21e'; x.lineWidth = 3; x.beginPath(); x.moveTo(50, 104); x.lineTo(70, 104); x.moveTo(86, 104); x.lineTo(106, 104); x.stroke();
-  x.strokeStyle = '#2a3632'; x.lineWidth = 2; x.beginPath(); x.arc(78, 104, 62, 0, Math.PI * 2); x.stroke();
+  const ax = 92, ay = 118, ar = 72;
+  x.save(); x.beginPath(); x.arc(ax, ay, ar, 0, Math.PI * 2); x.clip();
+  x.translate(ax, ay); x.rotate(-s.roll); const py = s.pitch * 140;
+  x.fillStyle = '#2f5a52'; x.fillRect(-110, -170 + py, 220, 170); x.fillStyle = '#5a4428'; x.fillRect(-110, py, 220, 170);
+  x.strokeStyle = '#e8f0ea'; x.lineWidth = 2; x.beginPath(); x.moveTo(-110, py); x.lineTo(110, py); x.stroke();
+  for (const d of [-20, -10, 10, 20]) { const yy = py - d * 2.4; x.beginPath(); x.moveTo(-14, yy); x.lineTo(14, yy); x.stroke(); }
+  x.restore(); x.strokeStyle = AMB; x.lineWidth = 4; x.beginPath(); x.moveTo(ax - 44, ay); x.lineTo(ax - 16, ay); x.moveTo(ax + 16, ay); x.lineTo(ax + 44, ay); x.stroke();
+  x.strokeStyle = '#2a3632'; x.lineWidth = 3; x.beginPath(); x.arc(ax, ay, ar, 0, Math.PI * 2); x.stroke();
   // compass rose: north up, the rover's heading as the needle
-  const cx = 236, cy = 92, r = 60;
-  x.strokeStyle = '#2a3632'; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke();
-  x.fillStyle = '#8fb0a4'; x.font = `600 15px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
-  [['N', 0], ['E', 1], ['S', 2], ['W', 3]].forEach(([n, k]) => x.fillText(n, cx + Math.sin(k * Math.PI / 2) * (r - 12), cy - Math.cos(k * Math.PI / 2) * (r - 12)));
-  const h = -s.yaw; x.save(); x.translate(cx, cy); x.rotate(h); x.fillStyle = '#ffb21e'; x.beginPath(); x.moveTo(0, -r + 22); x.lineTo(9, 12); x.lineTo(0, 5); x.lineTo(-9, 12); x.closePath(); x.fill(); x.restore();
-  x.fillStyle = '#d8efe6'; x.font = `500 14px ${FONT}`; x.textAlign = 'left';
-  x.fillText(`X ${s.pos.x.toFixed(0)}  Z ${s.pos.z.toFixed(0)}`, 168, 172);
-  x.fillText(`PITCH ${(s.pitch * 57.3).toFixed(0)}°  ROLL ${(s.roll * 57.3).toFixed(0)}°`, 14, 192);
+  const cx = 282, cy = 104, r = 72;
+  x.strokeStyle = '#2a3632'; x.lineWidth = 3; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke();
+  x.fillStyle = '#8fb0a4'; x.font = `700 18px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  [['N', 0], ['E', 1], ['S', 2], ['W', 3]].forEach(([n, k]) => x.fillText(n, cx + Math.sin(k * Math.PI / 2) * (r - 14), cy - Math.cos(k * Math.PI / 2) * (r - 14)));
+  const h = -s.yaw; x.save(); x.translate(cx, cy); x.rotate(h); x.fillStyle = AMB; x.beginPath(); x.moveTo(0, -r + 26); x.lineTo(11, 14); x.lineTo(0, 6); x.lineTo(-11, 14); x.closePath(); x.fill(); x.restore();
+  x.fillStyle = TXT; x.font = `600 17px ${FONT}`; x.textAlign = 'center';
+  x.fillText(`X ${s.pos.x.toFixed(0)}  Z ${s.pos.z.toFixed(0)}`, cx, 204);
+  x.fillText(`PITCH ${(s.pitch * 57.3).toFixed(0)}°  ROLL ${(s.roll * 57.3).toFixed(0)}°`, ax, 216);
+  x.fillStyle = DIM; x.font = `600 13px ${FONT}`; x.fillText('ATTITUDE', ax, 236); x.fillText('POSITION', cx, 226);
   t.needsUpdate = true;
+}
+// the passenger's screen: systems at a glance (redrawn about once a second)
+function drawSys(S, s, night, t) {
+  const { x, c, t: tx } = S, W = c.width, H = c.height;
+  panelBg(x, W, H); x.textBaseline = 'middle'; x.textAlign = 'left';
+  x.fillStyle = MINT; x.font = `700 18px ${FONT}`; x.fillText('SYSTEMS', 18, 24);
+  x.fillStyle = DIM; x.font = `600 14px ${FONT}`; x.textAlign = 'right'; x.fillText(night > 0.25 ? 'NIGHT' : 'DAY', W - 18, 24); x.textAlign = 'left';
+  // battery cells
+  const pwr = Math.max(8, 97 - (s.odo || 0) / 300);
+  for (let i = 0; i < 6; i++) { const lv = Math.max(0, Math.min(1, pwr / 100 + Math.sin(i * 2.3) * 0.03)); x.fillStyle = OFF; x.fillRect(18 + i * 30, 48, 22, 64); x.fillStyle = lv > 0.25 ? '#7fd68a' : '#ff6a3a'; x.fillRect(18 + i * 30, 48 + 64 * (1 - lv), 22, 64 * lv); }
+  x.fillStyle = DIM; x.font = `600 13px ${FONT}`; x.fillText('CELLS', 18, 126);
+  // motor temperatures and the comms link
+  const sp = Math.abs(s.speed), tmp = (22 + sp * 1.6 + Math.sin(t * 0.3) * 1.5).toFixed(0);
+  x.fillStyle = TXT; x.font = `600 16px ${FONT}`;
+  x.fillText(`MOTORS ${tmp}°C`, 206, 58); x.fillText(`LOAD ${Math.min(99, sp * 6 + 8).toFixed(0)}%`, 206, 84);
+  x.fillText('LINK', 206, 110); for (let i = 0; i < 4; i++) { x.fillStyle = i < 3 ? MINT : OFF; x.fillRect(254 + i * 12, 116 - i * 5 - 6, 8, 6 + i * 5); }
+  // a strip of wheel status lights, six wheels
+  x.fillStyle = DIM; x.font = `600 13px ${FONT}`; x.fillText('WHEELS', 18, 160);
+  for (let i = 0; i < 6; i++) { x.fillStyle = s.air ? AMB : '#7fd68a'; x.beginPath(); x.arc(96 + i * 34, 160, 9, 0, Math.PI * 2); x.fill(); }
+  tx.needsUpdate = true;
 }
 
 export function buildRover() {
@@ -166,28 +209,42 @@ export function buildRover() {
   const frame = (x, y, z, rx = 0, ry = 0) => { const F = new THREE.Matrix4().compose(V(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, 0, 'YXZ')), new THREE.Vector3(1, 1, 1));
     return (geo, mat, lx = 0, ly = 0, lz = 0, a = 0, b = 0, c = 0) => B.addM(geo, mat, F.clone().multiply(new THREE.Matrix4().compose(V(lx, ly, lz), new THREE.Quaternion().setFromEuler(new THREE.Euler(a, b, c)), new THREE.Vector3(1, 1, 1)))); };
   const DRV = SEAT.x, PAS = -SEAT.x;
-  // dashboard: a white composite body, a dark padded top, an instrument binnacle behind the wheel, a centre stack
-  B.add(new RoundedBoxGeometry(1.78, 0.56, 0.42, 3, 0.06), MAT.white, 0, 1.38, -1.3);
-  B.add(new RoundedBoxGeometry(1.84, 0.06, 0.5, 2, 0.025), MAT.white, 0, 1.675, -1.28, 0.1, 0, 0);
-  B.add(new RoundedBoxGeometry(1.76, 0.03, 0.06, 2, 0.012), M.pad, 0, 1.67, -1.06);
+  // dashboard: a white composite body under a dark soft-touch top (no glare in the driver's eyes) with a rolled lip,
+  // a brushed trim line, air vents, a raised instrument pod that clears the wheel's rim, a centre stack, a passenger screen
+  B.add(new RoundedBoxGeometry(1.78, 0.5, 0.42, 3, 0.06), MAT.white, 0, 1.36, -1.3);
+  B.add(new RoundedBoxGeometry(1.86, 0.07, 0.52, 3, 0.03), M.soft, 0, 1.635, -1.29, 0.08, 0, 0);
+  B.add(new THREE.CylinderGeometry(0.042, 0.042, 1.78, 14), M.soft, 0, 1.6, -1.05, 0, 0, Math.PI / 2); // the lip, rolled toward you
+  B.add(new THREE.BoxGeometry(1.7, 0.018, 0.012), M.brushed, 0, 1.49, -1.087); // trim line across the face
   B.add(new THREE.BoxGeometry(1.6, 0.012, 0.012), M.foot, 0, 1.105, -1.095); // footwell light strip under the dash
-  const bin = frame(DRV, 1.84, -1.12, -0.36); // the instrument pod sits on the dash, over the wheel's rim, facing the driver's eye
-  B.add(new RoundedBoxGeometry(0.2, 0.12, 0.12, 2, 0.03), M.trim, DRV, 1.72, -1.17); // its stand
-  bin(new RoundedBoxGeometry(0.52, 0.24, 0.14, 2, 0.03), M.trim);
-  bin(new RoundedBoxGeometry(0.56, 0.035, 0.12, 2, 0.012), M.trim, 0, 0.13, 0.04); // its hood
-  bin(new THREE.PlaneGeometry(0.42, 0.165), scr.cluster.mat, 0, 0, 0.071);
-  for (const sx of [-1, 1]) bin(new THREE.TorusGeometry(0.03, 0.006, 6, 20), M.brushed, sx * 0.235, -0.07, 0.07); // bezel knobs
-  const stack = frame(-0.02, 1.47, -1.075, -0.35, -0.28); // centre stack: the navigation screen, turned to the driver
-  stack(new RoundedBoxGeometry(0.36, 0.25, 0.05, 2, 0.02), M.trim);
-  stack(new THREE.PlaneGeometry(0.31, 0.2), scr.nav.mat, 0, 0, 0.026);
-  const pasS = frame(PAS, 1.5, -1.08, -0.35);
-  pasS(new RoundedBoxGeometry(0.32, 0.2, 0.04, 2, 0.015), M.trim);
-  pasS(new THREE.PlaneGeometry(0.27, 0.15), M.screen2, 0, 0, 0.021);
-  // switch panels with toggles (the indicator lights above the driver's are lit by poseRover)
-  const sw = (x, n) => { const P = frame(x, 1.33, -1.088, -0.2); P(new THREE.BoxGeometry(0.06 * n + 0.06, 0.12, 0.016), M.trim);
+  for (const vx of [-0.86, 0.16, 0.72]) { // vents: a dark slot with slats
+    const vw = vx > 0.5 ? 0.16 : 0.12; B.add(new RoundedBoxGeometry(vw, 0.07, 0.03, 2, 0.012), M.rubber, vx, 1.545, -1.09);
+    for (let i = -1; i <= 1; i++) B.add(new THREE.BoxGeometry(vw - 0.02, 0.006, 0.012), M.trim, vx, 1.545 + i * 0.018, -1.074, -0.3, 0, 0); }
+  // the instrument pod: on a stand above the dash, tilted to the driver's eye, with a hood and a thin bright bezel
+  const bin = frame(DRV, 1.95, -1.13, -0.4);
+  B.add(new RoundedBoxGeometry(0.34, 0.2, 0.16, 2, 0.04), M.soft, DRV, 1.74, -1.2); // its stand
+  bin(new RoundedBoxGeometry(0.64, 0.26, 0.15, 3, 0.04), M.trim);
+  bin(new RoundedBoxGeometry(0.7, 0.04, 0.22, 2, 0.015), M.soft, 0, 0.145, 0.03); // the hood
+  for (const sx of [-1, 1]) bin(new RoundedBoxGeometry(0.04, 0.24, 0.2, 2, 0.015), M.soft, sx * 0.33, 0.01, 0.03); // hood cheeks
+  bin(new THREE.BoxGeometry(0.575, 0.215, 0.004), M.brushed, 0, 0, 0.0755); // bezel
+  bin(new THREE.PlaneGeometry(0.56, 0.2), scr.cluster.mat, 0, 0, 0.078);
+  // centre stack: the navigation screen turned to the driver, hard keys and two knobs under it
+  const stack = frame(-0.02, 1.43, -1.07, -0.35, -0.28);
+  stack(new RoundedBoxGeometry(0.4, 0.4, 0.06, 2, 0.025), M.trim, 0, -0.04, 0);
+  stack(new THREE.BoxGeometry(0.352, 0.237, 0.004), M.brushed, 0, 0.04, 0.031);
+  stack(new THREE.PlaneGeometry(0.34, 0.225), scr.nav.mat, 0, 0.04, 0.034);
+  for (let i = 0; i < 5; i++) { stack(new RoundedBoxGeometry(0.05, 0.03, 0.016, 1, 0.006), M.rubber, -0.12 + i * 0.06, -0.125, 0.032); stack(new THREE.BoxGeometry(0.02, 0.004, 0.002), i === 2 ? M.accent : MAT.white, -0.12 + i * 0.06, -0.125, 0.041); }
+  for (const kx of [-0.1, 0.1]) { stack(new THREE.CylinderGeometry(0.026, 0.028, 0.03, 20), M.brushed, kx, -0.19, 0.04, Math.PI / 2, 0, 0); stack(new THREE.BoxGeometry(0.004, 0.018, 0.004), MAT.white, kx, -0.18, 0.057); }
+  // the passenger's systems screen
+  const pasS = frame(PAS + 0.02, 1.47, -1.075, -0.35, 0.12);
+  pasS(new RoundedBoxGeometry(0.36, 0.23, 0.04, 2, 0.015), M.trim);
+  pasS(new THREE.BoxGeometry(0.322, 0.197, 0.004), M.brushed, 0, 0, 0.0205);
+  pasS(new THREE.PlaneGeometry(0.31, 0.186), scr.sys.mat, 0, 0, 0.023);
+  // switch panels with toggles, two of them under red flip guards (the indicator lights above the driver's are lit by poseRover)
+  const sw = (x, n, guards) => { const P = frame(x, 1.33, -1.088, -0.2); P(new RoundedBoxGeometry(0.06 * n + 0.06, 0.13, 0.016, 1, 0.006), M.trim);
     for (let i = 0; i < n; i++) { const lx = (i - (n - 1) / 2) * 0.06; P(new THREE.CylinderGeometry(0.012, 0.012, 0.008, 10), M.brushed, lx, -0.02, 0.012, Math.PI / 2, 0, 0);
-      P(new THREE.CylinderGeometry(0.004, 0.005, 0.032, 6), M.brushed, lx, -0.012, 0.028, 1.0, 0, 0); P(new THREE.BoxGeometry(0.03, 0.008, 0.002), MAT.white, lx, -0.05, 0.009); } };
-  sw(DRV, 6); sw(PAS + 0.04, 4);
+      P(new THREE.CylinderGeometry(0.004, 0.005, 0.032, 6), M.brushed, lx, -0.012, 0.028, 1.0, 0, 0); P(new THREE.BoxGeometry(0.03, 0.008, 0.002), MAT.white, lx, -0.05, 0.009);
+      if (guards.includes(i)) P(new RoundedBoxGeometry(0.03, 0.05, 0.03, 1, 0.006), M.accent, lx, -0.01, 0.03, -0.5, 0, 0); } };
+  sw(DRV, 6, [4, 5]); sw(PAS + 0.04, 4, [0]);
   // passenger grab handle on the dash
   B.add(new THREE.TorusGeometry(0.15, 0.018, 8, 20, Math.PI), M.brushed, PAS, 1.7, -1.17);
   B.add(new THREE.TorusGeometry(0.15, 0.026, 8, 10, Math.PI * 0.5), M.rubber, PAS, 1.7, -1.17, 0, 0, Math.PI * 0.25);
@@ -207,7 +264,8 @@ export function buildRover() {
     for (const dx of [-0.24, 0.24]) B.add(new THREE.BoxGeometry(0.04, 0.04, 0.52), M.brushed, x + dx, 1.13, -0.05);
     B.add(new RoundedBoxGeometry(0.62, 0.05, 0.56, 2, 0.02), M.trim, x, 1.155, -0.05);
     B.add(new RoundedBoxGeometry(0.44, 0.07, 0.5, 3, 0.03), M.fabric, x, 1.2, -0.06);
-    for (const dx of [-0.265, 0.265]) B.add(new RoundedBoxGeometry(0.1, 0.13, 0.52, 3, 0.04), M.fabric, x + dx, 1.225, -0.06);
+    for (const dx of [-0.265, 0.265]) { B.add(new RoundedBoxGeometry(0.1, 0.13, 0.52, 3, 0.04), M.fabric, x + dx, 1.225, -0.06); B.add(new THREE.BoxGeometry(0.006, 0.004, 0.46), M.stitch, x + dx, 1.291, -0.06); }
+    B.add(new THREE.BoxGeometry(0.44, 0.004, 0.006), M.stitch, x, 1.236, 0.17); // seam across the cushion
     const bk = frame(x, 1.68, 0.5, 0.07);
     bk(new RoundedBoxGeometry(0.66, 1.02, 0.06, 2, 0.025), M.trim);
     for (const dx of [-0.29, 0.29]) bk(new RoundedBoxGeometry(0.11, 0.8, 0.16, 3, 0.04), M.fabric, dx, -0.05, -0.08);
@@ -226,16 +284,18 @@ export function buildRover() {
     B.add(new RoundedBoxGeometry(0.18, 0.045, 0.6, 2, 0.02), M.pad, s * 0.875, 1.418, 0.06);
     B.add(new THREE.BoxGeometry(0.008, 0.05, 0.08), M.brushed, s * 0.788, 1.33, 0.06);
   }
-  // ---- roll cage: two hoops and a spine, padded where a helmet could meet it, with grab handles ----
-  const hoop = (z, h, w) => { const pts = [V(-w, 1.05, z), V(-w, 1.05 + h * 0.8, z), V(-w * 0.75, 1.05 + h, z), V(w * 0.75, 1.05 + h, z), V(w, 1.05 + h * 0.8, z), V(w, 1.05, z)]; B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.04, 8), MAT.darkAlu); };
-  hoop(-0.75, 1.6, 0.92); hoop(0.62, 1.7, 0.92);
-  for (const x of [-0.72, 0.72]) { B.beam(V(x, 2.75, 0.62), V(x, 2.65, -0.75), 0.035, MAT.darkAlu); B.beam(V(x, 2.743, 0.45), V(x, 2.666, -0.6), 0.06, M.pad, 10); }
-  B.beam(V(-0.72, 2.7, -0.1), V(0.72, 2.7, -0.1), 0.03, MAT.darkAlu);
-  B.beam(V(-0.55, 2.65, -0.75), V(0.55, 2.65, -0.75), 0.052, M.pad, 10);
-  for (const x of [-0.92, 0.92]) { B.beam(V(x, 1.55, 0.62), V(x, 2.25, 0.62), 0.052, M.pad, 10); B.beam(V(x, 1.6, -0.75), V(x, 2.2, -0.75), 0.052, M.pad, 10);
-    // a grab handle inside each front post
-    B.beam(V(x * 0.94, 1.62, -0.75), V(x * 0.85, 1.62, -0.71), 0.012, M.brushed); B.beam(V(x * 0.94, 2.02, -0.75), V(x * 0.85, 2.02, -0.71), 0.012, M.brushed);
-    B.beam(V(x * 0.85, 1.6, -0.71), V(x * 0.85, 2.04, -0.71), 0.02, M.rubber, 10); }
+  // ---- roll cage: two hoops and a spine in light grey alloy, padded where a helmet could meet it. The front hoop stands
+  // beside your knees, well out to the side, so its posts sit at the edge of the driver's view instead of across it ----
+  const cageM = M.cage, hoop = (z, h, w, r) => { const pts = [V(-w, 1.05, z), V(-w, 1.05 + h * 0.8, z), V(-w * 0.75, 1.05 + h, z), V(w * 0.75, 1.05 + h, z), V(w, 1.05 + h * 0.8, z), V(w, 1.05, z)]; B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, r, 10), cageM); };
+  hoop(-0.45, 1.62, 0.97, 0.032); hoop(0.62, 1.7, 0.92, 0.04);
+  for (const x of [-0.73, 0.73]) { B.beam(V(x, 2.75, 0.62), V(x, 2.67, -0.45), 0.03, cageM, 10); B.beam(V(x, 2.74, 0.45), V(x, 2.68, -0.3), 0.048, M.pad, 12); }
+  B.beam(V(-0.73, 2.71, 0.08), V(0.73, 2.71, 0.08), 0.026, cageM, 10);
+  B.beam(V(-0.6, 2.67, -0.45), V(0.6, 2.67, -0.45), 0.046, M.pad, 12);
+  // braces from the front hoop's feet forward to the dash corners, low (below the eye line)
+  for (const x of [-1, 1]) B.beam(V(x * 0.97, 1.12, -0.45), V(x * 0.9, 1.58, -1.18), 0.026, cageM, 10);
+  // one grab handle, on the passenger's post
+  B.beam(V(0.9, 1.7, -0.45), V(0.9, 2.1, -0.45), 0.024, M.rubber, 10);
+  B.beam(V(0.97, 1.66, -0.45), V(0.9, 1.68, -0.45), 0.012, M.brushed); B.beam(V(0.97, 2.14, -0.45), V(0.9, 2.12, -0.45), 0.012, M.brushed);
   // a sample rack on the rear hoop, between the seats: two brushed shelves holding capped tubes
   for (const y of [1.5, 1.86]) B.add(new THREE.BoxGeometry(0.22, 0.025, 0.09), M.brushed, 0, y, 0.68);
   for (const dx of [-0.105, 0.105]) B.add(new THREE.BoxGeometry(0.012, 0.42, 0.09), M.brushed, dx, 1.68, 0.68);
@@ -265,13 +325,18 @@ export function buildRover() {
   // ---- the cockpit's moving parts: the steering wheel, the pedals, the drive lever, indicator lights, footwell glow ----
   const colG = new THREE.Group(); colG.position.set(WHEEL.x, WHEEL.y, WHEEL.z); colG.rotation.x = WHEEL.tilt; g.add(colG);
   const SW = new Builder(), R = WHEEL.r;
-  SW.add(new THREE.TorusGeometry(R, 0.024, 10, 44), M.rubber);
-  for (const a of GRIP) SW.add(new THREE.TorusGeometry(R, 0.03, 10, 12, 0.6), M.rubber, 0, 0, 0, 0, 0, a - 0.3); // thicker grips at ten and two
-  SW.add(new THREE.TorusGeometry(R, 0.026, 10, 6, 0.16), M.accent, 0, 0, 0, 0, 0, Math.PI * 0.5 - 0.08); // the top-centre marker
-  for (const a of [0, Math.PI, -Math.PI * 0.5]) SW.add(new THREE.BoxGeometry(R - 0.04, 0.034, 0.016), M.brushed, Math.cos(a) * (R / 2 + 0.02), Math.sin(a) * (R / 2 + 0.02), -0.012, 0, 0, a);
-  SW.add(new THREE.CylinderGeometry(0.06, 0.066, 0.05, 20), M.trim, 0, 0, -0.01, Math.PI / 2, 0, 0);
-  SW.add(new THREE.CylinderGeometry(0.036, 0.036, 0.004, 20), M.accent, 0, 0, 0.017, Math.PI / 2, 0, 0);
-  for (const sx of [-1, 1]) SW.add(new THREE.CylinderGeometry(0.009, 0.009, 0.012, 10), M.brushed, sx * 0.1, 0.012, 0.0, Math.PI / 2, 0, 0); // thumb buttons
+  // the steering wheel: a rubber rim with thicker padded grips at a quarter to three (where the gloves hold it), a red
+  // top-centre band, two tapered side spokes and a lower V, a hub with a badge and thumb buttons
+  SW.add(new THREE.TorusGeometry(R, 0.021, 12, 56), M.rubber);
+  for (const a of GRIP) { SW.add(new THREE.TorusGeometry(R, 0.028, 12, 14, 0.75), M.pad, 0, 0, 0, 0, 0, a - 0.375); for (const e of [-0.375, 0.375]) SW.add(new THREE.TorusGeometry(R, 0.03, 10, 2, 0.03), M.trim, 0, 0, 0, 0, 0, a + e - 0.015); }
+  SW.add(new THREE.TorusGeometry(R, 0.025, 10, 6, 0.16), M.accent, 0, 0, 0, 0, 0, Math.PI * 0.5 - 0.08);
+  for (const sx of [-1, 1]) { // side spokes: wide at the hub, slim at the rim
+    const sp = new THREE.CylinderGeometry(0.012, 0.022, R - 0.05, 10).rotateZ(Math.PI / 2).scale(1, 1, 0.5); SW.add(sp, M.trim, sx * (R / 2 + 0.03), -0.005, -0.012); }
+  for (const a of [-Math.PI * 0.5 - 0.42, -Math.PI * 0.5 + 0.42]) SW.add(new THREE.BoxGeometry(R - 0.06, 0.022, 0.012), M.brushed, Math.cos(a) * (R / 2 + 0.02), Math.sin(a) * (R / 2 + 0.02), -0.014, 0, 0, a);
+  SW.add(new RoundedBoxGeometry(0.13, 0.1, 0.05, 3, 0.02), M.trim, 0, -0.005, -0.01);
+  SW.add(new THREE.CylinderGeometry(0.026, 0.026, 0.004, 20), M.accent, 0, 0, 0.017, Math.PI / 2, 0, 0);
+  SW.add(new THREE.CylinderGeometry(0.016, 0.016, 0.005, 16), MAT.white, 0, 0, 0.018, Math.PI / 2, 0, 0);
+  for (const [bx, by, m] of [[-0.05, 0.022, M.brushed], [-0.05, -0.024, M.accent], [0.05, 0.022, M.brushed], [0.05, -0.024, M.rubber]]) SW.add(new THREE.CylinderGeometry(0.009, 0.009, 0.01, 10), m, bx, by, 0.017, Math.PI / 2, 0, 0); // thumb buttons
   const spin = SW.build(); colG.add(spin);
   // pedals, hinged at the floor under the driver's feet: the accelerator (right) and the brake
   const pedal = (x, w) => { const P = new Builder(); P.add(new RoundedBoxGeometry(w, 0.15, 0.025, 2, 0.008), M.rubber, 0, 0.1, 0); P.add(new THREE.BoxGeometry(0.02, 0.1, 0.02), M.rubber, 0, 0.03, 0.005);
@@ -498,11 +563,13 @@ export function poseRover(g, s, groundAt, night, t, dt) {
   const L = 1.6 + night * 1.6; // brighter than the lit surfaces, and more so in the dark
   for (let i = 0; i < ck.ledN; i++) { const c = on[i]; _col.setRGB(c ? c[0] * L : 0.03, c ? c[1] * L : 0.03, c ? c[2] * L : 0.03); ck.leds.setColorAt(i, _col); }
   ck.leds.instanceColor.needsUpdate = true;
-  ck.foot.color.setRGB(0.2 + night * 2.2, 0.17 + night * 1.5, 0.13 + night * 0.9);
-  ck.glowM.opacity = night * 0.5;
-  ck.scr.cluster.mat.color.setScalar(1 + night * 0.4); ck.scr.nav.mat.color.setScalar(1 + night * 0.4);
+  ck.foot.color.setRGB(0.2 + night * 1.1, 0.17 + night * 0.75, 0.13 + night * 0.45); // a soft footwell light, not a flood
+  ck.glowM.opacity = night * 0.22;
+  // screens: full brightness by day, dimmed a little at night so they do not dazzle (they are not tone mapped)
+  for (const k of ['cluster', 'nav', 'sys']) ck.scr[k].mat.color.setScalar(1 - night * 0.25);
   // the screens redraw a few times a second, one at a time
   ck.scr.t -= dt; if (ck.scr.t <= 0) { ck.scr.t = 0.12; if ((ck.scr.i ^= 1)) drawCluster(ck.scr.cluster, s, ck.wheelA, night); else drawNav(ck.scr.nav, s, night); }
+  ck.scr.st -= dt; if (ck.scr.st <= 0) { ck.scr.st = 1; drawSys(ck.scr.sys, s, night, t); }
   head.rotation.y += (-s.steer * 1.4 + Math.sin(t * 0.3) * 0.15 - head.rotation.y) * (1 - Math.exp(-dt * 3));
   lampM.color.setScalar(0.3 + night * 6);
   // dipped (default): aimed down and close, no glare off the near ground; high beam: far and narrow
