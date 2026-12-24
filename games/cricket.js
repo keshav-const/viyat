@@ -24,6 +24,7 @@ const POS = [ // fielders: [angle from straight down the ground (+ toward the of
 const KEEPER = 9;
 // the bowler: a 13 m run-up from behind the far stumps, the leap and delivery stride, then the follow-through
 const RUN_D = 13, T_RU = 2.3, T_DA = 0.62, BOWL_X = 0.55, Z_ACT = -STUMPS - 1.7, Z_END = -STUMPS + 0.9, T_REL = T_RU + pose.REL * T_DA;
+const MARK_Z = Z_ACT - RUN_D, GAP = 1.9, GAP_MAX = 5.2; // his mark; the pause between balls, and the longest it waits for him to walk back
 const sstep = (x) => { x = THREE.MathUtils.clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 // the bat's grip (top of the handle) and its line (handle to toe) in the batter's own frame (feet at the origin,
 // facing +z, the bowler at +x): standing, the backlift, at the ball, the follow-through; tw turns the chest, st strides
@@ -71,16 +72,17 @@ export function createCricket({ toast, onTask = () => {} }) {
       const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.26, 8), new THREE.MeshStandardMaterial({ color: 0x1d2b22, roughness: 0.9 })); grip.position.y = -0.1; bat.add(grip);
       bat.traverse((o) => { if (o.isMesh) o.castShadow = true; }); }
     batP.g.add(bat);
-    bowler = { P: makePerson(KITS.bowler, 0.77), t: -1 }; root.add(bowler.P.g);
+    bowler = { P: makePerson(KITS.bowler, 0.77), t: -1, mode: 'mark', x: BOWL_X, z: MARK_Z, x0: BOWL_X, z0: MARK_Z }; root.add(bowler.P.g);
     fielders = POS.map((p, i) => { const P = makePerson(i === KEEPER ? KITS.keeper : KITS.fielder, (i * 0.137 + 0.05) % 1); root.add(P.g); return { P, i, home: [0, 0], x: 0, z: 0, yaw: 0, sp: 0, role: 'watch', tx: 0, tz: 0, wx: 0, wz: 0, u: 0 }; });
     aimLine = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 14), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.35, depthWrite: false })); aimLine.rotation.x = -Math.PI / 2; root.add(aimLine);
   }
   // put everyone in their places; the field is set for the batter's hand (slips on the off side)
-  function place() {
+  function place(keepBowler = false) {
     L(-0.38 * hand, turf(-0.38 * hand, BAT_Z + 0.5), BAT_Z + 0.5, batO.position); batO.scale.x = hand;
     POS.forEach(([a, d], i) => { const th = a * Math.PI / 180; fielders[i].home = [Math.sin(th) * d * hand, STUMPS - Math.cos(th) * d]; });
     for (const f of fielders) { f.x = f.wx = f.tx = f.home[0]; f.z = f.wz = f.tz = f.home[1]; f.role = 'watch'; f.sp = 0; f.yaw = Math.atan2(-f.x, BAT_Z - f.z); }
-    bowler.t = -1; resetBat();
+    if (!keepBowler) Object.assign(bowler, { t: -1, mode: 'mark', x: BOWL_X, z: MARK_Z, x0: BOWL_X, z0: MARK_Z });
+    resetBat();
   }
 
   // ---------- the innings ----------
@@ -92,8 +94,11 @@ export function createCricket({ toast, onTask = () => {} }) {
   function nextBall() {
     if (st.balls >= BALLS || st.wkts >= WICKETS) return endInnings();
     Object.assign(B, { phase: 'wait', t: 0, bounced: false, swingT: -1, fielded: null, done: false, crossed: false, result: '', catcher: null, thrown: null, hitT: 0 });
-    for (const f of fielders) { f.x = f.wx = f.home[0]; f.z = f.wz = f.home[1]; f.role = 'watch'; f.sp = 0; }
-    bowler.t = 0; bt.swung = false; if (bt.mode !== 'stance') bt.mode = 'recover';
+    // nobody is put back: the fielders are still walking in to their places (and keep going as he runs in), and he
+    // runs up from wherever he got to (his mark, unless the wait for him ran out)
+    for (const f of fielders) { f.wx = f.home[0]; f.wz = f.home[1]; f.role = 'watch'; }
+    if (bowler.z > Z_ACT - 3) { bowler.x = BOWL_X; bowler.z = MARK_Z; } // (never far enough back to run in from: start at the mark)
+    Object.assign(bowler, { t: 0, mode: 'run', x0: bowler.x, z0: bowler.z }); bt.swung = false; if (bt.mode !== 'stance') bt.mode = 'recover';
     ball.visible = true; flash(''); $('.ck-speed').textContent = '';
   }
   // the ball leaves the bowler's hand (h, in the ground's frame) at the speed, line and length for this ball
@@ -120,6 +125,7 @@ export function createCricket({ toast, onTask = () => {} }) {
   function settle(runs, kind) { // the ball is over: count it, say it, and bowl the next
     if (B.done) return; B.done = true; B.phase = 'dead'; B.t = 0;
     for (const f of fielders) if (f.role === 'chase') { f.role = 'watch'; f.wx = f.x; f.wz = f.z; } // everyone stops where they are
+    if (kind !== 'bowled' && !B.hitT && B.p.z > STUMPS) { const kp = fielders[KEEPER]; kp.role = 'catch'; kp.u = 0.5; B.catcher = kp; } // past the bat: the keeper takes it
     if (kind === 'wide') { st.runs += 1; st.extras += 1; st.over.push('wd'); flash('Wide'); publish('WIDE'); return; }
     st.balls++;
     if (kind === 'bowled' || kind === 'caught') { st.wkts++; st.lastWkt = st.runs; st.over.push('W'); flash(kind === 'bowled' ? 'Bowled!' : 'Caught!', 'out'); sound('wicket'); publish(kind.toUpperCase()); }
@@ -217,7 +223,7 @@ export function createCricket({ toast, onTask = () => {} }) {
         }
       }
       if (prevZ < STUMPS && B.p.z >= STUMPS) { if (Math.abs(B.p.x) < 0.13 + R_BALL && B.p.y < 0.72 + R_BALL) { settle(0, 'bowled'); return; } }
-      if (B.p.z > STUMPS + 2.5) { settle(0, B.wide ? 'wide' : B.swingT >= 0 ? 'beaten' : 'dot'); return; }
+      if (B.p.z > Math.max(STUMPS + 2.5, fielders[KEEPER].z - 0.4)) { settle(0, B.wide ? 'wide' : B.swingT >= 0 ? 'beaten' : 'dot'); return; }
     } else if (B.phase === 'hit') {
       B.hitT += dt;
       if (!B.fielded) {
@@ -238,7 +244,10 @@ export function createCricket({ toast, onTask = () => {} }) {
         B.p.lerpVectors(T.a, T.b, k); B.p.y += Math.sin(k * Math.PI) * T.dur * 2.2;
         if (k >= 1) { fielders[KEEPER].role = 'catch'; fielders[KEEPER].u = 0.6; settle(T.runs); }
       }
-    } else if (B.phase === 'dead') { if (B.t > 1.9 && st && !st.over_) nextBall(); }
+    } else if (B.phase === 'dead') {
+      if (B.t > 1.6 && B.catcher !== fielders[KEEPER] && !B.thrown) ball.visible = false; // tossed back in, out of sight
+      if (B.t > GAP && st && !st.over_ && (bowler.mode === 'mark' || B.t > GAP_MAX || st.balls >= BALLS || st.wkts >= WICKETS)) nextBall(); // (the innings' end needn't wait for him)
+    }
   }
 
   // ---------- the people ----------
@@ -255,25 +264,34 @@ export function createCricket({ toast, onTask = () => {} }) {
   function animate(dt) {
     const aimL = hand * B.aim; // the aim in the batter's own frame (+ toward the side he faces)
 
-    // ---- the bowler: run-up, leap, delivery, follow-through, then he stops and watches ----
+    // ---- the bowler: run-up, leap, delivery, follow-through; he watches the ball, then walks back to his mark ----
     const w = bowler, P = w.P; if (w.t >= 0) w.t += dt;
-    const t = w.t; let x = BOWL_X, z = Z_ACT - RUN_D, yaw = 0, snap = false;
+    const t = w.t; let x = w.x, z = w.z, yaw = P.g.rotation.y, snap = false;
     const T = P.begin();
-    if (t < 0) pose.idle(T, clock);
-    else if (t < T_RU) { // the run-up, gathering into the leap at the end
-      const u = t / T_RU, sp = RUN_D * (0.5 + u) / T_RU; z = Z_ACT - RUN_D + RUN_D * (0.5 * u + 0.5 * u * u);
-      P.ph += dt * (1.1 + sp * 0.22) * Math.PI * 2; pose.run(T, P.ph, sp);
+    if (w.mode === 'mark') { x = BOWL_X; z = MARK_Z; yaw = 0; pose.idle(T, clock); } // at his mark, turned to bowl
+    else if (w.mode === 'back') { // back to his mark: a jog that eases to a walk, then he turns round at the mark
+      const dx = BOWL_X - w.x, dz = MARK_Z - w.z, d = Math.hypot(dx, dz), sp = Math.min(6, 0.9 + d * 1.3), stp = Math.min(d, sp * dt);
+      if (d > 0.03) { x = w.x + dx / d * stp; z = w.z + dz / d * stp; }
+      if (d > 0.35) yaw = Math.atan2(dx, dz); else yaw = 0;
+      if (d > 0.08) { P.ph += dt * (1.1 + sp * 0.22) * Math.PI * 2; pose.run(T, P.ph, sp); } else pose.idle(T, clock);
+      let dy0 = P.g.rotation.y; dy0 = Math.atan2(Math.sin(dy0), Math.cos(dy0));
+      if (d <= 0.08 && Math.abs(dy0) < 0.2) w.mode = 'mark';
+    } else if (t < T_RU) { // the run-up (from his mark, or from where he got to), gathering into the leap at the end
+      const u = t / T_RU, D = Z_ACT - w.z0, sp = D * (0.5 + u) / T_RU, e = 0.5 * u + 0.5 * u * u; z = w.z0 + D * e; x = w.x0 + (BOWL_X - w.x0) * Math.min(1, e * 1.6);
+      P.ph += dt * (1.1 + sp * 0.22) * Math.PI * 2; pose.run(T, P.ph, sp); yaw = 0;
       const g = sstep((t - (T_RU - 0.22)) / 0.22); P.mix((T2) => pose.bowl(T2, 0), g); pose.bowlArms(P, 0, g); snap = true;
     } else if (t < T_RU + T_DA) { // the action: bound, delivery stride, arm over, release
-      const u = (t - T_RU) / T_DA; z = Z_ACT + (Z_END - Z_ACT) * (1.6 * u - 0.6 * u * u); pose.bowl(T, u); pose.bowlArms(P, u, 1); snap = true;
+      const u = (t - T_RU) / T_DA; x = BOWL_X; z = Z_ACT + (Z_END - Z_ACT) * (1.6 * u - 0.6 * u * u); pose.bowl(T, u); pose.bowlArms(P, u, 1); snap = true; yaw = 0;
     } else { // the follow-through: running on, veering off the pitch, slowing to a stop, then watching the ball
       const f = t - T_RU - T_DA, F = 1.4, ff = Math.min(f, F), sp = 3 * (1 - ff / F); z = Z_END + 3 * (ff - ff * ff / (2 * F)); x = BOWL_X + 1.6 * sstep(f / F);
       P.ph += dt * (1.1 + sp * 0.22) * Math.PI * 2; if (sp > 0.3) pose.run(T, P.ph, sp); else pose.watch(T, clock);
       const g = 1 - sstep(f / 0.45); P.mix((T2) => pose.bowl(T2, 1), g); pose.bowlArms(P, 1, g); snap = f < 0.45;
       yaw = f < 1.5 ? 0.35 * sstep(f / F) : Math.atan2(ball.position.x - P.g.position.x, ball.position.z - P.g.position.z);
+      if (f > 0.9 && B.phase === 'dead' && B.t > 0.25) w.mode = 'back'; // the ball is dead: he turns and goes back
     }
+    w.x = x; w.z = z;
     L(x, turf(x, z), z, P.g.position);
-    let dyw = yaw - P.g.rotation.y; dyw = Math.atan2(Math.sin(dyw), Math.cos(dyw)); P.g.rotation.y += dyw * Math.min(1, dt * 5);
+    let dyw = yaw - P.g.rotation.y; dyw = Math.atan2(Math.sin(dyw), Math.cos(dyw)); P.g.rotation.y += dyw * Math.min(1, dt * (w.mode === 'back' ? 4 : 5));
     P.end(snap ? 1 : Math.min(1, dt * 10 + 0.05));
     // the ball sits in his hand until the arm comes over, then goes
     if (B.phase === 'wait') { toLocal(P.hand('R', _h), B.p); if (t >= T_REL) release(toLocal(P.hand('R', _h), _h2)); }
@@ -299,10 +317,15 @@ export function createCricket({ toast, onTask = () => {} }) {
     // ---- the fielders ----
     for (const f of fielders) {
       const Pf = f.P, keeper = f.i === KEEPER; let tx = f.x, tz = f.z, vm = 0;
+      // the ball is dead: once they have stopped, thrown or held the catch a moment, everyone walks back to his place
+      if (B.phase === 'dead' && st && !st.over_ && ((f.role === 'watch' || f.role === 'chase') && B.t > 0.6 || f.role === 'throw' && f.u >= 1 && B.t > 0.5 || f.role === 'catch' && B.t > (keeper ? 0.7 : 1.2))) f.role = 'return';
       if (B.phase === 'wait' || B.phase === 'flight') {
-        // walking in a couple of steps as the bowler runs up (the keeper stays down behind the stumps)
+        // walking in a couple of steps as the bowler runs up (the keeper stays down behind the stumps); anyone still on
+        // his way back from the last ball jogs
         const kIn = keeper ? 0 : 1.6 * sstep((w.t - 0.4) / 1.7), hx = f.home[0], hz = f.home[1], dl = Math.hypot(hx, BAT_Z - hz) || 1;
-        tx = hx - hx / dl * kIn; tz = hz + (BAT_Z - hz) / dl * kIn; vm = 2;
+        tx = hx - hx / dl * kIn; tz = hz + (BAT_Z - hz) / dl * kIn; const far = Math.hypot(tx - f.x, tz - f.z); vm = far > 3 ? Math.min(5.5, 2 + far * 0.35) : 2;
+      } else if (f.role === 'return') { // walking back (jogging if it is a long way), easing into his place
+        tx = f.home[0]; tz = f.home[1]; const far = Math.hypot(tx - f.x, tz - f.z); vm = far > 7 ? Math.min(5, 2 + far * 0.15) : Math.max(0.5, Math.min(1.7, far * 1.2));
       } else if (f.role === 'chase') {
         const dB = Math.hypot(B.p.x - f.x, B.p.z - f.z);
         if (B.p.y < 2.3 && dB < 3) { tx = B.p.x + B.v.x * 0.15; tz = B.p.z + B.v.z * 0.15; } else { tx = f.tx; tz = f.tz; }
@@ -316,7 +339,7 @@ export function createCricket({ toast, onTask = () => {} }) {
       let yw;
       if (f.role === 'throw') yw = Math.atan2(-f.x, STUMPS - f.z);
       else if (f.sp > 0.6 && d > 0.05) yw = Math.atan2(dx, dz);
-      else if (B.phase === 'wait' || B.phase === 'flight') yw = Math.atan2(-f.x, BAT_Z - f.z);
+      else if (B.phase === 'wait' || B.phase === 'flight' || f.role === 'return') yw = Math.atan2(-f.x, BAT_Z - f.z); // settled: facing the batter
       else yw = Math.atan2(ball.position.x - (GX + f.x), ball.position.z - (GZ + f.z));
       let dy = yw - f.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); f.yaw += dy * Math.min(1, dt * 7);
       // the pose
@@ -373,7 +396,7 @@ export function createCricket({ toast, onTask = () => {} }) {
   function switchHand() {
     if (B.phase === 'flight' || B.phase === 'hit') return;
     hand = -hand; try { localStorage.setItem('viyat-rec-hand', hand > 0 ? 'right' : 'left'); } catch {}
-    const wt = bowler.t; place(); bowler.t = wt;
+    place(true);
     drawHand(); flash(hand > 0 ? 'Right-handed' : 'Left-handed');
   }
 

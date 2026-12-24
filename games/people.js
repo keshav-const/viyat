@@ -53,6 +53,8 @@ export const KITS = {
   keeper: { shirt: 0xf3f0e6, pants: 0xeeeadf, sleeves: 'long', hat: 'cap', hatCol: 0x7a1a1c, gloves: 0x7a1a1c, gloveSize: 1.75, pads: 0xf6f4ee, shoe: 0xf2f2f2 },
   // a goalkeeper in a bright kit with big gloves
   goalie: { shirt: 0xff8a1f, pants: 0x161616, sleeves: 'long', shorts: true, socks: 0xff8a1f, hat: 'hair', gloves: 0x9be04a, gloveSize: 1.9, shoe: 0x1a1a1a },
+  // the penalty taker: an outfield kit, white shirt, navy shorts, white socks, black boots
+  taker: { shirt: 0xf5f5f2, pants: 0x1b2a55, sleeves: 'short', shorts: true, socks: 0xf0f0ea, hat: 'hair', shoe: 0x0e0e0e },
 };
 
 // ---------- a figure ----------
@@ -234,6 +236,26 @@ export const pose = {
   catch(T, u = 0) {
     set(T, 'spine', 0.12 + u * 0.15); set(T, 'neck', -0.1); set(T, 'thL', -0.2, 0, 0.1); set(T, 'thR', 0.05, 0, -0.1); set(T, 'knL', 0.35); set(T, 'knR', 0.3);
     set(T, 'shL', -1.75 + u * 0.6, 0, -0.32); set(T, 'shR', -1.75 + u * 0.6, 0, 0.32); set(T, 'elL', -0.45 - u * 0.9); set(T, 'elR', -0.45 - u * 0.9);
+  },
+  // a right-footed kick (u 0..1): the last stride, the plant and backswing, contact at u = KICK, the follow-through
+  // with the kicking leg high, then landing on it; the left arm goes out wide for balance
+  KICK: 0.4,
+  kick(T, u) {
+    keyed(T, u, [
+      [0, (T) => { set(T, 'spine', 0.08); set(T, 'thL', -0.45); set(T, 'knL', 0.25); set(T, 'thR', 0.55); set(T, 'knR', 1.2); set(T, 'shL', -0.4, 0, 0.6); set(T, 'shR', 0.45, 0, -0.25); set(T, 'elL', -0.5); set(T, 'elR', -0.6); }],
+      [0.22, (T) => { set(T, 'spine', -0.06, -0.25); set(T, 'hips', 0, -0.2); set(T, 'neck', 0.12, 0.2); set(T, 'thL', -0.22, 0, 0.04); set(T, 'knL', 0.38); set(T, 'thR', 0.8); set(T, 'knR', 1.9);
+        set(T, 'shL', -0.25, 0, 1.15); set(T, 'shR', 0.55, 0, -0.45); set(T, 'elL', -0.35); set(T, 'elR', -0.5); }],
+      [0.4, (T) => { set(T, 'spine', 0.12, 0.1); set(T, 'hips', 0, 0.05); set(T, 'neck', -0.05); set(T, 'thL', -0.12, 0, 0.04); set(T, 'knL', 0.32); set(T, 'thR', -0.5); set(T, 'knR', 0.35);
+        set(T, 'shL', 0.05, 0, 1.0); set(T, 'shR', -0.3, 0, -0.5); set(T, 'elL', -0.3); set(T, 'elR', -0.5); }],
+      [0.65, (T) => { set(T, 'spine', 0.18, 0.3); set(T, 'hips', 0, 0.2); set(T, 'neck', -0.1); set(T, 'thL', -0.02, 0, 0.04); set(T, 'knL', 0.28); set(T, 'thR', -1.3); set(T, 'knR', 0.25);
+        set(T, 'shL', 0.35, 0, 0.8); set(T, 'shR', -0.55, 0, -0.4); set(T, 'elL', -0.4); set(T, 'elR', -0.6); T.lift = 0.04; }],
+      [1, (T) => { set(T, 'spine', 0.1, 0.1); set(T, 'thL', 0.3); set(T, 'knL', 0.35); set(T, 'thR', -0.35); set(T, 'knR', 0.3); set(T, 'shL', 0.1, 0, 0.3); set(T, 'shR', -0.2, 0, -0.25); set(T, 'elL', -0.4); set(T, 'elR', -0.4); }],
+    ]);
+  },
+  // a scorer's celebration: both arms up, chest out, looking up
+  cheer(T, t = 0) {
+    pose.idle(T, t); const b = Math.sin(t * 9) * 0.08;
+    set(T, 'spine', -0.14); set(T, 'neck', 0.2); set(T, 'shL', -2.85 + b, 0, 0.38); set(T, 'shR', -2.85 - b, 0, -0.38); set(T, 'elL', -0.2); set(T, 'elR', -0.2);
   },
   // a goalkeeper set for a penalty: knees bent, weight on the toes, arms out low with the palms to the kicker
   gkSet(T, t = 0, crouch = 0) {

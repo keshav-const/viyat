@@ -22,10 +22,14 @@ import { makePerson, pose, KITS } from './people.js';
 const [BX, BZ] = GRAND, RY = Math.atan2(GROUND[0] - BX, GROUND[1] - BZ);
 const GOAL_X = 52.5, POST = 3.72, BAR = 2.44, SPOT = GOAL_X - 11, R = 0.11, G = 9.81, TURF = 0.16, KICKS = 5;
 const KX = GOAL_X - 0.45, STRETCH = 2.05, DIVE_T = 0.5; // the keeper's line; feet to fingertips with the arms up; how long a dive takes to full stretch
+// the taker (right-footed): where he waits (a few steps back, off to his left of the ball, beside the camera's line of
+// sight), where winding up walks him to, and where he plants to strike (his kicking foot meets the ball)
+const TK0 = [SPOT - 2.0, -1.55], TK1 = [SPOT - 1.2, -0.95], TKP = [SPOT - 0.45, -0.12];
 const sstep = (x) => { x = THREE.MathUtils.clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
 export function createPenalties({ toast, onTask = () => {} }) {
-  let S = null, root = null, ball, kp, keeper, reticle, st = null;
+  let S = null, root = null, ball, kp, keeper, reticle, taker, st = null;
+  const tk = { x: TK0[0], z: TK0[1], sp: 0, mode: 'set', s: 0, dur: 0.35, x0: 0, z0: 0, fade: 1, mats: [] };
   const sound = makeSound();
   const hud = document.createElement('div'); hud.id = 'pens'; hud.className = 'gamehud'; hud.hidden = true;
   hud.innerHTML = `<div class="ck-top mono"><b class="pn-score">0</b><span class="pn-of"></span><span class="pn-best"></span></div>
@@ -53,6 +57,9 @@ export function createPenalties({ toast, onTask = () => {} }) {
     // the keeper: kp is the dive's pivot at his feet (it rolls about the pitch's length, toward the side he dives);
     // the figure inside faces the kicker (-x), so his left hand is toward +z
     kp = new THREE.Group(); root.add(kp); keeper = makePerson(KITS.goalie, 0.42); keeper.g.rotation.y = -Math.PI / 2; kp.add(keeper.g);
+    // the taker, in his own copies of the paints so he alone can fade when he would hide the ring or the ball
+    taker = makePerson(KITS.taker, 0.63); root.add(taker.g);
+    tk.mats = []; taker.g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); tk.mats.push(o.material); } });
     reticle = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.3, 32), new THREE.MeshBasicMaterial({ color: 0xffb200, transparent: true, opacity: 0.95, toneMapped: false, depthWrite: false, side: THREE.DoubleSide })); reticle.rotation.y = -Math.PI / 2; root.add(reticle);
   }
 
@@ -63,19 +70,29 @@ export function createPenalties({ toast, onTask = () => {} }) {
   const fresh = () => ({ goals: 0, taken: 0, streak: 0, run: 0, dots: [], sudden: false, over: false });
   function publish(last) { records.setPens({ goals: st.goals, taken: st.taken, of: st.sudden ? 'sudden death' : `${KICKS}`, last }); drawHud(); }
   function ready() {
+    tk.mode = 'set'; tk.s = 0;
     Object.assign(K, { phase: 'aim', t: 0, power: 0, charging: false, result: null, done: false, dive: null, touch: null });
     K.p.set(SPOT, TURF + R, 0); K.v.set(0, 0, 0); flash('');
   }
+  // letting go: he runs in (two or three strides from wherever winding up took him) and the ball goes when his foot
+  // meets it, under half a second later
   function shoot() {
     if (K.phase !== 'aim') return;
-    const pw = Math.max(0.15, K.power), speed = 17 + pw * 15, rnd = Math.random;
+    K.pw = Math.max(0.15, K.power); K.phase = 'strike'; K.ss = 0; K.charging = false;
+    tk.mode = 'run'; tk.s = 0; tk.x0 = tk.x; tk.z0 = tk.z; tk.dur = Math.min(0.42, 0.2 + Math.hypot(TKP[0] - tk.x, TKP[1] - tk.z) * 0.1);
+  }
+  // the ball leaves the spot (at the moment of contact)
+  function launch() {
+    if (K.phase !== 'aim' && K.phase !== 'strike') return;
+    tk.mode = 'follow'; tk.s = 0;
+    const pw = K.pw || Math.max(0.15, K.power), speed = 17 + pw * 15, rnd = Math.random;
     // the harder you hit it the less exact it is, and past 85 % it climbs
     const err = 0.12 + pw * 0.35, ty = K.ty + (rnd() - 0.5) * err + Math.max(0, pw - 0.85) * 9 * (0.6 + rnd() * 0.6), tz = K.tz + (rnd() - 0.5) * err * 1.4;
     const tf = (GOAL_X - SPOT) / speed;
     K.v.set(speed, (ty - (TURF + R) + 0.5 * G * tf * tf) / tf, tz / tf); K.phase = 'flight'; K.t = 0; K.kt = 0; K.charging = false; sound('kick');
     // the keeper's choice: he reads the shot more often as the shootout goes on (and more closely), otherwise he
     // guesses left, right or staying up. Where it will cross his line, from the strike:
-    const tk = (KX - SPOT) / speed, cz = K.v.z * tk, cy = TURF + R + K.v.y * tk - 0.5 * G * tk * tk - TURF;
+    const tl = (KX - SPOT) / speed, cz = K.v.z * tl, cy = TURF + R + K.v.y * tl - 0.5 * G * tl * tl - TURF;
     K.cross = [cz, cy];
     const read = rnd() < Math.min(0.72, 0.28 + st.taken * 0.07), miss = Math.max(0.3, 1 - st.taken * 0.08);
     let az, ay;
@@ -112,9 +129,9 @@ export function createPenalties({ toast, onTask = () => {} }) {
   function poseKeeper(dt) {
     const P = keeper, T = P.begin(), D = K.dive;
     let zf = K.shuffle, yf = 0, phi = 0, side = 1, reachW = 0;
-    if (K.phase === 'aim') {
-      // on his toes, shuffling a little along his line, sinking into his set as you wind up
-      K.crouch += ((K.charging ? 1 : 0) - K.crouch) * Math.min(1, dt * 4);
+    if (K.phase === 'aim' || K.phase === 'strike') {
+      // on his toes, shuffling a little along his line, sinking into his set as you wind up and run in
+      K.crouch += ((K.charging || K.phase === 'strike' ? 1 : 0) - K.crouch) * Math.min(1, dt * 4);
       if (!K.charging) K.shuffle = Math.sin(clock * 1.3) * 0.25 * (1 - K.crouch);
       zf = K.shuffle; pose.gkSet(T, clock, K.crouch);
     } else if (D) {
@@ -133,7 +150,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
       }
     } else pose.gkSet(T, clock, 0);
     // (getting up between kicks is eased; the dive itself is followed exactly, since the save test reads it)
-    if (K.phase === 'aim') { const e = Math.min(1, dt * 6); kp.position.lerp(_l.set(KX, TURF + yf, zf), e); kp.rotation.x += (side * phi - kp.rotation.x) * e; }
+    if (K.phase === 'aim' || K.phase === 'strike') { const e = Math.min(1, dt * 6); kp.position.lerp(_l.set(KX, TURF + yf, zf), e); kp.rotation.x += (side * phi - kp.rotation.x) * e; }
     else { kp.position.set(KX, TURF + yf, zf); kp.rotation.set(side * phi, 0, 0); }
     // the gloves go for his chosen point (as far as his arms allow), a hand's width apart
     if (D && reachW > 0) {
@@ -179,6 +196,8 @@ export function createPenalties({ toast, onTask = () => {} }) {
       K.tz = THREE.MathUtils.clamp(K.tz, -POST - 0.6, POST + 0.6); K.ty = THREE.MathUtils.clamp(K.ty, 0.15, BAR + 0.5);
       if (K.charging) K.power = Math.min(1, K.power + dt / 1.1);
       poseKeeper(dt);
+    } else if (K.phase === 'strike') { // the run-up: the ball waits on the spot for his foot
+      K.ss += dt; poseKeeper(dt); if (K.ss >= tk.dur) launch();
     } else if (K.phase === 'flight') {
       _prev.copy(K.p); const px = K.p.x; K.v.y -= G * dt; K.p.addScaledVector(K.v, dt);
       if (K.p.y < TURF + R) { K.p.y = TURF + R; K.v.y *= -0.5; K.v.x *= 0.8; K.v.z *= 0.8; }
@@ -202,15 +221,79 @@ export function createPenalties({ toast, onTask = () => {} }) {
       poseKeeper(dt);
       if (K.t > 2.2) { if (st.ending) return endShootout(); ready(); }
     } else poseKeeper(dt);
+    poseTaker(dt);
     ball.position.copy(K.p); ball.rotation.z -= K.v.x * dt * 3;
-    reticle.visible = K.phase === 'aim'; reticle.position.set(GOAL_X - 0.05, K.ty, K.tz); reticle.scale.setScalar(1 + K.power * 0.8); reticle.material.color.set(K.power > 0.85 ? 0xff5a3a : 0xffd27a);
+    const pre = K.phase === 'aim' || K.phase === 'strike';
+    reticle.visible = pre; reticle.position.set(GOAL_X - 0.05, K.ty, K.tz); reticle.scale.setScalar(1 + K.power * 0.8); reticle.material.color.set(K.power > 0.85 ? 0xff5a3a : 0xffd27a);
     $('.pn-power i').style.width = `${Math.round(K.power * 100)}%`; $('.pn-power').classList.toggle('hot', K.power > 0.85);
     // the camera: low behind the ball, looking at the goal; it follows the ball a little after the kick
-    const follow = K.phase === 'aim' ? 0 : Math.min(1, K.t * 1.5), cl = Math.min(1, (dt || 0.016) * 5);
-    world(SPOT - 4.2 + follow * 3.5, TURF + 1.7, K.phase === 'aim' ? 0 : K.p.z * 0.3, _w); camPos.lerp(_w, cl); s.camera.position.copy(camPos);
-    world(GOAL_X, 0.55, K.phase === 'aim' ? K.tz * 0.25 : K.p.z * 0.5, _l); camLook.lerp(_l, Math.min(1, cl * 1.2)); s.camera.up.set(0, 1, 0); s.camera.lookAt(camLook);
+    // (after the kick it moves up and in, but stays behind the taker and high enough to see the ball over him)
+    const bz = THREE.MathUtils.clamp(K.p.z, -POST - 0.8, POST + 0.8); // (a wide one is followed only so far, keeping the goal and the taker in view)
+    const follow = pre ? 0 : Math.min(1, K.t * 1.5), cl = Math.min(1, (dt || 0.016) * 5);
+    world(SPOT - 4.2 + follow * 1.8, TURF + 1.7 + follow * 0.55, pre ? 0 : bz * 0.12 + follow * 0.35, _w); camPos.lerp(_w, cl); s.camera.position.copy(camPos);
+    world(GOAL_X, 0.55, pre ? K.tz * 0.25 : bz * 0.4, _l); camLook.lerp(_l, Math.min(1, cl * 1.2)); s.camera.up.set(0, 1, 0); s.camera.lookAt(camLook);
     const dc = window.__dbg && window.__dbg.pens && window.__dbg.pens.cam; if (dc) { world(dc[0], dc[1], dc[2], s.camera.position); s.camera.lookAt(world(dc[3], dc[4], dc[5], _l)); } // tests: a fixed camera
+    fadeTaker(dt, s.camera);
     if (s.astro) s.astro.visible = false;
+  }
+
+  // ---------- the taker: waiting, winding up, the run-up and strike, the follow-through, then his reaction ----------
+  const lerpA = (a, b, e) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * e;
+  let tkYaw = Math.PI / 2;
+  function poseTaker(dt) {
+    const P = taker, T = P.begin(), FWD = Math.PI / 2; let yaw = tkYaw, k = Math.min(1, dt * 10 + 0.05);
+    if (tk.mode === 'set') {
+      // waiting behind the ball; winding up he leans in and steps toward it (and between kicks he walks back here)
+      const e = sstep(K.power), tx = TK0[0] + (TK1[0] - TK0[0]) * e, tz = TK0[1] + (TK1[1] - TK0[1]) * e;
+      const dx = tx - tk.x, dz = tz - tk.z, d = Math.hypot(dx, dz), sp = Math.min(2.2, d * 4), stp = Math.min(d, sp * dt);
+      if (d > 0.01) { tk.x += dx / d * stp; tk.z += dz / d * stp; }
+      tk.sp += ((dt ? stp / dt : 0) - tk.sp) * Math.min(1, dt * 8);
+      const back = dx < -0.05 && d > 0.6; // walking back after a kick: he faces the way he goes
+      yaw = back ? Math.atan2(dx, dz) : Math.atan2(SPOT - tk.x, -tk.z);
+      if (tk.sp > 0.25) { P.ph += dt * (1.1 + tk.sp * 0.22) * Math.PI * 2; pose.run(T, P.ph, tk.sp); }
+      else { pose.idle(T, clock); const w = K.power;
+        T.spine[0] += 0.08 + w * 0.22; T.neck[0] -= w * 0.15; T.knL[0] += w * 0.25; T.knR[0] += w * 0.35; T.thL[0] -= w * 0.1; T.thR[0] += w * 0.15; T.shL[2] += w * 0.25; T.shR[2] -= w * 0.25; }
+    } else if (tk.mode === 'run') {
+      // two or three quick strides on a curve in to the plant, the body coming round square to the goal
+      tk.s += dt; const u = Math.min(1, tk.s / tk.dur), e = u * (1.25 - 0.25 * u), dist = Math.hypot(TKP[0] - tk.x0, TKP[1] - tk.z0);
+      tk.x = tk.x0 + (TKP[0] - tk.x0) * e; tk.z = tk.z0 + (TKP[1] - tk.z0) * e; tk.sp = dist / tk.dur;
+      yaw = lerpA(Math.atan2(TKP[0] - tk.x0, TKP[1] - tk.z0), FWD, sstep(u * 1.4 - 0.4));
+      P.ph += dt * (1.1 + Math.min(6, tk.sp) * 0.22) * Math.PI * 2; pose.run(T, P.ph, Math.min(6, tk.sp));
+      const kt = tk.s - (tk.dur - 0.17); // the backswing and the swing through, timed to meet the ball at launch
+      if (kt > -0.06) P.mix((T2) => pose.kick(T2, pose.KICK * THREE.MathUtils.clamp(kt / 0.17, 0, 1)), sstep((kt + 0.06) / 0.1));
+      k = 1;
+    } else { // 'follow': through the ball and on a step, then his reaction once he sees where it went
+      tk.s += dt; const f = sstep(tk.s / 0.6);
+      tk.x = TKP[0] + 0.65 * f; tk.z = TKP[1] - 0.12 * f; yaw = FWD; tk.sp = 0;
+      pose.kick(T, pose.KICK + (1 - pose.KICK) * Math.min(1, tk.s / 0.5));
+      const res = K.result, r = res ? sstep((tk.s - 0.55) / 0.35) : 0;
+      if (r > 0 && res === 'goal') { P.mix((T2) => pose.cheer(T2, clock), r); T.lift += 0.05 * Math.abs(Math.sin(clock * 7)) * r; }
+      else if (r > 0) { // hands on his head
+        P.mix((T2) => { pose.idle(T2, clock); set(T2, 'spine', -0.05); set(T2, 'neck', 0.12); }, r);
+        P.reach('L', 0.11, 1.8, 0.02, [1, 0.3, -0.3], r); P.reach('R', -0.11, 1.8, 0.02, [-1, 0.3, -0.3], r);
+      }
+      k = tk.s < 0.5 ? 1 : Math.min(1, dt * 8 + 0.03);
+    }
+    tkYaw = tk.mode === 'set' ? lerpA(tkYaw, yaw, Math.min(1, dt * 6)) : yaw;
+    P.g.position.set(tk.x, TURF, tk.z); P.g.rotation.y = tkYaw;
+    P.end(k);
+  }
+  const set = (T, n, x = 0, y = 0, z = 0) => { T[n][0] = x; T[n][1] = y; T[n][2] = z; };
+  // fade him out while he stands between the camera and the ring (aiming) or the ball (after the kick)
+  const _cm = new THREE.Vector3(), _tg = new THREE.Vector3(), _pt = new THREE.Vector3();
+  function fadeTaker(dt, cam) {
+    root.worldToLocal(_cm.copy(cam.position));
+    if (K.phase === 'aim' || K.phase === 'strike') _tg.set(GOAL_X, K.ty, K.tz); else _tg.copy(K.p);
+    _a.subVectors(_tg, _cm); const l2 = _a.lengthSq(); let dmin = 9;
+    for (const y of [0.9, 1.3, 1.65, 1.95]) {
+      _pt.set(tk.x, TURF + y, tk.z); const t = _b.subVectors(_pt, _cm).dot(_a) / l2;
+      if (t > 0 && t < 1) dmin = Math.min(dmin, _b.copy(_cm).addScaledVector(_a, t).distanceTo(_pt));
+    }
+    if (_pt.set(tk.x, _cm.y, tk.z).distanceTo(_cm) < 0.9) dmin = 0;
+    const target = THREE.MathUtils.clamp((dmin - 0.3) / 0.4, 0.35, 1);
+    tk.fade += (target - tk.fade) * Math.min(1, (dt || 0.016) * 12);
+    const op = tk.fade > 0.985 ? 1 : tk.fade, tr = op < 1;
+    for (const m of tk.mats) { m.opacity = op; if (m.transparent !== tr) { m.transparent = tr; m.depthWrite = !tr; m.needsUpdate = true; } }
   }
 
   // ---------- the HUD ----------
@@ -253,9 +336,10 @@ export function createPenalties({ toast, onTask = () => {} }) {
     root.visible = true; if (!saved) saved = s.st.pos.clone();
     st = fresh(); ready(); K.tz = 0; K.ty = 1.0; K.crouch = 0; K.shuffle = 0; keys.clear();
     if (kp) { kp.position.set(KX, TURF, 0); kp.rotation.set(0, 0, 0); }
+    tk.x = TK0[0]; tk.z = TK0[1]; tk.sp = 0; tk.fade = 1; tkYaw = Math.atan2(SPOT - tk.x, -tk.z);
     root.updateMatrixWorld(); world(SPOT - 4.2, TURF + 1.7, 0, camPos); world(GOAL_X, 0.55, 0, camLook);
     hud.hidden = false; $('.ck-end').hidden = true; document.body.classList.add('playing'); publish('');
-    if (window.__dbg) window.__dbg.pens = { K, keeper, plan, shoot, tut, bodyParts: () => bodyParts().map(([a, b, r]) => [a.toArray().map((v) => +v.toFixed(2)), b.toArray().map((v) => +v.toFixed(2)), r]), get st() { return st; } }; // tests only
+    if (window.__dbg) window.__dbg.pens = { K, keeper, plan, shoot, kick: launch, taker, tk, tut, bodyParts: () => bodyParts().map(([a, b, r]) => [a.toArray().map((v) => +v.toFixed(2)), b.toArray().map((v) => +v.toFixed(2)), r]), get st() { return st; } }; // tests only
     tut.maybe();
     toast('Penalties in the Grand Arena · five, then sudden death', { ms: 2600 });
   }
