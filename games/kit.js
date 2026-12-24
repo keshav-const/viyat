@@ -1,19 +1,57 @@
 // Viyat · designed and built by Keshav Laddha (github.com/keshav-const). MIT licence: keep this notice in copies.
 //
-// Pieces the games share: a player figure, and a few short synthesised sounds.
-import * as THREE from 'three';
+// Pieces the games share: a first-time tutorial panel, a player figure, and a few short synthesised sounds.
+import { makePerson, KITS } from './people.js';
 
-// a figure: a white suit and a helmet in the team's colour, standing
-export function figure(col, suitCol = 0xf2efe6) {
-  const g = new THREE.Group();
-  const suit = new THREE.MeshStandardMaterial({ color: suitCol, roughness: 0.8 }), cap = new THREE.MeshStandardMaterial({ color: col, roughness: 0.5 });
-  const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.9, 4, 10), suit); body.position.y = 0.95; g.add(body);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 10), cap); head.position.y = 1.72; g.add(head);
-  for (const s of [-1, 1]) { const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.5, 3, 8), suit); leg.position.set(s * 0.11, 0.35, 0); g.add(leg); }
-  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return g;
+// a figure (kept for anything that still asks for one): a person from people.js in whites with a cap in col
+export function figure(col, suitCol = 0xf3f0e6) { return makePerson({ ...KITS.fielder, shirt: suitCol, pants: suitCol, hatCol: col }).g; }
+
+// ---------- a first-time tutorial for a game ----------
+// A few short steps on a panel over the game, shown the first time (a flag in localStorage), with Back, Next and
+// "Got it"; the "?" button in the game's HUD (or H) brings it back. The game asks isOpen to stay paused while it shows.
+const CSS = `
+.gamehud .tut { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(460px, 92vw); background: var(--console, #111214); border: 1px solid var(--rule, #3A3B3D); border-left: 2px solid var(--amber, #FFB200); padding: 18px 22px 16px; cursor: default; z-index: 3; box-shadow: 0 12px 40px rgba(0,0,0,0.5); }
+.gamehud .tut[hidden], .gamehud .tut-q[hidden] { display: none; }
+.gamehud .tut h2 { margin: 6px 0 8px; font-weight: 400; font-size: 30px; color: #fff; }
+.gamehud .tut p { margin: 0 0 6px; color: var(--ink, #E8E6E1); font-size: 13px; line-height: 1.55; }
+.gamehud .tut kbd { font: 11px 'JetBrains Mono', monospace; color: var(--amber, #FFB200); border: 1px solid var(--rule, #3A3B3D); padding: 1px 6px; margin: 0 1px; white-space: nowrap; }
+.gamehud .tut .tut-n { display: flex; justify-content: space-between; align-items: center; color: var(--dim, #B8B6B0); }
+.gamehud .tut .tut-dots { display: flex; gap: 5px; } .gamehud .tut .tut-dots i { width: 7px; height: 7px; border: 1px solid var(--dim, #B8B6B0); } .gamehud .tut .tut-dots i.on { background: var(--amber, #FFB200); border-color: var(--amber, #FFB200); }
+.gamehud .tut .ck-end-b { justify-content: flex-end; } .gamehud .tut .tut-back { margin-right: auto; }
+.gamehud .tut-q { position: absolute; top: 20px; left: 22px; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; font: 16px 'JetBrains Mono', monospace; cursor: pointer; }
+`;
+function css() { if (document.getElementById('games-kit-css')) return; const st = document.createElement('style'); st.id = 'games-kit-css'; st.textContent = CSS; document.head.append(st); }
+export function tutorial(hud, { flag, title, steps, onClose = () => {} }) {
+  css();
+  const box = document.createElement('div'); box.className = 'tut'; box.hidden = true; box.setAttribute('role', 'dialog');
+  box.innerHTML = `<div class="tut-n mono small"><span class="tut-k"></span><span class="tut-dots"></span></div><h2 class="serif"></h2><div class="tut-b"></div>
+    <div class="ck-end-b"><button type="button" class="tut-back">Back</button><button type="button" class="tut-skip">Skip</button><button type="button" class="tut-next">Next</button></div>`;
+  const q = document.createElement('button'); q.type = 'button'; q.className = 'tut-q'; q.textContent = '?'; q.title = 'How to play · H';
+  hud.append(box, q);
+  let i = 0, open = false;
+  const seen = () => { try { return !!localStorage.getItem(flag); } catch { return true; } };
+  function draw() {
+    const s = steps[i]; box.querySelector('.tut-k').textContent = `${title} · how to play`; box.querySelector('h2').textContent = s.h; box.querySelector('.tut-b').innerHTML = s.p;
+    box.querySelector('.tut-dots').innerHTML = steps.map((_, n) => `<i class="${n === i ? 'on' : ''}"></i>`).join('');
+    box.querySelector('.tut-back').style.visibility = i ? 'visible' : 'hidden'; box.querySelector('.tut-skip').hidden = i === steps.length - 1;
+    box.querySelector('.tut-next').textContent = i === steps.length - 1 ? 'Got it' : 'Next';
+  }
+  const api = {
+    get isOpen() { return open; },
+    show(at = 0) { i = at; open = true; box.hidden = false; q.hidden = true; draw(); },
+    close() { if (!open) return; open = false; box.hidden = true; q.hidden = false; try { localStorage.setItem(flag, '1'); } catch {} onClose(); },
+    maybe() { if (!seen()) api.show(0); else { box.hidden = true; q.hidden = false; open = false; } },
+    next() { if (i < steps.length - 1) { i++; draw(); } else api.close(); },
+    back() { if (i > 0) { i--; draw(); } },
+    // keys while it is open: Enter, Space or → for next, ← for back, Esc to close. True if the key was its.
+    key(e) { if (!open) return false; if (e.repeat) return true; if (e.code === 'Escape') api.close(); else if (e.code === 'ArrowLeft') api.back(); else if (['Enter', 'Space', 'ArrowRight', 'NumpadEnter'].includes(e.code)) api.next(); return true; },
+  };
+  box.querySelector('.tut-next').addEventListener('click', (e) => { e.currentTarget.blur(); api.next(); });
+  box.querySelector('.tut-back').addEventListener('click', (e) => { e.currentTarget.blur(); api.back(); });
+  box.querySelector('.tut-skip').addEventListener('click', (e) => { e.currentTarget.blur(); api.close(); });
+  q.addEventListener('click', (e) => { e.currentTarget.blur(); api.show(0); });
+  return api;
 }
-
 
 // short sounds on their own small audio context (made on first use, which is always after a key or a click)
 export function makeSound() {
