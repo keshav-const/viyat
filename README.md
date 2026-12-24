@@ -203,11 +203,43 @@ What changed to make it smooth:
     a spiral in the Observatory. You walk up a staircase smoothly (it is a slope under the treads), steps ease instead
     of jolting, and going down keeps your feet on the stair. `&stairtest` on Technova shows a yard of every plan.
   - Walls block you (oriented boxes), floors and steps carry you (only within a step of your feet, so you can walk under balconies), and inside a room the camera stays under the ceiling and the daylight dims. Windows and lanterns glow at night.
-  - Boards and screens inside show placeholders ("[CONTENT — you supply]") until real content is added.
+  - Boards and screens inside read live from public sources (`content.js`): the fort's archive board (forts and
+    palaces), the Workshop's six bays (great engineering), the Pavilion's honours board (cricket's greats) and its two
+    paintings (famous grounds), and the Observatory console (spaceflight news), with pictures where Wikipedia has one.
+    They turn to the next item every 40 seconds.
+
+## Live content
+
+Nothing about the places is written into the game: each one has a theme and reads it live, and the line you see near
+a place (and the scan) adds what it read.
+
+| Place | Reads |
+| --- | --- |
+| Fort, river, Russet forest, Amphitheatre (Ekatva) | Wikipedia: forts and palaces, books, myth and philosophy, cinema and music |
+| Ground, Pavilion, Grand Arena (The Arena) | Wikipedia: grounds, cricket, sport |
+| Observatory, Great Telescope (Cosmos) | Wikipedia: sky objects, deep sky |
+| The Array, the console screen | Spaceflight News API |
+| Workshop (Technova) | Wikipedia: engineering |
+| Foundry | Launch Library 2: the next launches |
+| Antenna mast, the star | GitHub: the maker's most recently pushed repositories |
+| Luna's shelves | Wikipedia: a book, a film or music, a sky object, and on this day |
+| Arriving on a world | Open Trivia DB: a question, and its answer ten seconds later |
+
+All of them allow requests from a browser (CORS) and need no key. Answers are cached in `localStorage`
+(`viyat-live-*`: Wikipedia a week, on this day a day, trivia 12 h, launches 6 h, news 3 h, GitHub 1 h). Wikipedia is
+asked one request at a time, a source that fails is asked again later (15 s, 45 s, 2 min, then every 5 min), and
+offline a board shows the names of what it would read about. The topic lists are at the top of `content.js`.
+
+## The maker's marks
+
+Viyat is made by Keshav Laddha ([keshav-const](https://github.com/keshav-const)), and it says so wherever a copy would
+show it (`maker.js`): a banner in the browser console and `window.viyat`, the page's author metadata and `humans.txt`,
+the star's card (the centre of the system is the maker), the boards in every world, and a credits screen. Two to
+find: type **keshav** anywhere, and look for his initials among the stars.
 
 ## Not in it yet
 
-Real content in the places you visit, real music, Spotify. Not yet measured on real phones.
+Real music, Spotify. Not yet measured on real phones.
 
 ## Screenshot presets
 
