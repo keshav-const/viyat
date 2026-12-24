@@ -3,6 +3,7 @@
 // Everything is procedural: textures are drawn on canvases here, geometry is merged per material by the kit.
 import * as THREE from 'three';
 import { subscribe, picture, cover } from '../content.js';
+import { records } from '../games/records.js';
 import { GROUND, GRAND, A_GY, A_BY } from '../fields.js';
 import { MAT } from '../parts.js';
 import { archPoints } from './kit.js';
@@ -162,13 +163,52 @@ function atlasTex() {
   // grounds with a brass plate under each (content.js); the varnished backgrounds are kept and put back each time
   const x = t.image.getContext('2d'), keep = {};
   for (const k of ['hon', 'pic1', 'pic2']) keep[k] = x.getImageData(...REG[k]);
-  subscribe('cricket', (f) => {
+  // the honours boards are the Hall of Fame: the best innings played at the Ground in this browser, lettered in gilt,
+  // and under them a few of the game's legends, read live
+  let legends = null;
+  const hall = () => {
     const [X, Y, W, H] = REG.hon; x.putImageData(keep.hon, X, Y);
-    x.save(); x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#e2c066';
-    for (let k = 0; k < 9 && f.items.length; k++) { const it = f.items[(f.i + k) % f.items.length]; x.font = `italic 25px ${SERIF}`; let n = it.title; while (x.measureText(n).width > W - 90) n = n.slice(0, -1); x.fillText(n, X + W / 2, Y + 200 + k * 52); }
+    x.save(); x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = '#55291a'; x.fillRect(X + 60, Y + 60, W - 120, 110); x.fillStyle = '#e2c066'; x.font = `bold 50px ${SERIF}`; x.fillText('HALL OF FAME', X + W / 2, Y + 104);
+    const fit = (t, w) => { let n = t; while (x.measureText(n).width > w && n.length) n = n.slice(0, -1); return n; };
+    const h = records.hall; let y = Y + 196;
+    if (!h.length) { x.font = `italic 21px ${SERIF}`; x.fillStyle = 'rgba(226,192,102,0.8)'; x.fillText('Bat at the Ground (R at the crease)', X + W / 2, y); x.fillText('and the best innings are lettered here', X + W / 2, y + 30); y += 74; }
+    h.forEach((e, i) => {
+      x.fillStyle = '#e2c066'; x.textAlign = 'left'; x.font = `bold 26px ${SERIF}`; x.fillText(`${i + 1}. ${fit(e.name, 210)}`, X + 62, y);
+      x.textAlign = 'right'; x.fillText(`${e.runs}`, X + W - 130, y); x.font = `italic 18px ${SERIF}`; x.fillText(`(${e.balls})`, X + W - 66, y);
+      x.textAlign = 'center'; x.font = `13px ${SERIF}`; x.fillStyle = 'rgba(226,192,102,0.7)'; x.fillText(`${e.sixes ? `${e.sixes} × six · ` : ''}${new Date(e.date).toUTCString().slice(5, 16)}`, X + W / 2, y + 22);
+      y += 54; });
+    x.fillStyle = '#e2c066'; x.fillRect(X + 140, y - 10, W - 280, 2); x.font = `bold 18px ${SERIF}`; x.fillText('LEGENDS OF THE GAME', X + W / 2, y + 16); y += 50;
+    x.font = `italic 23px ${SERIF}`;
+    if (legends && legends.items.length) for (let k = 0; y < Y + H - 80; k++) { x.fillText(fit(legends.items[(legends.i + k) % legends.items.length].title, W - 100), X + W / 2, y); y += 38; }
     x.font = `13px ${SERIF}`; x.fillStyle = 'rgba(226,192,102,0.75)'; x.fillText('LETTERED BY K. LADDHA', X + W / 2, Y + H - 52); x.restore();
     t.needsUpdate = true;
-  });
+  };
+  subscribe('cricket', (f) => { legends = f; hall(); });
+  // the scoreboards: the old board's number plates, the electronic board and the Grand Arena screen show the innings
+  // being played, the last one when nobody is batting, and the target to beat (your best, plus one)
+  for (const k of ['score', 'ebrd', 'escr']) keep[k] = x.getImageData(...REG[k]);
+  const boards = () => {
+    const L = records.live, last = records.last, best = records.best(), I = L || last;
+    const ov = (b) => `${Math.floor(b / 6)}.${b % 6}`;
+    { const [X, Y] = REG.score; x.putImageData(keep.score, X, Y); x.save(); x.textAlign = 'center'; x.textBaseline = 'middle';
+      const plate = (px, py, w, h, v) => { if (v === undefined || v === null || v === '') return; x.fillStyle = '#26292a'; x.fillRect(X + px + 3, Y + py + 3, w - 6, h - 6); x.fillStyle = '#f1eee4'; let sz = h * 0.66 | 0; x.font = `bold ${sz}px ${SERIF}`; while (x.measureText(String(v)).width > w - 14 && sz > 12) x.font = `bold ${--sz}px ${SERIF}`; x.fillText(String(v), X + px + w / 2, Y + py + h / 2 + 2); };
+      if (I) { plate(60, 72, 260, 120, I.runs); plate(430, 72, 164, 120, I.wkts); plate(704, 72, 260, 120, ov(I.balls)); plate(60, 264, 200, 90, (I.batter || 'YOU').slice(0, 8)); plate(764, 264, 200, 90, I.runs - (I.lastWkt || 0));
+        plate(420, 264, 184, 90, I.lastWkt ?? '—'); plate(340, 414, 150, 70, 'V-1'); plate(534, 414, 150, 70, ov(I.balls)); plate(80, 414, 160, 70, I.extras || 0); }
+      plate(784, 414, 160, 70, best ? best.runs + 1 : '—'); x.restore(); }
+    const led = (key, lines) => { const [X, Y, W, H] = REG[key]; x.putImageData(keep[key], X, Y); x.fillStyle = '#050607'; x.fillRect(X, Y, W, H); x.save(); x.textAlign = 'center'; x.textBaseline = 'middle';
+      for (const [tt, px, py, sz0, col] of lines) { let sz = sz0; x.fillStyle = col; x.font = `bold ${sz}px "Courier New", monospace`; while (x.measureText(tt).width > W * 0.94 && sz > 20) x.font = `bold ${sz -= 4}px "Courier New", monospace`; x.fillText(tt, X + px * W, Y + py * H); }
+      x.fillStyle = 'rgba(0,0,0,0.55)'; for (let i = 0; i < W; i += 6) x.fillRect(X + i, Y, 2, H); for (let j = 0; j < H; j += 6) x.fillRect(X, Y + j, W, 2); x.restore(); };
+    if (I) led('ebrd', [[L ? 'THE GROUND · LIVE' : 'THE GROUND · LAST INNINGS', 0.5, 0.14, 42, '#ffffff'], [`${I.runs} / ${I.wkts}`, 0.5, 0.45, 120, '#ffb43a'], [`OVERS  ${ov(I.balls)}`, 0.27, 0.8, 46, '#ffffff'], [`RUN RATE  ${I.balls ? (I.runs / I.balls * 6).toFixed(1) : '0.0'}`, 0.72, 0.8, 46, '#ffffff']]);
+    const P = records.pens, PB = records.pensBest;
+    if (P) led('escr', [['PENALTIES · LIVE', 0.5, 0.2, 76, '#ffffff'], [`${P.goals}  FROM  ${P.taken}`, 0.5, 0.55, 140, '#ffcf4a'], [P.last ? P.last : P.of === 'sudden death' ? 'SUDDEN DEATH' : `${P.of} PENALTIES`, 0.5, 0.86, 52, '#7fd0ff']]);
+    else if (PB && !L) led('escr', [['BEST SHOOTOUT', 0.5, 0.2, 76, '#ffffff'], [`${PB.goals} GOALS  ·  ${PB.name}`, 0.5, 0.55, 110, '#ffcf4a'], [best ? `HIGH SCORE AT THE GROUND  ${best.runs} · ${best.name}` : 'VIYAT · BUILT BY K. LADDHA', 0.5, 0.86, 40, '#7fd0ff']]);
+    else led('escr', L ? [['THE GROUND · LIVE', 0.5, 0.2, 76, '#ffffff'], [`${L.runs}/${L.wkts}  ·  ${ov(L.balls)} OV`, 0.5, 0.55, 130, '#ffcf4a'], [L.last ? `LAST BALL  ${L.last}` : `TARGET  ${best ? best.runs + 1 : '—'}`, 0.5, 0.86, 48, '#7fd0ff']]
+      : best ? [['HIGH SCORE AT THE GROUND', 0.5, 0.2, 66, '#ffffff'], [`${best.runs}  ·  ${best.name}`, 0.5, 0.55, 120, '#ffcf4a'], ['VIYAT · BUILT BY K. LADDHA', 0.5, 0.86, 44, '#7fd0ff']]
+      : [['THE GRAND ARENA', 0.5, 0.2, 80, '#ffffff'], ['—   :   —', 0.5, 0.55, 150, '#ffcf4a'], ['VIYAT · BUILT BY K. LADDHA', 0.5, 0.86, 44, '#7fd0ff']]);
+    t.needsUpdate = true;
+  };
+  boards(); records.onChange(() => { boards(); hall(); });
   const hang = (key, it, im) => {
     const [X, Y, W, H] = REG[key]; x.putImageData(keep[key], X, Y);
     if (im) {

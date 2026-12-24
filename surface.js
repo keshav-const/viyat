@@ -894,7 +894,7 @@ export function createSurface(renderer, key, opts = {}) {
   const _eye = new THREE.Vector3(), _look = new THREE.Vector3(), _q = new THREE.Quaternion();
 
   return {
-    scene, camera, key, W, pois, st, astro,
+    scene, camera, key, W, pois, st, astro, groundAt, // groundAt: for the games (games/), which play on this ground
     get wind() { return W.wind; },
     get gravity() { return W.g; },
     get sunElev() { return Math.asin(THREE.MathUtils.clamp(sunDir.y, -1, 1)); },
