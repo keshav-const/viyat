@@ -262,13 +262,11 @@ function landerFx(g, s, dt) {
     if (s.thrust < 0.02) return;
     F = U.fx = { gas: puffs(48, { additive: true, color: 0xfff0d8, color2: 0xff5a18, opacity: 0.35, grow: 4, drag: 2.5 }),
       dust: puffs(120, { color: 0xa09080, opacity: 0.55, grow: 3.5, drag: 1.1, gravity: 0.25 }), bl: blast(9, { color: new THREE.Color(1.0, 0.6, 0.28) }), was: 0, acc: 0, n: 0, lt: 1, dk: 1 };
-    // the world's dust colour, read from the surface's own engine-dust points (if it has none, the dust stays faint)
-    par.children.forEach((o) => { if (o.isPoints && o.material.isPointsMaterial && o.material.map && o.material.size === 0.7) F.src = o; });
+    // the world's dust colour, published by the surface on its own engine-dust points (none: the dust stays faint)
+    par.children.forEach((o) => { if (o.userData.engineDust) F.src = o.userData.engineDust; });
   }
   if (F.gas.points.parent !== par) par.add(F.gas.points, F.dust.points, F.bl.group);
-  if ((F.n = (F.n + 1) % 30) === 1) { F.lt = lightLevel(par); if (F.src) { const c0 = F.srcC || F.src.material.color; F.dust.uniforms.uC1.value.copy(c0); F.dust.uniforms.uC2.value.copy(c0).multiplyScalar(0.8); F.bl.uniforms.uDustC.value.copy(c0); F.dk = F.src.material.opacity > 0 ? 1 : 0.25;
-    // and shade those points by the light too (they are drawn unlit, so at night they glowed like snow)
-    F.srcC ||= F.src.material.color.clone(); F.src.material.color.copy(F.srcC).multiplyScalar(Math.min(1, F.lt * 0.85)); } }
+  if ((F.n = (F.n + 1) % 30) === 1) { F.lt = lightLevel(par); if (F.src) { const c0 = F.src.col; F.dust.uniforms.uC1.value.copy(c0); F.dust.uniforms.uC2.value.copy(c0).multiplyScalar(0.8); F.bl.uniforms.uDustC.value.copy(c0); F.dk = F.src.k; } }
   F.dust.uniforms.uLight.value = F.lt; F.bl.uniforms.uLight.value = F.lt;
   const T = s.thrust, agl = Math.max(0, s.agl), gy = s.pos.y - agl, near = THREE.MathUtils.clamp(1 - agl / 16, 0, 1);
   // ignition: a burst of hot gas from the bell, and a cough of dust if the ground is close

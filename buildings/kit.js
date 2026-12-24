@@ -357,7 +357,9 @@ export function createKit(ctx) {
       // a coarse circle for the rover and the lander (the astronaut uses the boxes)
       vehicleCircle(r, top, wall = false) { ctx.colliders.push({ x, z, r, top: y + top, wall, walk: false }); return B; },
       // a sloping floor (a flight of stairs, a ramp): w across, d along its local +z, rising from yA to yB along it
-      ramp(lx, lz, w, d, ang, yA, yB, t = 1e4) { const [wx, wz] = toWorld(lx, lz); ctx.floors.push({ ramp: true, x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, y0: y + yA, y1: y + yB, y: y + Math.max(yA, yB), t }); return B; },
+      // steps (optional, for stairs walked as a slope): where the treads really are, so feet can stand on them:
+      // { y0, y1, n, u0, go }: the height y0 before the first riser, n risers from u0 along the slope (from its start), go apart, y1 after the last
+      ramp(lx, lz, w, d, ang, yA, yB, t = 1e4, steps = null) { const [wx, wz] = toWorld(lx, lz); ctx.floors.push({ ramp: true, x: wx, z: wz, hw: w / 2, hd: d / 2, a: ang + ry, y0: y + yA, y1: y + yB, y: y + Math.max(yA, yB), t, steps: steps ? { ...steps, y0: y + steps.y0, y1: y + steps.y1 } : undefined }); return B; },
       // a helical floor (a spiral stair) round (lx, lz) between radii r0 and r1: from angle a0 (atan2(z, x) in the
       // building's frame), turning dir (+1 / -1) through S radians while rising from yA to yB
       helix(lx, lz, r0, r1, a0, dir, S, yA, yB, t = 0.4) { const [wx, wz] = toWorld(lx, lz); ctx.floors.push({ helix: true, x: wx, z: wz, r0, r1, a0: a0 - ry, dir, S, y0: y + yA, y1: y + yB, y: y + yB, t, hw: r1, hd: r1, a: 0 }); return B; },

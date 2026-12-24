@@ -75,7 +75,7 @@ function flight(B, F, o, n, y0, sides) {
     if (o.soffit) bar(B, F, o.soffit, 0, y0 + r - 0.3, 0.1, 0, y0 + H - 0.3, L, w, 0.04);
   }
   // the walking surface: a slope through the treads, from the first nosing to the top
-  const [cx, cz] = at(F, 0, L / 2); B.ramp(cx, cz, w + 0.04, L, F.r, y0 + r * 0.5, y0 + H, solidUnder ? (o.depth ?? 1e4) : 0.5); // depth: how far a masonry flight is solid below its treads (stacked stair cores: about 0.6)
+  const [cx, cz] = at(F, 0, L / 2); B.ramp(cx, cz, w + 0.04, L, F.r, y0 + r * 0.5, y0 + H, solidUnder ? (o.depth ?? 1e4) : 0.5, { y0, y1: y0 + H, n, u0: 0, go: g }); // depth: how far a masonry flight is solid below its treads (stacked stair cores: about 0.6)
   sides.forEach((kind, k) => {
     const s = k ? 1 : -1, x = s * (w / 2 + (solidUnder ? 0.14 : 0.04)), xs = s * (w / 2 + 0.1); // the collision's inner face at the stair's edge, not inside it
     if (kind === 'open') return;

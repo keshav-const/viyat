@@ -357,7 +357,10 @@ export function buildRover() {
   const glowT = tex(128, 64, (x, w, h) => { for (const cx of [0.27, 0.73]) { const gr = x.createRadialGradient(cx * w, 0, 2, cx * w, 0, w * 0.32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.globalCompositeOperation = 'lighter'; x.fillRect(0, 0, w, h); } }, 1, 1);
   const glowM = new THREE.MeshBasicMaterial({ map: glowT, color: 0xffb070, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(1.68, 0.88), glowM); glow.rotation.x = -Math.PI / 2; glow.position.set(0, FW + 0.009, -0.66); glow.renderOrder = 2; g.add(glow);
-  const cockpit = { spin, pedals, lever, leds, ledN: ledPos.length, glowM, scr, foot: M.foot, wheelA: 0, grip: [new THREE.Vector3(), new THREE.Vector3()], colG };
+  // the screens' spill: a faint cool light just in front of the instrument pod, reaching only the cab, so at night
+  // the wheel, hands and dash read dimly instead of going black
+  const spill = new THREE.PointLight(0xcfe6ff, 0, 1.9, 2); spill.position.set(DRV, 1.88, -0.9); g.add(spill);
+  const cockpit = { spill, spin, pedals, lever, leds, ledN: ledPos.length, glowM, scr, foot: M.foot, wheelA: 0, grip: [new THREE.Vector3(), new THREE.Vector3()], colG };
   // ---- camera mast: it looks where you steer ----
   const mast = new THREE.Group(); mast.position.set(0.72, 1.66, 0.85); g.add(mast);
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 1.3, 10), MAT.alu); pole.position.y = 0.65; mast.add(pole);
@@ -565,6 +568,7 @@ export function poseRover(g, s, groundAt, night, t, dt) {
   ck.leds.instanceColor.needsUpdate = true;
   ck.foot.color.setRGB(0.2 + night * 1.1, 0.17 + night * 0.75, 0.13 + night * 0.45); // a soft footwell light, not a flood
   ck.glowM.opacity = night * 0.22;
+  ck.spill.intensity = night * 0.5;
   // screens: full brightness by day, dimmed a little at night so they do not dazzle (they are not tone mapped)
   for (const k of ['cluster', 'nav', 'sys']) ck.scr[k].mat.color.setScalar(1 - night * 0.25);
   // the screens redraw a few times a second, one at a time
@@ -572,8 +576,11 @@ export function poseRover(g, s, groundAt, night, t, dt) {
   ck.scr.st -= dt; if (ck.scr.st <= 0) { ck.scr.st = 1; drawSys(ck.scr.sys, s, night, t); }
   head.rotation.y += (-s.steer * 1.4 + Math.sin(t * 0.3) * 0.15 - head.rotation.y) * (1 - Math.exp(-dt * 3));
   lampM.color.setScalar(0.3 + night * 6);
-  // dipped (default): aimed down and close, no glare off the near ground; high beam: far and narrow
+  // dipped (default): a narrow cone aimed just below the horizon, so its lower edge meets the ground a few metres out
+  // and the grass under the nose stays dark; high beam: further and narrower. A slow falloff (decay 0.7) keeps the
+  // near ground from flaring while the far ground still gets light (the cone used to reach a metre from the bumper
+  // at 200 cd with 1/d falloff, which bleached the grass beside the cab white)
   const hb = g.userData.beam === 'high';
-  for (const l of lamps) { l.decay = 1; l.intensity = night * (hb ? 520 : 200); l.distance = hb ? 190 : 75; l.angle = hb ? 0.36 : 0.62; l.penumbra = hb ? 0.35 : 0.6; // a gentle falloff, so the grass under the nose does not flare white
-    l.target.position.set(Math.sign(l.position.x) * (hb ? 1.1 : 2.4), hb ? -0.1 : -1.5, hb ? -42 : -15); }
+  for (const l of lamps) { l.decay = 0.7; l.intensity = night * (hb ? 95 : 36); l.distance = hb ? 190 : 80; l.angle = hb ? 0.28 : 0.34; l.penumbra = hb ? 0.4 : 0.55;
+    l.target.position.set(Math.sign(l.position.x) * (hb ? 1.1 : 1.8), hb ? 0.1 : -1.4, hb ? -42 : -28); }
 }

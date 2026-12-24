@@ -13,7 +13,7 @@ import { buildAstronaut, poseAstronaut, seatAstronaut } from './astronaut.js';
 import { buildRover, createRoverSim, poseRover, SEAT } from './rover.js';
 import { createWater } from './water.js';
 import { ATMO, installAtmosphere } from './atmosphere.js';
-import { motes as fxMotes, flames, plume } from './fx.js';
+import { motes as fxMotes, flames, plume, lightLevel } from './fx.js';
 import { livePlace } from './content.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
 // fast raycasts against the buildings' real geometry (the third-person camera stops in front of walls)
@@ -650,11 +650,15 @@ export function createSurface(renderer, key, opts = {}) {
   const dustN = 900, dustPos = new Float32Array(dustN * 3).fill(-1e5), dustVel = new Float32Array(dustN * 3);
   const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
   const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ size: 0.7, map: softDot(), color: new THREE.Color(...W.dustCol), transparent: true, opacity: 0, depthWrite: false })); dust.frustumCulled = false; scene.add(dust);
-  let dustI = 0;
+  // the world's ground dust colour (unlit): the engine fx (lander.js, the jetpack in astronaut.js) take it from here;
+  // the points themselves are drawn unlit, so they are shaded by the scene's light (else at night they glow like snow)
+  const dustBase = new THREE.Color(...W.dustCol), dustK = W.dust > 0 ? 1 : 0.25; // a world with no loose dust throws only a little
+  dust.userData.engineDust = { col: dustBase, k: dustK };
+  let dustI = 0, dustLt = 1, dustLtN = 0;
 
   // the lander and its flight model
   const lander = buildLander(); scene.add(lander);
-  const lights = [];
+  const lights = []; let landK = 2600;
   for (const s of [-1, 1]) { const sp = new THREE.SpotLight(0xfff3e0, 0, 140, 0.45, 0.5, 1.6); sp.position.set(s * 0.85, 2.98, -1.3); sp.target.position.set(s * 2, -6, -30); lander.add(sp, sp.target); lights.push(sp); }
   const g = W.g * 9.81;
   // inside an oriented box (cx, cz, half sizes hw, hd, angle a), with a margin m
@@ -674,6 +678,15 @@ export function createSurface(renderer, key, opts = {}) {
     if (Math.abs(lx) >= f.hw || Math.abs(lz) >= f.hd) return -Infinity;
     return f.ramp ? f.y0 + (lz + f.hd) / (2 * f.hd) * (f.y1 - f.y0) : f.y;
   };
+  // where a foot stands: as groundAt, but on a stair whose treads are known (stairs.js registers them with its
+  // slope) the height of the tread under that point, not the slope through them. Only the feet use it (the body
+  // still rides the smooth slope, so climbing stays smooth). Also says whether the point is on such a stair.
+  const treadAt = (f, x, z) => { const S = f.steps, dx = x - f.x, dz = z - f.z, u = dx * Math.sin(f.a) + dz * Math.cos(f.a) + f.hd;
+    const k = Math.min(S.n, Math.max(0, Math.floor((u - S.u0) / S.go) + 1)); return S.y0 + (S.y1 - S.y0) * k / S.n; };
+  let footOnStair = false;
+  const footAt = (x, z, y = Infinity) => { let h = at(x, z) + (key === 'technova' && Math.hypot(x, z) < 16 && !BUILD[key] ? 0.25 : 0), on = false;
+    for (const f of floors) { if (f.y <= h) continue; let fy = floorAt(f, x, z, y); if (fy === -Infinity) continue; const st0 = !!f.steps; if (st0) fy = treadAt(f, x, z); if (fy > h && fy <= y + STEP) { h = fy; on = st0; } }
+    footOnStair = on; return h; };
   const groundAt = (x, z, y = Infinity) => { let h = at(x, z) + (key === 'technova' && Math.hypot(x, z) < 16 && !BUILD[key] ? 0.25 : 0); for (const f of floors) { if (f.y <= h) continue; const fy = floorAt(f, x, z, y); if (fy > h && fy <= y + STEP) h = fy; } return h; };
   // push a body of radius rad out of the walls below its feet height y
   function pushOutOfBoxes(p, rad, y) {
@@ -855,7 +868,11 @@ export function createSurface(renderer, key, opts = {}) {
     renderer.toneMappingExposure = W.expo * (1 + 0.55 * night) * (1 - 0.3 * wx.overcast) * (1 - 0.18 * wx.rain); // a grey day is a dim one, a wet one dimmer
     night0 = night;
     for (const l of lamps) { if (l.light) l.light.intensity = l.night !== undefined ? (l.day ?? 0) + ((l.night) - (l.day ?? 0)) * night : l.light.intensity; else if (l.mat) l.mat.emissiveIntensity = l.day + (l.night - l.day) * night; }
-    for (const sp of lights) sp.intensity = night * 2600;
+    { // the lander's landing lights: full only while it flies; parked they fall to a low glow (at full power they
+      // floodlit the field and bleached anything in front of the lander, the rover's cab included, from 30 m off)
+      const crewed = st.phase === 'descent' || st.phase === 'pilot' || st.phase === 'ascent';
+      const want = crewed ? (sim.s.landed ? 700 : 2600) : 160; landK += (want - landK) * 0.08;
+      for (const sp of lights) sp.intensity = night * landK; }
     { // the helmet lamp: auto comes on with the dark; low, medium and high are set by hand (H), each reaching further
       const L = LAMP[st.lamp], k = st.lamp === 'auto' ? night : st.lamp === 'off' ? 0 : 1;
       astro.spot.intensity = L.i * k; astro.spot.distance = L.d; astro.spot.angle = L.a; astro.lampM.color.setScalar(0.3 + k * L.g); }
@@ -1047,6 +1064,7 @@ export function createSurface(renderer, key, opts = {}) {
       for (const l of lander.userData.lights || []) { if (l.kind === 'beacon') l.m.visible = ((t + l.phase) % 1.6) < 0.14; else if (l.kind === 'strobe') l.m.visible = ((t + l.phase) % 1.1) < 0.06; }
       for (let i = 0; i < dustN; i++) { const k = i * 3; if (dustPos[k + 1] < -1e4) continue; dustVel[k + 1] -= g * 0.15 * dt; for (let a = 0; a < 3; a++) { dustVel[k + a] *= 1 - dt * (0.4 + W.dust); dustPos[k + a] += dustVel[k + a] * dt; } if (dustPos[k + 1] < groundAt(dustPos[k], dustPos[k + 2])) { dustVel[k] = dustVel[k + 1] = dustVel[k + 2] = 0; } }
       dustGeo.attributes.position.needsUpdate = true; dust.material.opacity = W.dust > 0 ? 0.35 : 0;
+      if ((dustLtN = (dustLtN + 1) % 30) === 1) { dustLt = lightLevel(scene); dust.material.color.copy(dustBase).multiplyScalar(Math.min(1, dustLt * 0.85)); }
       if (water) {
         for (let i = 0; i < spN; i++) { const k = i * 3; if (spPos[k + 1] < -1e4) continue; spVel[k + 1] -= g * dt; spPos[k] += spVel[k] * dt; spPos[k + 1] += spVel[k + 1] * dt; spPos[k + 2] += spVel[k + 2] * dt; if (spPos[k + 1] < waterAt - 0.1) spPos[k + 1] = -1e5; }
         spGeo.attributes.position.needsUpdate = true;
@@ -1151,7 +1169,9 @@ export function createSurface(renderer, key, opts = {}) {
         st.actT = Math.max(0, st.actT - dt); if (st.actT <= 0 && st.act) st.act = null;
         st.actK += ((actKind ? 1 : 0) - st.actK) * (1 - Math.exp(-dt * 7));
         const ry0 = astro.root.position.y, footGround = (dx, dz) => groundAt(st.pos.x + dx, st.pos.z + dz, st.pos.y + 0.45) - ry0;
-        poseAstronaut(astro, { speed: hs, onGround: st.onGround, vy: st.vel.y, g: W.g, dt, t, sit: sitE, act: st.actKind, actK: st.sit ? 0 : st.actK, jet: st.jet, ground: footGround });
+        // each foot on the tread under it (on a stair with known treads); the smooth ground still sets the body's pitch
+        const onStair = (footAt(st.pos.x, st.pos.z, st.pos.y + 0.45), footOnStair), feetGround = onStair ? (dx, dz) => footAt(st.pos.x + dx, st.pos.z + dz, st.pos.y + 0.45) - ry0 : null;
+        poseAstronaut(astro, { speed: hs, onGround: st.onGround, vy: st.vel.y, g: W.g, dt, t, sit: sitE, act: st.actKind, actK: st.sit ? 0 : st.actK, jet: st.jet, ground: footGround, feet: feetGround, dustCol: dustBase, dustK });
         for (const j of jets) { j.material.opacity = st.jet * (0.85 + 0.15 * Math.sin(t * 47)); j.scale.set(1, 0.4 + 0.8 * st.jet, 1); }
         st.walk = astro.gait.phase * Math.PI * 2;
         // a seat within reach (benches, chairs, stadium rows registered by the buildings)

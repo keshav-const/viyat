@@ -312,13 +312,19 @@ export function poseAstronaut(a, o) {
   let pitchT = 0;
   if (gk > 0) pitchT = clamp(Math.atan2(gAt(0, -0.3) - gAt(0, 0.3), 0.6), -0.45, 0.45);
   G.pitch = (G.pitch || 0) + (pitchT * gk - (G.pitch || 0)) * (1 - Math.exp(-dt * 10));
+  // on a stair (o.feet: the height of the tread under a point) each foot stands flat on its own tread: the sole
+  // is not pitched to the slope, and a swinging foot clears the nosing ahead before it gets there
+  const fAt = o.feet && gk > 0 ? (lx, lz) => { const v = o.feet(lx * cy + lz * sy, -lx * sy + lz * cy); return Number.isFinite(v) ? clamp(v, -0.4, 0.4) : 0; } : gAt;
+  G.stair = (G.stair || 0) + ((o.feet && gk > 0 ? 1 : 0) - (G.stair || 0)) * (1 - Math.exp(-dt * 8));
   let low = 0;
   for (let i = 0; i < 2; i++) {
     const side = i ? 1 : -1, f = F[i];
     const [z, y, al, toe] = foot((p + i * 0.5) % 1, d, S, h, mov, run, _ft);
     const zi = side < 0 ? -0.025 : 0.035, xi = side * (0.115 + 0.02 * Math.max(0, side * -shift)); // idle stance: one foot a little forward
     f[0] = z * mov + zi * idle + 0.03 * run; f[1] = side * (0.11 - 0.035 * run) * mov + xi * idle; f[2] = y; f[3] = al; f[4] = toe;
-    const gT = gk > 0 ? gAt(f[1], -f[0]) * gk : 0;
+    // (on a stair the foot stands on the higher of the treads under its heel and its ball, so the toes never sink
+    // into a riser; in the swing it also looks a little ahead, to lift over the nosing in front)
+    const gT = gk > 0 ? (o.feet ? Math.max(fAt(f[1], 0.07 - f[0]), fAt(f[1], -0.13 - f[0]), y > 0.02 ? fAt(f[1], -0.3 - f[0]) : -1) : gAt(f[1], -f[0])) * gk : 0;
     f[5] += (gT - f[5]) * (1 - Math.exp(-dt * (y > 0.02 ? 12 : 22)));
     low = Math.min(low, f[5]);
   }
@@ -327,7 +333,7 @@ export function poseAstronaut(a, o) {
   _o.position.set(Pg.px, Pg.py, 0); _o.rotation.set(Pg.prx, Pg.pry, Pg.prz); _o.updateMatrix(); _m.copy(_o.matrix).invert();
   for (let i = 0; i < 2; i++) {
     const l = i ? 'R' : 'L', side = i ? 1 : -1, f = F[i];
-    const stance = 1 - ss(f[2], 0.01, 0.06), al = f[3] + G.pitch * stance;
+    const stance = 1 - ss(f[2], 0.01, 0.06), al = f[3] + G.pitch * stance * (1 - G.stair);
     ankleAt(f[0], f[2], al, _ank);
     legIK(Pg, l, side, f[1], _ank[1] + f[5], -_ank[0], al, f[4]);
   }
@@ -396,6 +402,8 @@ function jetFx(a, o, dt) {
   if (Number.isFinite(g0)) J.gy = R.position.y + g0;
   const light = (J.lt = (J.lt ?? 0) > 0 && (J.ltN = ((J.ltN || 0) + 1) % 30) ? J.lt : lightLevel(par));
   J.dust.uniforms.uLight.value = light; J.bl.uniforms.uLight.value = light;
+  if (o.dustCol && !J.dc) { J.dc = 1; J.dust.uniforms.uC1.value.copy(o.dustCol); J.dust.uniforms.uC2.value.copy(o.dustCol).multiplyScalar(0.8); J.bl.uniforms.uDustC.value.copy(o.dustCol); } // the world's ground colour
+  const dk = o.dustK ?? 1;
   const noz = (R.userData.jetNoz ||= R.children.filter((c) => c.userData.isPlume).map((c) => c.position).slice(0, 2));
   const nz = noz.length ? noz : JET_NOZ;
   const ignite = jet > 0.08 && J.was <= 0.08; J.was = jet;
@@ -408,11 +416,11 @@ function jetFx(a, o, dt) {
   }
   // near the ground: dust thrown outward from under you, and the flame's light on the ground
   const near = clamp(1 - agl / 2.6, 0, 1);
-  J.dacc += dt * 55 * jet * near; let nD = Math.floor(J.dacc); J.dacc -= nD; if (ignite && near > 0) nD += 10;
+  J.dacc += dt * 55 * jet * near * dk; let nD = Math.floor(J.dacc); J.dacc -= nD; if (ignite && near > 0) nD += 10;
   for (let i = 0; i < nD; i++) { const an = Math.random() * 6.283, r0 = 0.15 + Math.random() * 0.3, sp = 1.6 + Math.random() * 2.4;
     J.dust.emit(R.position.x + Math.cos(an) * r0, J.gy + 0.06, R.position.z + Math.sin(an) * r0, Math.cos(an) * sp, 0.2 + Math.random() * 0.7, Math.sin(an) * sp, 0.9 + Math.random() * 0.6, 0.16 + Math.random() * 0.14); }
   J.bl.group.position.set(R.position.x, J.gy + 0.1, R.position.z); // a little up, so short grass does not hide it
-  J.bl.set(jet * near * near * 0.7, jet * near * 0.6);
+  J.bl.set(jet * near * near * 0.7, jet * near * 0.6 * dk);
   J.gas.update(dt); J.dust.update(dt, () => J.gy);
 }
 

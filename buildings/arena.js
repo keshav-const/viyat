@@ -878,7 +878,7 @@ function grand(ctx, kit, M, K, count) {
   // a box (floor, ramp, wall) over s0..s1 and e0..e1, squared to the bay (widths taken at the outer end)
   const rect = (c, s0, s1, e0, e1) => { const wa = W(c, e0, s1), wb = W(c, e1, s1), p = c.P((s0 + s1) / 2, (wa + wb) / 2); return [p[0], p[1], wb - wa, (s1 - s0) * c.kk, c.ang]; };
   const floorR = (c, s0, s1, e0, e1, y, t) => { const [x, z, w, d, a] = rect(c, s0, s1, e0, e1); B.floor(x, z, w + 0.06, d, a, y, t); };
-  const rampR = (c, s0, s1, e0, e1, yA, yB, t) => { const [x, z, w, d, a] = rect(c, s0, s1, e0, e1); B.ramp(x, z, w + 0.06, d, a, yA, yB, t); };
+  const rampR = (c, s0, s1, e0, e1, yA, yB, t, steps) => { const [x, z, w, d, a] = rect(c, s0, s1, e0, e1); B.ramp(x, z, w + 0.06, d, a, yA, yB, t, steps); }; // steps: where the treads are, so feet land on them
   const solidR = (c, s0, s1, e0, e1, top, bot, grow = 0.3) => { const [x, z, w, d, a] = rect(c, s0, s1, e0, e1); B.solid(x, z, w + grow, d, a, top, bot); };
   // a straight beam between two points
   const beam = (mat, A, C, w, h) => { const dx = C[0] - A[0], dy = C[1] - A[1], dz = C[2] - A[2], hz = Math.hypot(dx, dz);
@@ -1053,7 +1053,7 @@ function grand(ctx, kit, M, K, count) {
       for (let k = 0; k < 7; k++) { const [x, z, w, d, a] = rect(c, -go * (k + 1), -go * k, w0, w1); B.box(w, T.yF - rs * (k + 1), d, G.podium, x, 0, z, a); }
       { const [x, z, w, d, a] = rect(c, -0.02, T.sW, w0, w1); B.box(w, T.yF, d, G.podium, x, 0, z, a); }
       for (const k of [1, 3, 5]) face(G.strip, c, -go * k - 0.005, T.yF - rs * (k + 1) - 0.06, -go * k - 0.005, T.yF - rs * (k + 1) - 0.02, w0 + 0.1, w1 - 0.1);
-      rampR(c, -go * 7.5, T.sW, w0, w1, 0.0, T.yF, 1e4); // through the middle of each tread
+      rampR(c, -go * 7.5, T.sW, w0, w1, 0.0, T.yF, 1e4, { y0: 0, y1: T.yF, n: 8, u0: go / 2, go }); // through the middle of each tread
       for (const w of [w0 + 0.06, w1 - 0.06]) { beam(K.steel, c.V(-go * 7 + 0.2, w, 0.25 + 0.95), c.V(0, w, T.yF + 0.95), 0.05, 0.05);
         for (const sp of [-go * 7 + 0.2, -go * 3.5, -0.1]) { const p = c.P(sp, w), yb = T.yF * (1 + sp / (go * 7 + 0.4)) ; B.box(0.04, 0.95 + 0.04, 0.04, K.steel, p[0], Math.max(0, yb), p[1], c.ang); } }
     }
@@ -1212,7 +1212,7 @@ function grand(ctx, kit, M, K, count) {
     const S = mk({ side: true, n, q, kk: 1, hw: () => STAIR[nm] / 2 }), WS = STAIR[nm], NR = 32, rise = 6 / NR, go = 0.3, run = NR * go;
     for (let i = 0; i < NR; i++) { const s0 = 58 + run - (i + 1) * go, pc = S.P((58 + s0 + go) / 2, 0); B.box(WS, (i + 1) * rise, s0 + go - 58, G.podium, pc[0], 0, pc[1], S.ang);
       if (i % 4 === 3) face(G.strip, S, s0 + go + 0.01, (i + 1) * rise - rise + 0.03, s0 + go + 0.01, (i + 1) * rise - rise + 0.08, { r: -0.97 }, { r: 0.97 }); } // a light in every fourth riser
-    rampR(S, 58, 58 + run + go / 2, 'L', 'R', 6, 0, 1e4); // the slope through the middle of each tread (feet neither float at the back of a tread nor sink at its nosing)
+    rampR(S, 58, 58 + run + go / 2, 'L', 'R', 6, 0, 1e4, { y0: 6, y1: 0, n: NR, u0: go, go }); // the slope through the middle of each tread (feet neither float at the back of a tread nor sink at its nosing)
     for (const sg of [-1, 1]) { // the cheek walls, stepping down
       for (const [a, b, h] of [[57.6, 58 + run * 0.5, 7.1], [58 + run * 0.5, 58 + run + 0.4, 4.2]]) {
         const p = S.P((a + b) / 2, sg * (WS / 2 + 0.6)); B.box(1.2, h, b - a, G.podium, p[0], 0, p[1], S.ang); B.solid(p[0], p[1], 1.2, b - a, S.ang, h);
