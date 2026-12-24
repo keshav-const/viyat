@@ -376,6 +376,7 @@ function ground(ctx, kit, M, K, count) {
   const ell = (d, t) => [Math.cos(t) * d * 1.12, Math.sin(t) * d];
   // the pitch, stumps and bails
   B.add(new THREE.PlaneGeometry(4, 24), M.pitch, 0, 0.09, 0, 0, -PI / 2);
+  B.floor(0, 0, 4, 24, 0, 0.09, 0.4); // stand on the pitch, not in it
   for (const z of [-10.06, 10.06]) { for (const x of [-0.114, 0, 0.114]) B.cyl(0.018, 0.018, 0.71, MAT.white, x, 0.05, z, 8); for (const x of [-0.057, 0.057]) B.box(0.11, 0.02, 0.022, MAT.white, x, 0.76, z); }
   // the boundary rope, following the ground
   { const pts = []; for (let i = 0; i < 320; i++) { const [x, z] = ell(76, i / 320 * PI * 2); pts.push(new THREE.Vector3(x, hy(x, z) + 0.06, z)); }
@@ -917,7 +918,7 @@ function grand(ctx, kit, M, K, count) {
   const mask = (txt) => { // lettering across a long stand: u (metres along it, -60..60) by row, from a small canvas
     const cv = document.createElement('canvas'); cv.width = 240; cv.height = 24; const x = cv.getContext('2d');
     x.fillStyle = '#000'; x.fillRect(0, 0, 240, 24); x.font = 'bold 20px "Helvetica Neue", Arial, sans-serif'; x.textBaseline = 'middle'; x.textAlign = 'center';
-    const m = x.measureText(txt).width; x.save(); x.translate(120, 12.5); x.scale(196 / m, 1); x.fillStyle = '#fff'; x.fillText(txt, 0, 0); x.restore();
+    const m = x.measureText(txt).width; x.save(); x.translate(120, 13.5); x.scale(196 / m, 1); x.fillStyle = '#fff'; x.fillText(txt, 0, 0); x.restore();
     const d = x.getImageData(0, 0, 240, 24).data;
     return (u, j) => { const px = Math.floor((u + 60) * 2), py = 23 - j; return px >= 0 && px < 240 && py >= 0 && py < 24 && d[(py * 240 + px) * 4] > 110; };
   };
@@ -1052,7 +1053,7 @@ function grand(ctx, kit, M, K, count) {
       for (let k = 0; k < 7; k++) { const [x, z, w, d, a] = rect(c, -go * (k + 1), -go * k, w0, w1); B.box(w, T.yF - rs * (k + 1), d, G.podium, x, 0, z, a); }
       { const [x, z, w, d, a] = rect(c, -0.02, T.sW, w0, w1); B.box(w, T.yF, d, G.podium, x, 0, z, a); }
       for (const k of [1, 3, 5]) face(G.strip, c, -go * k - 0.005, T.yF - rs * (k + 1) - 0.06, -go * k - 0.005, T.yF - rs * (k + 1) - 0.02, w0 + 0.1, w1 - 0.1);
-      rampR(c, -go * 7 - 0.4, T.sW, w0, w1, 0.0, T.yF, 1e4);
+      rampR(c, -go * 7.5, T.sW, w0, w1, 0.0, T.yF, 1e4); // through the middle of each tread
       for (const w of [w0 + 0.06, w1 - 0.06]) { beam(K.steel, c.V(-go * 7 + 0.2, w, 0.25 + 0.95), c.V(0, w, T.yF + 0.95), 0.05, 0.05);
         for (const sp of [-go * 7 + 0.2, -go * 3.5, -0.1]) { const p = c.P(sp, w), yb = T.yF * (1 + sp / (go * 7 + 0.4)) ; B.box(0.04, 0.95 + 0.04, 0.04, K.steel, p[0], Math.max(0, yb), p[1], c.ang); } }
     }
@@ -1176,6 +1177,13 @@ function grand(ctx, kit, M, K, count) {
     const turf = geo(stad(36.5)), pp = turf.attributes.position, uv = turf.attributes.uv;
     for (let i = 0; i < pp.count; i++) uv.setXY(i, pp.getX(i) / 136.5, pp.getZ(i) / 136.5);
     B.add(turf, M.turf, 0, 0.14, 0);
+    // walkable floors at the surfaces' own heights (the land under them is the building's base), so feet stand on the
+    // turf, the track and the apron and do not sink into them: each rounded outline as strips across x
+    const strips = (a, zh, r, y) => { B.floor(0, 0, 2 * a, 2 * (zh + r), 0, y, 0.4); // (thin: never a wall to anything below)
+      for (let x = a, k = 1.5; x < a + r - 0.01; x += k) { const w = Math.min(k, a + r - x), m = x + w / 2 - a, h = zh + Math.sqrt(Math.max(0, r * r - m * m));
+        for (const sx of [-1, 1]) B.floor(sx * (x + w / 2), 0, w, 2 * h, 0, y, 0.4); } };
+    strips(Lx, Lz, R0, 0.06); // the apron, out to the pitch wall
+    strips(a, 0, 47.2, 0.14); // the turf and the track
     const ln = (x, z, w, d) => B.box(w, 0.02, d, G.line, x, 0.16, z);
     ln(0, -34, 105.1, 0.12); ln(0, 34, 105.1, 0.12); ln(-52.5, 0, 0.12, 68); ln(52.5, 0, 0.12, 68); ln(0, 0, 0.12, 68);
     { const g = new THREE.RingGeometry(9.09, 9.21, 64); g.rotateX(-PI / 2); B.add(g, G.line, 0, 0.175, 0); }
@@ -1196,6 +1204,7 @@ function grand(ctx, kit, M, K, count) {
   for (const c of cells) {
     face(G.podium, c, 58, 0.05, 104, 0.05, 'L', 'R');
     face(K.dark, c, 103.6, 0.07, 104, 0.07, 'L', 'R');
+    floorR(c, 58, 104, 'L', 'R', 0.05, 0.3); // stand on the plaza's paving, not in it
     if (c.ci % 3 === 0) { const p = c.P(84, 0); B.cyl(0.14, 0.1, 9, K.steel, p[0], 0, p[1], 8); B.box(2.2, 0.22, 0.5, K.steel, p[0], 9, p[1], c.ang + PI / 2); B.box(2.0, 0.04, 0.36, G.strip, p[0], 8.98, p[1], c.ang + PI / 2); B.solid(p[0], p[1], 0.35, 0.35, 0, 9.2); }
   }
   for (const nm of ['N', 'S', 'E', 'W']) {
@@ -1203,7 +1212,7 @@ function grand(ctx, kit, M, K, count) {
     const S = mk({ side: true, n, q, kk: 1, hw: () => STAIR[nm] / 2 }), WS = STAIR[nm], NR = 32, rise = 6 / NR, go = 0.3, run = NR * go;
     for (let i = 0; i < NR; i++) { const s0 = 58 + run - (i + 1) * go, pc = S.P((58 + s0 + go) / 2, 0); B.box(WS, (i + 1) * rise, s0 + go - 58, G.podium, pc[0], 0, pc[1], S.ang);
       if (i % 4 === 3) face(G.strip, S, s0 + go + 0.01, (i + 1) * rise - rise + 0.03, s0 + go + 0.01, (i + 1) * rise - rise + 0.08, { r: -0.97 }, { r: 0.97 }); } // a light in every fourth riser
-    rampR(S, 58, 58 + run + go, 'L', 'R', 6, 0, 1e4);
+    rampR(S, 58, 58 + run + go / 2, 'L', 'R', 6, 0, 1e4); // the slope through the middle of each tread (feet neither float at the back of a tread nor sink at its nosing)
     for (const sg of [-1, 1]) { // the cheek walls, stepping down
       for (const [a, b, h] of [[57.6, 58 + run * 0.5, 7.1], [58 + run * 0.5, 58 + run + 0.4, 4.2]]) {
         const p = S.P((a + b) / 2, sg * (WS / 2 + 0.6)); B.box(1.2, h, b - a, G.podium, p[0], 0, p[1], S.ang); B.solid(p[0], p[1], 1.2, b - a, S.ang, h);

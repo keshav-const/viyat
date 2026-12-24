@@ -572,6 +572,13 @@ export function createSurface(renderer, key, opts = {}) {
 
   const pool = createPool(key, q.workers);
   const terrain = createTerrain(scene, W, renderer, pool, q);
+  // the terrain streams its height map with raw GL calls (UNPACK_FLIP_Y off) behind three's back; three caches that
+  // state, so it then uploaded every canvas texture after it (signs, scoreboards, screens) upside down. Before each
+  // frame the cache is told what GL really holds, and three sets flipY afresh for each texture it uploads.
+  // (each value is set twice so the second call always reaches GL, whatever the cache held)
+  const glSync = () => { const gl = renderer.getContext(), s = renderer.state;
+    for (const [k, v, o] of [[gl.UNPACK_FLIP_Y_WEBGL, false, true], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false, true], [gl.UNPACK_ALIGNMENT, 4, 1]]) { s.pixelStorei(k, o); s.pixelStorei(k, v); } };
+  scene.onBeforeRender = glSync;
   const at = (x, z) => terrain.heightAt(x, z);
   const water = W.waterSpec ? createWater(scene, terrain, W.waterSpec) : null;
   const waterAt = water ? water.level : -Infinity;
