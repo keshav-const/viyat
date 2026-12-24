@@ -16,6 +16,7 @@ import { createQuality } from './quality.js';
 import { createTouch } from './touch.js';
 import { createAmbience } from './ambience.js';
 import { fxTime } from './fx.js';
+import { installMaker } from './maker.js';
 
 const Q = new URLSearchParams(location.search);
 const KM = 6; // display km per world unit (distances are compressed)
@@ -121,6 +122,8 @@ const sky = new THREE.Group(); scene.add(sky);
   };
   sky.add(mk(7000, 1.5, false), mk(500, 2.4, false), mk(22000, 1.1, true));
 }
+// the maker's marks: console, metadata, the star's card, Luna's shelves, credits (type his name) and his initials in the sky
+const maker = installMaker({ sky, toast });
 
 // ---------- planet maps: each surface is rendered once into cube maps, then only sampled ----------
 function bakeTargets(size, clouds) {
@@ -1046,7 +1049,7 @@ function updatePlanetCard() {
   const landed = s.st.phase === 'walk' || s.st.phase === 'drive' || (s.st.phase === 'pilot' && s.st.lander && s.st.lander.landed);
   if (!pc.shown && landed && !WORLD.busy && !s.loading) { // once the ground has streamed in and the fade is over
     const b = BODIES.find((x) => x.key === s.key) || (WORLD.site && WORLD.site.body); if (!b) return;
-    pc.shown = true; pc.t = performance.now();
+    pc.shown = true; pc.t = performance.now(); maker.arrivalTrivia(b.key);
     const [title, text] = INFO[b.key](), deg = (r) => `${Math.round(Math.abs(r) * 180 / Math.PI)}°`, min = (sec) => sec >= 7200 ? `${+(sec / 3600).toFixed(1)} h` : `${Math.round(sec / 60)} min`;
     setText(document.getElementById('pc-k'), `Arrived · ${b.what}`);
     setText(document.getElementById('pc-t'), title);

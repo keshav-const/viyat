@@ -1,0 +1,8 @@
+/* TEAM */
+  Design, worlds and code: Keshav Laddha
+  GitHub: https://github.com/keshav-const
+
+/* SITE */
+  Viyat: a small planetary system to fly, land on and walk around.
+  Built with: three.js, three-mesh-bvh
+  Read live from: Wikipedia, Spaceflight News API, Launch Library 2, Open Trivia DB, GitHub

@@ -347,3 +347,14 @@ body.photo #world, body.photo #w-card, body.photo #scan-card, body.photo #scan-r
 @media (max-width: 1100px) { #toasts { top: 18px; } }
 body.photo #toasts div:not(.keep) { display: none; }
 @media (prefers-reduced-motion: reduce) { #planet-card, #toasts div { animation: none; } }
+
+/* credits: type keshav anywhere */
+#credits { position: fixed; inset: 0; z-index: 30; background: rgba(0, 0, 0, 0.72); display: grid; place-items: center; padding: 24px; animation: pc-in 0.35s ease-out; }
+#credits .cr-in { position: relative; width: min(520px, 100%); background: var(--console); border: 1px solid var(--rule); border-left: 2px solid var(--amber); padding: 20px 24px 18px; }
+#credits h2 { margin: 8px 0 6px; font-weight: 400; font-size: 34px; color: #fff; }
+#credits .cr-what { margin: 0 0 16px; line-height: 1.5; color: var(--ink); font-size: 15px; }
+#credits dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0 0 14px; }
+#credits dt { color: var(--dim); } #credits dd { margin: 0; color: var(--ink); text-transform: none; letter-spacing: 0.04em; }
+#credits a, #star-card a { color: var(--amber); text-decoration: none; } #credits a:hover, #star-card a:hover { text-decoration: underline; }
+#credits .cr-hint { margin: 0 0 12px; }
+#credits .cr-x { min-height: 34px; }
