@@ -70,27 +70,38 @@ async function news() {
   if (items.length) store.set('news', items);
   return items;
 }
+// a list of multiple-choice questions in one Open Trivia DB category, with their wrong answers (cached 12 h)
+export async function triviaList(cat) {
+  let list = store.get('trivia2-' + cat, 12 * HOUR);
+  if (list && list.length >= 5) return shuffle(list);
+  const d = await json(`https://opentdb.com/api.php?amount=12&category=${cat}&type=multiple`);
+  list = (d.results || []).map((q) => ({ q: decode(q.question), a: decode(q.correct_answer), wrong: q.incorrect_answers.map(decode) }));
+  if (list.length) store.set('trivia2-' + cat, list);
+  return shuffle(list);
+}
 export async function trivia(world) {
   const cat = TRIVIA[world]; if (!cat) return null;
-  let list = store.get('trivia-' + world, 12 * HOUR);
-  if (!list || !list.length) {
-    try {
-      const d = await json(`https://opentdb.com/api.php?amount=10&category=${cat}&type=multiple`);
-      list = (d.results || []).map((q) => ({ q: decode(q.question), a: decode(q.correct_answer) }));
-      if (list.length) store.set('trivia-' + world, list);
-    } catch { return null; }
-  }
-  return list[Math.floor(Math.random() * list.length)] || null;
+  try { const l = await triviaList(cat); return l[0] || null; } catch { return null; }
+}
+// the items of a theme that have a picture, for the picture quizzes (waits for the feed to load, up to 8 s)
+export function pictures(key) {
+  return new Promise((res) => {
+    const f = feed(key), t0 = Date.now();
+    // photographs only: a chart, map, locator, logo or diagram (usually an SVG) names its subject and gives it away
+    const photo = (u) => u && !/\.svg|map|chart|locator|location|logo|signature|flag|diagram|constellation|_in_|labeled|labelled/i.test(decodeURIComponent(u));
+    const look = () => { const it = f.live ? f.items.filter((i) => photo(i.img)) : []; if (it.length >= 4 || Date.now() - t0 > 8000) res(shuffle(it)); else setTimeout(look, 300); };
+    look();
+  });
 }
 
 // on this day, from Wikipedia's selected anniversaries, leaving out the days' killings and wars (cached a day)
 async function onthisday() {
   const now = new Date(), mm = String(now.getMonth() + 1).padStart(2, '0'), dd = String(now.getDate()).padStart(2, '0');
-  const hit = store.get(`otd-${mm}${dd}`, 24 * HOUR); if (hit) return shuffle(hit);
+  const hit = store.get(`otd2-${mm}${dd}`, 24 * HOUR); if (hit) return shuffle(hit);
   const d = await wikiJson(`https://en.wikipedia.org/api/rest_v1/feed/onthisday/selected/${mm}/${dd}`);
   const grim = /\b(kill|massacre|attack|bomb|war\b|wars\b|died|death|dead|shoot|terror|murder|genocide|execut|invad|crash|disaster|riot)/i;
-  const items = (d.selected || []).filter((e) => !grim.test(e.text)).map((e) => ({ title: `${e.year}`, text: e.text, img: e.pages?.[0]?.thumbnail?.source || null, src: 'Wikipedia · on this day' }));
-  if (items.length) store.set(`otd-${mm}${dd}`, items);
+  const items = (d.selected || []).filter((e) => !grim.test(e.text)).map((e) => ({ title: `${e.year}`, text: clean(e.text), img: e.pages?.[0]?.thumbnail?.source || null, src: 'Wikipedia · on this day' }));
+  if (items.length) store.set(`otd2-${mm}${dd}`, items);
   return shuffle(items);
 }
 // the maker's own signal: his most recently pushed public repositories (GitHub, cached an hour)
