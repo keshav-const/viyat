@@ -63,11 +63,12 @@ export function arrivalTrivia(world, toast) {
   });
 }
 
+export const INITIALS_DIR = new THREE.Vector3(0.42, 0.38, -0.82).normalize();
 // ---------- his initials among the stars: a K and an L, a little brighter than the field round them ----------
 export function initials(sky, R = 1.5e6) {
   const K = [[0, 0], [0, 1], [0, 2], [0, 3], [0, 4], [1, 2], [2, 3], [3, 4], [2, 1], [3, 0]];
   const L = [[5, 0], [5, 1], [5, 2], [5, 3], [5, 4], [6, 0], [7, 0], [8, 0]];
-  const dir = new THREE.Vector3(0.42, 0.38, -0.82).normalize();
+  const dir = INITIALS_DIR;
   const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize(), up = new THREE.Vector3().crossVectors(right, dir);
   const step = 0.016, pos = [], col = [], line = [];
   const at = ([x, y]) => dir.clone().addScaledVector(right, (x - 4) * step).addScaledVector(up, (y - 2) * step).normalize().multiplyScalar(R);
@@ -85,7 +86,9 @@ export function initials(sky, R = 1.5e6) {
 
 // ---------- credits: type his name anywhere, or press the line in the help sheet ----------
 let creditsEl = null;
+let onCredits = () => {};
 export function openCredits() {
+  onCredits();
   if (!creditsEl) {
     creditsEl = document.createElement('aside'); creditsEl.id = 'credits'; creditsEl.setAttribute('role', 'dialog'); creditsEl.setAttribute('aria-label', 'Credits');
     creditsEl.innerHTML = `<div class="cr-in"><span class="mono dim small">Viyat · credits</span><h2 class="serif"></h2><p class="serif cr-what"></p>
@@ -103,19 +106,30 @@ export function openCredits() {
   creditsEl.hidden = false;
 }
 function closeCredits() { if (creditsEl) creditsEl.hidden = true; }
+// K does nothing in the game, so once K is pressed the next letters of his name are kept from the game (for a moment
+// each): typing the name never moves you, scans or boards anything
 export function creditsKeys() {
-  const word = 'keshav'; let typed = '';
+  const word = 'keshav'; let typed = '', last = 0;
   addEventListener('keydown', (e) => {
-    if (creditsEl && !creditsEl.hidden && e.code === 'Escape') { closeCredits(); e.stopImmediatePropagation(); return; }
+    if (creditsEl && !creditsEl.hidden) { if (e.code === 'Escape') closeCredits(); e.stopImmediatePropagation(); return; }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-    if (e.key.length !== 1) return;
-    typed = (typed + e.key.toLowerCase()).slice(-word.length);
-    if (typed === word) { typed = ''; openCredits(); }
+    if (!e.key || e.key.length !== 1) return;
+    const ch = e.key.toLowerCase(), now = performance.now();
+    if (typed && now - last > 1500) typed = '';
+    if (word.startsWith(typed + ch)) {
+      typed += ch; last = now;
+      if (typed.length > 1) { e.stopImmediatePropagation(); e.preventDefault(); } // E S H A V after a K: not the game's
+      if (typed === word) { typed = ''; openCredits(); }
+    } else typed = ch === 'k' ? 'k' : '';
   }, true);
 }
 
-export function installMaker({ sky, toast }) {
+export function installMaker({ sky, toast, onCredits: oc }) {
+  if (oc) onCredits = oc;
   banner(); stamp(); starCard(); lunaShelves(); creditsKeys();
   if (sky) initials(sky);
-  return { arrivalTrivia: (world) => arrivalTrivia(world, toast), current };
+  // found: the view held on the initials (within about 4 degrees) for a second and a half
+  let held = 0, lastT = 0; const _f = new THREE.Vector3();
+  const gaze = (camera) => { const now = performance.now(), dt = Math.min(0.2, (now - lastT) / 1000); lastT = now; camera.getWorldDirection(_f); held = _f.dot(INITIALS_DIR) > 0.9975 ? held + dt : 0; if (held > 1.5) { held = -1e9; toast('Found · his initials, written in the stars', { keep: true, ms: 3500 }); return true; } return false; };
+  return { arrivalTrivia: (world) => arrivalTrivia(world, toast), current, gaze };
 }

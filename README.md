@@ -230,16 +230,51 @@ All of them allow requests from a browser (CORS) and need no key. Answers are ca
 asked one request at a time, a source that fails is asked again later (15 s, 45 s, 2 min, then every 5 min), and
 offline a board shows the names of what it would read about. The topic lists are at the top of `content.js`.
 
+## Games, quizzes and tasks
+
+On foot, **R** plays what is where you stand, and **J** opens the journal.
+
+- **Cricket at the Ground** (The Arena; `games/cricket.js`): stand inside the rope and press R. You bat at the crease
+  of the real pitch against the VIYAT-1 bowling machine: two overs, three wickets. A D / arrows / the mouse aim,
+  Shift goes over the top, Space or a click swings, and timing decides everything (an edge flies behind to the
+  keeper and slip). Nine fielders and a keeper chase the ball; bowled or caught is out, over the rope is four or six.
+  The old scoreboard, the electronic board and the Grand Arena's screens show the innings live, the last innings
+  afterwards, and the target (your best plus one).
+- **Hall of Fame**: the Pavilion's honours boards letter the five best innings (name, runs, balls, sixes, date), with
+  the game's legends below, read live.
+- **Penalties in the Grand Arena** (`games/penalties.js`): walk down onto the pitch and press R. Five from the spot at
+  the east goal, then sudden death until you miss. Aim with the mouse or A D W S, hold Space (or the mouse button)
+  for power and let go; past 85 % it climbs over the bar. The keeper reads you more often as it goes on. The big
+  screens show the shootout and the best one.
+- **Quizzes** (`games/quiz.js`): R at a place: picture quizzes at the Fort, the Workshop, the Pavilion, the
+  Observatory and the Great Telescope (photographs from Wikipedia, charts and maps left out), trivia at the river,
+  the Russet forest, the Amphitheatre, the antenna mast, the Foundry and the Array (Open Trivia DB). Five questions,
+  keys 1-4, fifteen seconds each; the best at each place is kept.
+- **Journal** (`tasks.js`): 28 tasks across the four worlds and between them (visit places, cross a ford, hit a six,
+  get lettered, score all five penalties, find the maker's initials in the sky, …), ticked as you do them.
+
+Records, quiz bests and tasks live in this browser's `localStorage` (`viyat-rec-*`, `viyat-tasks-*`): the Hall of
+Fame is yours, not a shared leaderboard (that would need a server).
+
+## Luna's music
+
+With the sound on **Music** (N), Luna plays music composed live in the browser (`music.js`, Web Audio): a new piece
+every three or four minutes, each with its own key, scale (dorian, aeolian, lydian, pentatonic, Yaman, Bhairavi,
+Malkauns, …), tempo and voices (pad, bass, plucked arpeggio, bell melody, breath), through a generated reverb, with
+a title from the world you are on. *Next piece* in Luna's panel moves on. No files, no streaming, nothing to sign
+into.
+
 ## The maker's marks
 
 Viyat is made by Keshav Laddha ([keshav-const](https://github.com/keshav-const)), and it says so wherever a copy would
 show it (`maker.js`): a banner in the browser console and `window.viyat`, the page's author metadata and `humans.txt`,
 the star's card (the centre of the system is the maker), the boards in every world, and a credits screen. Two to
-find: type **keshav** anywhere, and look for his initials among the stars.
+find: type **keshav** anywhere (after the K, the letters of the name are kept from the game, so typing it moves
+nothing), and look for his initials among the stars (hold the view on them to tick the task).
 
 ## Not in it yet
 
-Real music, Spotify. Not yet measured on real phones.
+A shared, online Hall of Fame (needs a server). Not yet measured on real phones.
 
 ## Screenshot presets
 

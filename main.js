@@ -17,6 +17,8 @@ import { createTouch } from './touch.js';
 import { createAmbience } from './ambience.js';
 import { fxTime } from './fx.js';
 import { installMaker } from './maker.js';
+import { createGames } from './games/index.js';
+import { createMusic } from './music.js';
 
 const Q = new URLSearchParams(location.search);
 const KM = 6; // display km per world unit (distances are compressed)
@@ -123,7 +125,9 @@ const sky = new THREE.Group(); scene.add(sky);
   sky.add(mk(7000, 1.5, false), mk(500, 2.4, false), mk(22000, 1.1, true));
 }
 // the maker's marks: console, metadata, the star's card, Luna's shelves, credits (type his name) and his initials in the sky
-const maker = installMaker({ sky, toast });
+// the games (cricket on the Ground, penalties in the Grand Arena, a quiz at each place) and the journal of tasks (J)
+const games = createGames({ toast });
+const maker = installMaker({ sky, toast, onCredits: () => games.tasks.tick('credits') });
 
 // ---------- planet maps: each surface is rendered once into cube maps, then only sampled ----------
 function bakeTargets(size, clouds) {
@@ -357,11 +361,11 @@ const helpEl = document.getElementById('help');
 // ---------- key remapping (on a planet): BIND maps each default key to the key you chose; keys pressed are
 // translated back to the default before anything reads them, so the rest of the game keeps its own names ----------
 const ACTIONS = [
-  ['Moving', [['Forward', 'KeyW'], ['Back', 'KeyS'], ['Left', 'KeyA'], ['Right', 'KeyD'], ['Run · fast · descend', 'ShiftLeft'], ['Jump · jetpack · brake · climb', 'Space'], ['Boost (lander)', 'KeyR']]],
+  ['Moving', [['Forward', 'KeyW'], ['Back', 'KeyS'], ['Left', 'KeyA'], ['Right', 'KeyD'], ['Run · fast · descend', 'ShiftLeft'], ['Jump · jetpack · brake · climb', 'Space'], ['Boost (lander) · play here (on foot)', 'KeyR']]],
   ['Doing', [['Use · drive · board', 'KeyE'], ['Scan', 'KeyQ'], ['Lamp · beam', 'KeyH'], ['Beacon', 'KeyG'], ['Wave', 'KeyZ'], ['Sit', 'KeyX']]],
-  ['Going', [['Call the rover', 'KeyF'], ['Back to the lander', 'KeyB'], ['Leave the planet', 'KeyT'], ['First / third person', 'KeyC'], ['Photo mode', 'KeyO'], ['Next weather', 'KeyY'], ['Place labels', 'KeyM']]],
+  ['Going', [['Call the rover', 'KeyF'], ['Back to the lander', 'KeyB'], ['Leave the planet', 'KeyT'], ['First / third person', 'KeyC'], ['Photo mode', 'KeyO'], ['Next weather', 'KeyY'], ['Place labels', 'KeyM'], ['Journal of tasks', 'KeyJ']]],
 ];
-const KEYTOK = /\b(W|A|S|D|Shift|Space|R|E|Q|H|G|Z|X|F|B|T|C|O|Y|M)\b/g, _kk = new Map();
+const KEYTOK = /\b(W|A|S|D|Shift|Space|R|E|Q|H|G|Z|X|F|B|T|C|O|Y|M|J)\b/g, _kk = new Map();
 let BIND = {}; try { BIND = JSON.parse(localStorage.getItem('viyat-keys') || '{}') || {}; } catch (e) { BIND = {}; }
 let UNBIND = {};
 const keyName = (c) => (c || '').replace(/^Key/, '').replace(/^Digit/, '').replace('ShiftLeft', 'Shift').replace('ShiftRight', 'R Shift').replace('ControlLeft', 'Ctrl').replace('AltLeft', 'Alt').replace(/^Arrow(.*)/, (m, d) => ({ Up: '↑', Down: '↓', Left: '←', Right: '→' }[d])).replace('Space', 'Space');
@@ -424,6 +428,8 @@ addEventListener('keydown', (e) => {
   const gk = gameKey(e.code); if (gk === null) { if (e.code === 'Space') e.preventDefault(); return; } // a default key that was moved away
   if (gk !== e.code) { const ev = e; e = { code: gk, repeat: ev.repeat, shiftKey: ev.shiftKey, preventDefault: () => ev.preventDefault() }; }
   keys.add(e.code);
+  if (e.code === 'KeyJ' && !e.repeat) { games.tasks.toggle(); return; } // the journal, anywhere
+  if (e.code === 'Escape' && games.tasks.open) { games.tasks.toggle(false); return; }
   if (e.code === 'KeyP' && !e.repeat) GFX.cycle();
   if ((e.code === 'Slash' || e.code === 'F1') && !e.repeat) { e.preventDefault(); toggleHelp(); return; }
   if (e.code === 'Escape' && !helpEl.hidden) { toggleHelp(false); return; }
@@ -435,6 +441,7 @@ addEventListener('keydown', (e) => {
       else if (s.st.phase === 'walk') { if (s.st.nearRover) s.drive(); else s.board(); }
       else if (s.st.phase === 'drive' && !s.drive()) { s.st.lander.msg = 'Slow down to get out'; s.st.lander.msgT = 2; }
     }
+    if (e.code === 'KeyR' && !e.repeat && s.st.phase === 'walk') { games.play(s, s.st.poi); return; } // play what is here
     if (e.code === 'KeyF' && !e.repeat) summonRover();
     if (e.code === 'KeyX' && !e.repeat) s.sit(); // sit on a seat nearby, or get up
     if (e.code === 'KeyH' && !e.repeat) s.lights(); // helmet lamp level, or the rover's beam
@@ -619,8 +626,8 @@ function drawLuna(f) {
   }
   lctx.putImageData(lunaImg, 0, 0);
 }
-const TRACKS = [{ t: '[DEMO TRACK]', d: 204 }, { t: '[DEMO TRACK 2]', d: 238 }];
-const music = { i: 0, pos: 204 * 0.35 };
+// Luna's music: composed live in the browser (music.js) while the sound is on Music (N); the moon's phase is the piece's
+const music = { m: null, get now() { return this.m ? this.m.now : { title: 'Music · N to turn it on', pos: 0, dur: 1 }; } };
 const luna = { state: 0 };
 function cycleLuna() { luna.state = (luna.state + 1) % 4; applyLuna(); }
 function applyLuna() {
@@ -631,16 +638,17 @@ function applyLuna() {
 }
 tap('luna-orb', () => { luna.state = luna.state === 1 ? 0 : 1; applyLuna(); });
 tap('luna-tab', () => { luna.state = 0; applyLuna(); });
+tap('lp-next', () => { if (!music.m) return; if (audio.mode !== 2) { while (audio.mode !== 2) cycleSound(); } else music.m.next(); });
 const mmss = (s) => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
 let lunaTick = 0;
 function updateLuna(dt) {
-  music.pos += dt; if (music.pos > TRACKS[music.i].d) { music.pos = 0; music.i = (music.i + 1) % TRACKS.length; }
   lunaTick -= dt; if (lunaTick > 0) return; lunaTick = 0.25;
-  const tr = TRACKS[music.i], f = music.pos / tr.d;
-  drawLuna(f);
-  document.getElementById('luna-track').textContent = tr.t;
-  document.getElementById('lp-track').textContent = tr.t;
-  document.getElementById('lp-time').textContent = `${mmss(music.pos)} / ${mmss(tr.d)}`;
+  const tr = music.now, on = audio.mode === 2 && music.m, f = tr.pos / tr.dur;
+  drawLuna(on ? f : 0.5);
+  setText(document.getElementById('luna-k'), on ? 'Composing · live' : 'Luna · music off');
+  setText(document.getElementById('luna-track'), on ? tr.title : 'N · turn the music on');
+  setText(document.getElementById('lp-track'), on ? tr.title : 'Off · press N until Sound says Music');
+  setText(document.getElementById('lp-time'), on ? `${mmss(tr.pos)} / ${mmss(tr.dur)}` : '—');
   const arc = document.getElementById('luna-arc'); const C = 2 * Math.PI * 48;
   const p = (flight.mode === 'travel' || flight.mode === 'align') ? flight.progress : 0;
   arc.setAttribute('stroke-dasharray', `${(C * p).toFixed(1)} ${C}`);
@@ -666,6 +674,7 @@ function initAudio() {
   audio.warp = ctx.createGain(); audio.warpF = ctx.createBiquadFilter(); audio.warpF.type = 'bandpass'; audio.warpF.Q.value = 2; chain(src(), audio.warpF, audio.warp, audio.master);
   audio.wind = ctx.createGain(); const wf = ctx.createBiquadFilter(); wf.type = 'bandpass'; wf.frequency.value = 520; wf.Q.value = 0.5; chain(src(), wf, audio.wind, audio.master);
   for (const g of [audio.cabin, audio.hum, audio.engine, audio.warp, audio.wind]) g.gain.value = 0;
+  music.m = createMusic(ctx, audio.master);
 }
 function cycleSound() { audio.mode = (audio.mode + 1) % 4; document.getElementById('btn-sound').textContent = `Sound: ${SOUND[audio.mode]} · N`; if (audio.mode === 2 && luna.state !== 1) { luna.state = 1; applyLuna(); } }
 let audioLast = 0, audioDt = 0;
@@ -678,6 +687,7 @@ function updateAudio() {
   if (ear && (!audio.amb || audio.amb.key !== ear.key)) { if (audio.amb) audio.amb.dispose(); audio.amb = createAmbience(audio.ctx, audio.master, ear.key); }
   if (!ear && audio.amb) { audio.amb.dispose(); audio.amb = null; }
   if (audio.amb) { audio.amb.setLevel([0.25, 1, 0.55, 0][m]); audio.amb.update(ear, audioDt); }
+  if (music.m) { music.m.setOn(m === 2); music.m.setWorld(WORLD.mode === 'surface' && WORLD.surface ? WORLD.surface.key : null); }
   audio.wind.gain.setTargetAtTime(0, t, 0.4);
   const lv = m === 0 ? [0.012, 0.004, 0.25, 0.15] : m === 1 ? [0.06, 0.018, 1, 1] : m === 2 ? [0.03, 0.009, 0.5, 0.5] : [0, 0, 0, 0];
   audio.cabin.gain.setTargetAtTime(lv[0], t, k);
@@ -830,7 +840,7 @@ async function summonRover() {
 const loadingEl = document.getElementById('w-loading');
 function showLoading(text) { loadingEl.hidden = !text; if (text) loadingEl.textContent = text; }
 async function leaveSurface() {
-  WORLD.busy = true;
+  WORLD.busy = true; games.leave();
   await fade(1, 800);
   WORLD.surface.dispose(); WORLD.surface = null;
   WORLD.mode = 'space'; document.body.dataset.world = 'space'; setActive(scene, camera); camInit = false; thrust.reset = true;
@@ -875,7 +885,7 @@ function updateWorldHUD() {
       : T ? (st.sit ? 'Seated · tap Stand up, or move' : st.nearSeat ? 'A seat · tap Sit' : st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
       : st.sit ? 'Seated · X or move to stand up' : st.nearRover ? 'E · Drive the rover' : st.nearSeat ? 'X · Sit down' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet')));
     setText(worldEls.h, kk(st.phase === 'drive' ? 'W S drive · A D steer · Shift fast · Space brake · H high / dipped beam · E get out · ? all controls'
-      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump, again for the jetpack · Q scan · H lamp · F rover · B lander · ? all controls'
+      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump, again for the jetpack · Q scan · H lamp · F rover · B lander · R play · J tasks · ? all controls'
       : st.phase === 'pilot' ? 'W S forward / back · A D turn · ← → sideways · Space up · Shift down · R boost · ? all controls' : 'Drag to look around'));
     updateSunPanel(el);
     updateActions(st, L);
@@ -896,6 +906,7 @@ function updateWorldHUD() {
     poi = st.near && !st.near.hatch ? st.near : null;
   }
   worldEls.card.hidden = !poi; if (poi) { setText(worldEls.ct, poi.name); setText(worldEls.cx, poi.text); }
+  if (WORLD.mode === 'surface') games.hud(WORLD.surface, poi); // the R button, and places ticked in the journal
   updateSurfaceLabels(); updateScan(); updateCompass(); updateRoverHud(); updatePlanetCard(); watchMessages();
 }
 // sunset and sunrise at the landing site, counted down; the dial shows the sun's way through the day or the night
@@ -1049,7 +1060,7 @@ function updatePlanetCard() {
   const landed = s.st.phase === 'walk' || s.st.phase === 'drive' || (s.st.phase === 'pilot' && s.st.lander && s.st.lander.landed);
   if (!pc.shown && landed && !WORLD.busy && !s.loading) { // once the ground has streamed in and the fade is over
     const b = BODIES.find((x) => x.key === s.key) || (WORLD.site && WORLD.site.body); if (!b) return;
-    pc.shown = true; pc.t = performance.now(); maker.arrivalTrivia(b.key);
+    pc.shown = true; pc.t = performance.now(); maker.arrivalTrivia(b.key); games.tasks.arrive(b.key);
     const [title, text] = INFO[b.key](), deg = (r) => `${Math.round(Math.abs(r) * 180 / Math.PI)}°`, min = (sec) => sec >= 7200 ? `${+(sec / 3600).toFixed(1)} h` : `${Math.round(sec / 60)} min`;
     setText(document.getElementById('pc-k'), `Arrived · ${b.what}`);
     setText(document.getElementById('pc-t'), title);
@@ -1456,8 +1467,9 @@ function touchContext() {
       actions: [L.landed && { label: 'Step out', code: 'KeyE', primary: true }, view, leave].filter(Boolean), more: [labels, ...common] };
     if (st.phase === 'walk') return { ...none, stick: 'Move', holds: [{ label: 'Jump', code: 'Space' }, { label: 'Sprint', code: 'ShiftLeft', toggle: true }],
       actions: [(st.sit || st.nearSeat) && { label: st.sit ? 'Stand up' : 'Sit', code: 'KeyX', primary: !st.nearRover && !st.nearLander }, st.nearRover && { label: 'Get in', code: 'KeyE', primary: true }, st.nearLander && !st.nearRover && { label: 'Board the lander', code: 'KeyE', primary: true },
+        games.here(s, st.poi) && { label: games.here(s, st.poi)[1].replace(' · R', ''), code: 'KeyR', primary: !st.nearRover && !st.nearLander },
         view, s.roverOut && st.roverFar && { label: 'Call the rover', code: 'KeyF' }, !st.nearLander && { label: 'To the lander', code: 'KeyB' }].filter(Boolean),
-      more: [{ label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common] };
+      more: [{ label: 'Tasks', code: 'KeyJ' }, { label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common] };
     if (st.phase === 'drive') return { ...none, stick: 'Drive', holds: [{ label: 'Brake', code: 'Space' }, { label: 'Boost', code: 'ShiftLeft', toggle: true }],
       actions: [{ label: 'Get out', code: 'KeyE', primary: true }, view, { label: 'To the lander', code: 'KeyB' }], more: [{ label: 'Scan', code: 'KeyQ' }, { label: 'Beam', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, labels, ...common] };
     return none;
@@ -1511,8 +1523,9 @@ function frame(now) {
     const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
     const cl = (v) => THREE.MathUtils.clamp(v, -1, 1);
     pollPad(dt);
-    s.update(dt, { fwd: cl(k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - touchAxes.y - padAxes.y), side: cl(k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touchAxes.x + padAxes.x), turn: cl(k('KeyD') - k('KeyA') + touchAxes.x + padAxes.x), strafe: k('ArrowRight') - k('ArrowLeft'),
+    s.update(dt, games.active ? games.idle : { fwd: cl(k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - touchAxes.y - padAxes.y), side: cl(k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touchAxes.x + padAxes.x), turn: cl(k('KeyD') - k('KeyA') + touchAxes.x + padAxes.x), strafe: k('ArrowRight') - k('ArrowLeft'),
       up: keys.has('Space'), down: shift, run: shift, jump: keys.has('Space'), boost: keys.has('KeyR'), dragging: drag.on });
+    games.frame(dt, s); // a game in play has the camera
     if (s.st.done && !WORLD.busy) leaveSurface();
     updateWorldHUD();
   } else if (WORLD.mode === 'interior') {
@@ -1524,7 +1537,7 @@ function frame(now) {
     step(dt); measureThrust(dt); updateSeparation(dt); updateCamera(dt); updateStreaks(dt, ship.speed, flight.warp);
     animateVessel(ship.mesh, thrust.main, thrust.torque, thrust.force, clock.value, flight.warp);
     adaptToStar(camera.position);
-    updateMarkers(); updateHUD(); updateDockGuide(); updateStarCard();
+    updateMarkers(); updateHUD(); updateDockGuide(); updateStarCard(); if (maker.gaze(camera)) games.tasks.tick('stars');
   }
   updateLuna(dt); updateAudio();
   { const P = pipeline(); P.r.info.autoReset = false; P.r.info.reset(); P.composer.render(dt); }
