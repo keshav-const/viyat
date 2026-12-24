@@ -93,12 +93,11 @@ export function createTerrain(scene, W, renderer, pool, q) {
     const t = renderer.properties.get(hmTex).__webglTexture;
     if (!t) { hmTex.needsUpdate = true; return; }
     renderer.state.bindTexture(gl.TEXTURE_2D, t);
-    // the upload state is set here directly, so it is put back afterwards: three caches it, and a flip left off here
-    // turned every later canvas texture (signs, scoreboards, screens) upside down
-    const was = [gl.UNPACK_FLIP_Y_WEBGL, gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, gl.UNPACK_ALIGNMENT].map((k) => [k, gl.getParameter(k)]);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    // the upload state goes through three's own state tracker, never gl.pixelStorei directly: three caches these
+    // values and skips calls it thinks redundant, so a raw call left flip-Y off behind its back and every later canvas
+    // texture (signs, scoreboards, screens) was uploaded upside down
+    const st = renderer.state; st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, tx0, tz0, CSEG, CSEG, gl.RGBA, gl.FLOAT, patch);
-    for (const [k, v] of was) gl.pixelStorei(k, v);
   }
   function geometry(r, n) {
     const idx = new Uint32Array((n - 1) * (n - 1) * 6); let k = 0;
