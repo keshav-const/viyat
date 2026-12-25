@@ -152,6 +152,13 @@ export function createTerrain(scene, W, renderer, pool, q) {
     if (fz >= fx) { const h01 = hAt(gx, gz + 1); return h00 + fx * (h11 - h01) + fz * (h01 - h00); }
     const h10 = hAt(gx + 1, gz); return h00 + fx * (h10 - h00) + fz * (h11 - h10);
   }
+  // true when no cell of the rectangle (and one cell round it) has any cover on channel ch (1 grass, 2 flowers), as
+  // far as the map knows: a cell not loaded yet counts as covered
+  function bare(x0, z0, x1, z1, ch) {
+    const g0 = Math.floor(x0 / CELL) - 1, g1 = Math.floor(x1 / CELL) + 1, h0 = Math.floor(z0 / CELL) - 1, h1 = Math.floor(z1 / CELL) + 1;
+    for (let gz = h0; gz <= h1; gz++) for (let gx = g0; gx <= g1; gx++) { if (!loaded(gx, gz) || hm[(md(gz, NT) * NT + md(gx, NT)) * 4 + ch] > 0) return false; }
+    return true;
+  }
   function normalAt(x, z, e = 1.2) {
     const dx = (heightAt(x + e, z) - heightAt(x - e, z)) / (2 * e), dz = (heightAt(x, z + e) - heightAt(x, z - e)) / (2 * e);
     return new THREE.Vector3(-dx, 1, -dz).normalize();
@@ -167,7 +174,7 @@ export function createTerrain(scene, W, renderer, pool, q) {
     }
   }
   return {
-    update, heightAt, normalAt, hmTex, time, NT, ready,
+    update, heightAt, normalAt, bare, hmTex, time, NT, ready,
     get busy() { return queue.length + pending.size; },
     dispose() { disposed = true; for (const m of chunks.values()) m.geometry.dispose(); if (far) far.geometry.dispose(); hmTex.dispose(); matNear.dispose(); matFar.dispose(); },
   };
@@ -305,7 +312,7 @@ vGCol = aH > 1.5 ? vec3(0.55, 0.38, 0.08) : aH > 0.5 ? uPal[int(r2 * 3.999)] * (
     const m = new THREE.Mesh(g, mat); m.receiveShadow = true; m.matrixAutoUpdate = false; group.add(m);
     tiles.push({ m, ti, tj }); mats.push(mat);
   }
-  const half = TS * o.spacing * 0.5, rIn = (o.inner || 0) * 0.62;
+  const half = TS * o.spacing * 0.5, rIn = (o.inner || 0) * 0.62, ch = o.channel === 'z' ? 2 : o.channel === 'w' ? 3 : 1;
   let lastX = NaN, lastZ = NaN;
   return {
     mesh: group,
@@ -317,7 +324,9 @@ vGCol = aH > 1.5 ? vec3(0.55, 0.38, 0.08) : aH > 0.5 ? uPal[int(r2 * 3.999)] * (
       for (const t of tiles) { // where each tile lies now, and whether any of it is inside the ring
         const cx = (ox + t.ti * TS) * o.spacing + half, cz = (oz + t.tj * TS) * o.spacing + half;
         const d = Math.hypot(cx - cam.x, cz - cam.z), r = half * 1.415;
-        t.m.visible = d - r < o.radius && d + r > rIn;
+        // (and not where nothing grows: under a stadium or a paved square every blade would be shrunk to nothing in the
+        // vertex shader, a million triangles a frame drawn for no pixels)
+        t.m.visible = d - r < o.radius && d + r > rIn && !terrain.bare(cx - half, cz - half, cx + half, cz + half, ch);
         if (t.m.visible) t.m.geometry.boundingSphere.center.set(cx, terrain.heightAt(cx, cz), cz);
       }
     },

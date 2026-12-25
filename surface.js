@@ -731,6 +731,33 @@ export function createSurface(renderer, key, opts = {}) {
   // beacons you plant: a post with a blinking lamp, labelled; up to five, pick one up by standing at it
   const beacons = [], beaconGeo = new THREE.CylinderGeometry(0.035, 0.05, 2.2, 8).translate(0, 1.1, 0), beaconLamp = new THREE.SphereGeometry(0.09, 12, 8);
   const beaconPost = new THREE.MeshStandardMaterial({ color: 0x2a2d30, metalness: 0.6, roughness: 0.4 });
+  // lamps out of reach are left out of the shading. Every lit pixel pays for every spot and point light in the scene,
+  // lit or dark, near or 2 km off (the Ground's floodlights and the Pavilion's lamps were shaded on every seat of the
+  // Grand Arena): a light is shaded only while it is on and its reach comes within the draw distance of the eye. It is
+  // switched by its layer (whatever shows or hides lights keeps its own .visible), and a set of lights not seen before
+  // has its shaders compiled in the background first (unless the eye jumped there; each material keeps the shaders of every set it has drawn with,
+  // so switching back costs nothing)
+  const LIT = 1, UNLIT = 1 << 30, litSeen = new Set();
+  let litList = null, litN = 0, litBusy = false; const _lp = new THREE.Vector3(), _lc = new THREE.Vector3(1e9, 0, 0);
+  const shown = (o) => { for (; o; o = o.parent) if (!o.visible) return false; return true; };
+  const litKey = () => { let s = 0, p = 0; for (const l of litList) if (l.layers.mask === LIT && shown(l)) l.isSpotLight ? s++ : p++; return s + ',' + p; };
+  function cullLights(force = false) {
+    if (!litList || ++litN % 120 === 0) { litList = []; scene.traverse((o) => { if (o.isSpotLight || o.isPointLight) litList.push(o); }); }
+    if (litBusy) return;
+    if (_lc.distanceToSquared(camera.position) > 150 * 150) force = true; // a jump (a teleport, a new landing): no time to compile in the background
+    _lc.copy(camera.position);
+    const reach = q.drawFar || 800, want = [];
+    for (const l of litList) {
+      _lp.setFromMatrixPosition(l.matrixWorld); const d = _lp.distanceTo(camera.position), r = (l.distance > 0 ? l.distance : 1e9) + reach + (l.layers.mask === LIT ? 60 : 0);
+      want.push(l.intensity > 0 && d < r ? LIT : UNLIT);
+    }
+    if (litList.every((l, i) => l.layers.mask === want[i])) return;
+    const was = litList.map((l) => l.layers.mask), apply = (m) => litList.forEach((l, i) => { l.layers.mask = m[i]; });
+    apply(want); const key = litKey();
+    if (force || litSeen.has(key) || !renderer.compileAsync) { litSeen.add(key); return; }
+    litBusy = true; const p = renderer.compileAsync(scene, camera); apply(was); // compiled with the new set, drawn with the old until ready
+    p.catch(() => {}).then(() => { litSeen.add(key); litBusy = false; });
+  }
   // the visor's reflection: a small cube map rendered from the helmet, one face at a time (every frame on High, every
   // second or third lower down), so the gold glass shows the real room, sky or field round you. Grass, rain, motes
   // and the astronaut are left out of it (too fine to see at this size, or in the way).
@@ -902,6 +929,7 @@ export function createSurface(renderer, key, opts = {}) {
     while (performance.now() - t0 < 6000) { terrain.update(f); scatter.update(f); if (!terrain.busy && !scatter.busy) break; await new Promise((r) => setTimeout(r, 30)); }
     await tr; await built;
     camera.position.set(f.x, at(f.x, f.z) + 40, f.z + 30); camera.lookAt(f.x, at(f.x, f.z), f.z);
+    cullLights(true);
     try { await renderer.compileAsync(scene, camera); } catch (e) { /* older browsers compile on first draw */ }
     isReady = true;
   })();
@@ -1276,7 +1304,7 @@ export function createSurface(renderer, key, opts = {}) {
       }
       if (motes) { const u = motes.uniforms; u.uOp.value = (0.55 + 0.4 * wx.dust) * (1 - wx.rain); u.uSize.value = 0.05 + 0.18 * wx.dust; u.uSun.value.copy(sunDir); u.uLight.value = 0.12 + 0.88 * THREE.MathUtils.smoothstep(sunDir.y, -0.08, 0.2);
         motes.update(focus, [windNow.x * 0.4, windNow.z * 0.4], dt, renderer.getDrawingBufferSize(_dbs).y / 2); }
-      updateVisor(fpp);
+      cullLights(); updateVisor(fpp);
       const here = st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : L.pos;
       st.poi = pois.find((q) => Math.hypot(here.x - q.x, here.z - q.z) < q.r) || null;
       st.nearLander = st.phase === 'walk' && st.pos.distanceTo(L.pos) < 7;
