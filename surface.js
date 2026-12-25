@@ -22,12 +22,29 @@ let skyList = null; const skyDiscs = [], _kd = new THREE.Vector3(), _kl = new TH
 // a world in the sky: a camera-facing quad drawn as a lit sphere (and a ring round it for Cosmos), at the far plane
 function skyDisc() {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { uCol: { value: new THREE.Color() }, uL: { value: new THREE.Vector3(0, 0, 1) }, uA: { value: 1 }, uRing: { value: 0 }, uRingIn: { value: 0 }, uRingOut: { value: 0 } },
+    uniforms: { uCol: { value: new THREE.Color() }, uL: { value: new THREE.Vector3(0, 0, 1) }, uA: { value: 1 }, uRing: { value: 0 }, uRingIn: { value: 0 }, uRingOut: { value: 0 }, uMoon: { value: 0 }, uSeed: { value: 0 }, uLump: { value: 0 }, uMaria: { value: 0 }, uIce: { value: 0 } },
     vertexShader: `varying vec2 vP; void main(){ vP = position.xy; vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }`,
-    fragmentShader: `uniform vec3 uCol, uL; uniform float uA, uRing, uRingIn, uRingOut; varying vec2 vP;
+    fragmentShader: `uniform vec3 uCol, uL; uniform float uA, uRing, uRingIn, uRingOut, uMoon, uSeed, uLump, uMaria, uIce; varying vec2 vP;
       float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
       void main(){
+        if (uMoon > 0.5) { // a moon: grey regolith, craters and maria, a lumpy outline for the small ones, lit to its phase
+          vec2 p = vP * (1.0 + 0.45*uLump); float an = atan(p.y, p.x); vec2 ca = vec2(cos(an), sin(an));
+          float edge = 1.0 + uLump*((n2(ca*1.3 + uSeed) - 0.5)*1.5 + (n2(ca*3.1 + uSeed*1.7) - 0.5)*0.5);
+          vec2 q = p / edge; float r2 = dot(q,q); if (r2 > 1.0) discard;
+          vec3 n = vec3(q, sqrt(1.0-r2)); vec3 L = normalize(uL); float mu0 = max(dot(n,L), 0.0);
+          float lit = mix(mu0, 2.0*mu0/(mu0+n.z+0.08), 0.55);
+          vec2 u = q*1.0 + uSeed;
+          float alb = 0.8 + 0.3*n2(u*3.0) + 0.12*n2(u*9.0);
+          alb *= 1.0 - 0.75*uMaria*smoothstep(0.5, 0.6, n2(u*1.8 + 7.0)*0.7 + n2(u*4.0)*0.3); // dark plains
+          float cr = n2(u*7.0 + 3.0); alb *= 1.0 - 0.18*smoothstep(0.7, 0.85, cr) + 0.12*smoothstep(0.62, 0.7, cr)*(1.0 - smoothstep(0.7, 0.78, cr)); // craters: dark floors, bright rims
+          alb *= 1.0 - 0.4*uIce*(1.0 - smoothstep(0.0, 0.03, abs(n2(u*5.0) - 0.5)));
+          vec3 col = uCol * alb * lit * 0.95 + uCol * 0.006;
+          gl_FragColor = vec4(col, smoothstep(1.0, 0.94, r2) * uA);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+          return;
+        }
         float sc = uRing > 0.5 ? 2.9 : 1.0; vec2 p = vP * sc; float r2 = dot(p,p);
         vec4 c = vec4(0.0);
         if (r2 < 1.0) {
@@ -55,6 +72,7 @@ function skyDisc() {
 }
 const _dbs = new THREE.Vector2(), _sl = new THREE.Vector3(), _sf = new THREE.Vector3(), _sc = new THREE.Vector3(), _su = new THREE.Vector3(), _sv = new THREE.Vector3();
 import { createWeather, createRain, canRain, createStars, GALAXY_N, GALAXY_CORE } from './weather.js';
+import { createMeteors } from './sky.js';
 import { createKit } from './buildings/kit.js';
 import { BUILD } from './buildings/index.js';
 installAtmosphere();
@@ -555,6 +573,7 @@ export function createSurface(renderer, key, opts = {}) {
   sky.frustumCulled = false; sky.renderOrder = 1e6; scene.add(sky);
   // the stars: points behind the sky dome, which lets them through where the sky is clear; they follow the eye
   sky.material.blending = THREE.CustomBlending; sky.material.blendSrc = THREE.OneFactor; sky.material.blendDst = THREE.OneMinusSrcAlphaFactor;
+  const meteors = createMeteors({ dist: 2600 }), meteorSky = { rate: 0, shower: null }; scene.add(meteors.obj); // shooting stars in front of the sky dome
   const stars = createStars({ seed: 11, px: renderer.getPixelRatio() }); stars.u.uLim.value = 6.6 + 0.7 * S.stars; stars.u.uTw.value = (S.haze ?? 1) > 0 ? 1 : 0; stars.points.renderOrder = 1e6 - 1; scene.add(stars.points);
   const skyWind = new THREE.Vector2(); // where the clouds have drifted to, carried by the wind
   const pm = new THREE.PMREMGenerator(renderer); const envScene = new THREE.Scene(); envScene.add(sky.clone()); let envDir = null, envTex = null;
@@ -959,6 +978,7 @@ export function createSurface(renderer, key, opts = {}) {
     thrust: () => sim.s.thrust,
     setSun(v) { sunDir.copy(v).normalize(); },
     setSky(list) { skyList = list; }, get sky() { return skyList; },
+    setMeteors(rate, shower) { meteorSky.rate = rate; meteorSky.shower = shower; }, // meteors a second (sky.js), and the shower's radiant
     skipToLanded(x = 0, z = 0, yaw = 0.3) { sim.place(x, groundAt(x, z) + 0.05, z, yaw); sim.s.auto = null; sim.s.aglHold = 0; sim.s.wasContact = true; sim.s.contact = true; sim.s.landed = true; sim.s.thrust = 0; st.phase = 'pilot'; },
     stepOut() {
       if (st.phase !== 'pilot' || !sim.s.landed) return false;
@@ -1278,10 +1298,16 @@ export function createSurface(renderer, key, opts = {}) {
         const vis = (1 - 0.8 * day) * (1 - 0.9 * wx.overcast) * (1 - 0.6 * wx.mist) * (1 - indoor * 0.5);
         skyList.forEach((b, i) => { let m = skyDiscs[i]; if (!m) { m = skyDiscs[i] = skyDisc(); scene.add(m); }
           const D = 4200, r = Math.tan(b.ang) * D * 1.4; // a little larger than true, as the eye sees a low moon
-          _kd.set(...b.dir); m.position.copy(camera.position).addScaledVector(_kd, D); m.scale.setScalar(r * (b.ring ? 2.9 : 1)); m.lookAt(camera.position);
+          const mo = b.moon; // a moon is drawn at its true size, brighter by day than a planet (it is close and bright)
+          _kd.set(...b.dir); m.position.copy(camera.position).addScaledVector(_kd, D); m.scale.setScalar(mo ? Math.tan(b.ang) * D * 1.5 * (1 + 0.45 * mo.lump) : r * (b.ring ? 2.9 : 1)); m.lookAt(camera.position);
           const u = m.material.uniforms; u.uCol.value.setRGB(...b.col); u.uRing.value = b.ring ? 1 : 0; u.uRingIn.value = b.ring ? b.ring[0] / 2.9 : 0; u.uRingOut.value = b.ring ? b.ring[1] / 2.9 : 0;
+          u.uMoon.value = mo ? 1 : 0; if (mo) { u.uSeed.value = mo.seed; u.uLump.value = mo.lump; u.uMaria.value = mo.maria; u.uIce.value = mo.ice; u.uCol.value.multiplyScalar(0.25 + 0.75 * mo.shade); }
           _kl.set(...b.sun); m.updateMatrixWorld(); _km.extractRotation(m.matrixWorld).invert(); _kl.applyMatrix4(_km); u.uL.value.copy(_kl);
-          u.uA.value = vis * THREE.MathUtils.smoothstep(b.dir[1], -0.02, 0.08); m.visible = u.uA.value > 0.005; });
+          u.uA.value = (mo ? (1 - 0.55 * day) * (1 - 0.9 * wx.overcast) * (1 - 0.6 * wx.mist) * (1 - indoor * 0.5) : vis) * THREE.MathUtils.smoothstep(b.dir[1], -0.02, 0.08); m.visible = u.uA.value > 0.005; });
+        for (let i = skyList.length; i < skyDiscs.length; i++) skyDiscs[i].visible = false;
+      }
+      if (meteorSky.rate > 0 || meteors.streaking) { // a meteor shower tonight (sky.js): streaks where the stars show
+        meteors.update(dt, camera.position, meteorSky.rate, stars.u.uSt.value * (1 - indoor), meteorSky.shower);
       }
       skyWind.addScaledVector(tmpV2.set(windNow.x, windNow.z), dt * 0.00035); skyU.uWind.value.copy(skyWind);
       { // the shadow box sits ahead of you, where you are looking (not centred on your feet, half of it behind you), is

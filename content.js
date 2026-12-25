@@ -7,6 +7,8 @@
 // this browser for a while so a revisit is instant and the sources are asked rarely. Offline, a board shows the names
 // it would have read about. A board turns to its next item every 40 seconds while the tab is visible.
 
+import { moonTonight } from './sky.js';
+
 export const MAKER = 'Keshav Laddha';
 export const MAKER_HANDLE = 'keshav-const';
 
@@ -171,6 +173,9 @@ export function livePlace(p) {
   feed(key);
   // more: what the theme's feed holds right now (shown only when asked for, I); text: the line and that, for the scan
   const more = () => {
+    // the Observatory also says what the real Moon looks like from Earth tonight (sky.js, worked out from the date)
+    if (p.name === 'The Observatory') { const m = moonTonight(), it = current(key), live = it && feeds.get(key).live;
+      return `The Moon from Earth tonight: ${m.name.toLowerCase()}, ${m.pct}% lit.${live ? ` ${it.title}: ${lead(it.text, 200)}` : ''}`; }
     const it = current(key); if (!it || !feeds.get(key).live) return null;
     if (key === 'github') return `Last signal from ${MAKER_HANDLE}: ${it.title}${it.lang ? ` (${it.lang})` : ''}, pushed ${ago(it.date)}.`;
     if (key === 'news') return `On the wire: ${it.title}.`;

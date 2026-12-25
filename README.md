@@ -281,13 +281,51 @@ the star's card (the centre of the system is the maker), the boards in every wor
 find: type **keshav** anywhere (after the K, the letters of the name are kept from the game, so typing it moves
 nothing), and look for his initials among the stars (hold the view on them to tick the task).
 
+## Moons and the real sky
+
+**Moons** (`moons.js`). Every world has its own, made once from a seed with no image files: a sphere pushed in and out
+by noise and by impact craters (many small, a few large, some fresh with bright ejecta), then stretched. The big ones
+are nearly round but not quite; the small captured rocks are lumpy potatoes with their long axis locked on the planet.
+
+| World | Moons |
+| --- | --- |
+| Technova | Rivet (a small rock faster than the day, so it rises in the west), Spindle (small, dark, far out) |
+| Ekatva | Chandrika (a large pale moon with dark lava plains) |
+| The Arena | Laurel (grey, cratered, nearly round), Puck (small and quick: round in 15 minutes) |
+| Cosmos | Parallax (battered, just beyond the ring), Rime (a tiny cracked ball of ice), Umbra (large, dark, slow) |
+
+They circle in their planet's equator on the real clock (`Date.now()`), measured from the line to the star, so every
+visitor sees the same moon in the same phase at the same moment, and the star's light makes the phases. A moon that
+passes through its planet's shadow darkens (an eclipse). From the ground, a world's moons rise, cross and set at their
+true size and direction with the right phase, faint by day and clear at night. In space they carry small labels
+near their planet.
+
+**Earth's Moon and the sky calendar** (`sky.js`). Luna's moon is tonight's real Moon (from the date: the Moon's
+elongation with its main periodic terms, Meeus ch. 47-48) when the music is off; her panel says e.g. "Waxing gibbous
+· 82%", and the Observatory on Cosmos says it too. **Tonight in the sky** (Luna's panel) lists what is on now and
+what comes next, in your local time, with no upkeep: every event has a start and an end and is only on inside them.
+
+- Meteor showers every year from one table (IMO working list: active window, peak, rate): Quadrantids, Lyrids, Eta
+  Aquariids, Southern Delta Aquariids, Perseids, Draconids, Orionids, Leonids, Geminids, Ursids. While one is
+  active, meteors streak out of its radiant across every Viyat sky at night (more near the peak), and now and then in space.
+- Equinoxes and solstices (Meeus ch. 27), new and full moons and supermoons (true phases, Meeus ch. 49; a supermoon
+  is a full moon nearer than 361,900 km).
+- Solar and lunar eclipses 2026-2035 from NASA's catalogue (eclipse.gsfc.nasa.gov; penumbral ones left out).
+- Spacewalks, dockings and landings, read live from Launch Library 2 (`event/upcoming`, cached 4 h in
+  `viyat-live-ll2events`, asked again later and more rarely when it fails).
+
+When something is on, one short note says so (once per event a day, remembered in this browser), and Luna mentions a
+full moon, an eclipse or a shower's peak. Test aids: `&date=2026-12-14` (the Geminids' peak; local 22:00, or
+`2026-12-14T03:00`) moves the sky's clock; `&meteors=10` forces a meteor rate; `?shot=moon-chandrika&ma=1.6&mk=4`
+looks at a moon close up (`ma`: angle from the sun line, `mk`: distance in radii).
+
 ## Not in it yet
 
 A shared, online Hall of Fame (needs a server). Not yet measured on real phones.
 
 ## Screenshot presets
 
-`?shot=surface-arena&landed&sun=-12` (sun height in degrees; `&walk` to step out, `&fly=30` to hover), `system`, `starclose`, `undock`, `approach`, `rcs`, `inspect-arena`, `planet-ekatva`, `planet-arena`, `night-arena`, `planet-technova`, `planet-cosmos`, `cockpit`, `warp`, `design-0` … `design-2`, `mc`.
+`?shot=surface-arena&landed&sun=-12` (sun height in degrees; `&walk` to step out, `&fly=30` to hover), `system`, `starclose`, `undock`, `approach`, `rcs`, `inspect-arena`, `planet-ekatva`, `planet-arena`, `night-arena`, `planet-technova`, `planet-cosmos`, `cockpit`, `warp`, `design-0` … `design-2`, `mc`, `moon-rivet` (any moon's name).
 
 Test parameters: `&q=low|medium|high` forces a graphics level; `&bake=64` uses small planet maps (fast in software
 rendering); `&touch` shows the touch controls; `&errors` shows script errors on the page; `&at=x,z` (with `&walk`) puts the astronaut at a point on the surface; `&weather=rain` (clear, fair, cloudy, overcast,

@@ -119,7 +119,7 @@
     <section><h3 class="mono">Mission Control</h3><dl>
       <dt>W A S D</dt><dd>Walk · Shift: sprint</dd><dt>E</dt><dd>Back to the vessel (at the hatch)</dd><dt>I · Esc</dt><dd>Leave</dd></dl>
       <h3 class="mono">Everywhere</h3><dl>
-      <dt>?</dt><dd>This help</dd><dt>N</dt><dd>Sound: vacuum, ambience, music, off</dd><dt>L</dt><dd>Luna: open, small, hidden</dd><dt>J</dt><dd>Journal of tasks</dd><dt>P</dt><dd>Graphics level</dd></dl></section>
+      <dt>?</dt><dd>This help</dd><dt>N</dt><dd>Sound: vacuum, ambience, music, off</dd><dt>L</dt><dd>Luna: open, small, hidden</dd><dt>J</dt><dd>Journal of tasks</dd><dt>P</dt><dd>Graphics level</dd><dt>Luna › Tonight</dt><dd>The real sky: Moon phase, meteor showers, eclipses</dd></dl></section>
   </div>
   <p class="mono small dim">Keys on a planet can be changed (Change keys). The tutorial can be replayed any time (Tutorial).</p>
 </div></div>
@@ -215,14 +215,22 @@
     <div class="lp-head"><span class="serif big">Luna</span><span class="mono dim small" id="lp-journey">No course set</span></div>
     <div class="row"><span class="mono dim small">Listening</span><span class="serif" id="lp-track"></span></div>
     <div class="row"><span class="mono dim small">Progress</span><span class="mono" id="lp-time">—</span></div>
+    <div class="row"><span class="mono dim small">Moon tonight</span><span class="serif" id="lp-moon">—</span></div>
     <div class="row"><span class="mono dim small">Reading</span><span class="serif">[BOOK — you supply]</span></div>
     <div class="row"><span class="mono dim small">Watching</span><span class="serif">[FILM / SERIES — you supply]</span></div>
     <div class="row"><span class="mono dim small">Learning</span><span class="serif">[TOPIC — you supply]</span></div>
     <div class="row"><span class="mono dim small">Discovering</span><span class="serif">[NOTE — you supply]</span></div>
-    <div class="lp-foot"><button type="button" id="lp-next" class="mono small">Next piece ›</button><span class="mono dim small">Composed live in your browser</span><span class="mono dim small">L · cycle</span></div>
+    <div class="lp-foot"><button type="button" id="lp-next" class="mono small">Next piece ›</button><button type="button" id="lp-sky" class="mono small">Tonight in the sky ›</button><span class="mono dim small">Composed live in your browser</span><span class="mono dim small">L · cycle</span></div>
   </div>
 </aside>
 <button type="button" id="luna-tab" class="mono small" hidden>Luna · L</button>
+<aside id="sky-card" hidden aria-live="polite" aria-labelledby="skc-t"><button type="button" id="skc-x" aria-label="Close">×</button>
+  <span class="mono small dim">The real sky · from Earth</span><h3 id="skc-t">Tonight in the sky</h3>
+  <p class="serif" id="skc-moon"></p>
+  <span class="mono small skc-h">On now</span><ul id="skc-on"></ul>
+  <span class="mono small skc-h">Coming up</span><ul id="skc-next"></ul>
+  <p class="mono dim small">Times in your local time. Meteor showers: IMO · eclipses: NASA · spacewalks and dockings: Launch Library 2.</p>
+</aside>
 
 <div id="mc" role="dialog" aria-labelledby="mc-title">
   <div class="mc-inner">
