@@ -22,6 +22,8 @@ import { createTutorial } from './tutorial.js';
 import { createMusic } from './music.js';
 import { createMoons } from './moons.js';
 import { skyNow, moonTonight, skyTonight, meteorActivity, createMeteors } from './sky.js';
+import { createStarMap } from './starmap.js';
+import { createPhoto } from './photo.js';
 
 const Q = new URLSearchParams(location.search);
 const KM = 6; // display km per world unit (distances are compressed)
@@ -454,6 +456,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyG' && !e.repeat) s.beacon(); // plant a beacon, or pick up the one you stand at
     if (e.code === 'KeyO' && !e.repeat) { document.body.classList.toggle('photo'); if (document.body.classList.contains('photo')) toast('Photo mode · O or Esc to leave', { keep: true, ms: 2200 }); } // photo mode: only the picture
     if (e.code === 'Escape' && document.body.classList.contains('photo')) document.body.classList.remove('photo');
+    if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && document.body.classList.contains('photo')) { photo.save(); return; } // save the picture
     if (e.code === 'KeyC' && !e.repeat) s.setView();
     if (e.code === 'KeyY' && !e.repeat) s.nextWeather();
     if (e.code === 'KeyT') recallToLander(true);
@@ -473,6 +476,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyN') cycleSound();
   if (e.code === 'KeyL') cycleLuna();
   if (e.code === 'KeyO') orbitLines.visible = !orbitLines.visible;
+  if (e.code === 'KeyM' && !e.repeat) starMap.toggle(); // the star map
   if (e.code === 'Escape') cancelCourse();
   if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) setLevel(+e.code.slice(5) - 1);
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
@@ -513,12 +517,12 @@ tap('t-minus', () => { ship.throttle = Math.max(0, ship.throttle - 0.2); });
 document.querySelectorAll('.levels button').forEach((b) => b.addEventListener('click', () => { setLevel(+b.dataset.level); b.blur(); }));
 document.querySelectorAll('#designs button').forEach((b) => (b.onclick = () => setDesign(+b.dataset.design)));
 tap('btn-land', () => startLanding()); tap('btn-inside', () => enterInterior()); tap('btn-dock', () => setCourse(STATION));
-tap('btn-view', toggleView); tap('btn-inspect', toggleInspect); tap('btn-undock', () => { if (flight.mode === 'docked') startUndock(); }); tap('btn-home', () => setCourse(STATION)); tap('btn-sound', cycleSound);
+tap('btn-view', toggleView); tap('btn-inspect', toggleInspect); tap('btn-undock', () => { if (flight.mode === 'docked') startUndock(); }); tap('btn-home', () => setCourse(STATION)); tap('btn-sound', cycleSound); tap('btn-map', () => starMap.toggle());
 function leaveAuto() { if (flight.mode === 'docked') startUndock(); else if (flight.mode === 'orbit') { flight.mode = 'manual'; flight.target = null; } }
 function toggleInspect() {
   flight.view = flight.view === 'inspect' ? 'chase' : 'inspect';
   document.body.classList.remove('cockpit'); document.getElementById('btn-view').textContent = 'Cockpit · C';
-  if (flight.view === 'inspect') { const near = nearestBody(); setSubject(flight.target && flight.target.key !== 'station' ? flight.target.key : near && ship.pos.distanceTo(near.pos) < near.R * 8 ? near.key : 'vessel'); }
+  if (flight.view === 'inspect') { const near = nearestBody(); setSubject(flight.target && flight.target.key !== 'station' && INFO[flight.target.key] ? flight.target.key : near && ship.pos.distanceTo(near.pos) < near.R * 8 ? near.key : 'vessel'); }
   document.body.classList.toggle('inspecting', flight.view === 'inspect' && document.getElementById('mc').hidden);
 }
 // ---------- inspect: orbit any subject with drag, zoom with the wheel ----------
@@ -603,6 +607,14 @@ function updateMoonMarkers() {
     el.style.display = 'block'; el.style.transform = `translate(${(x - half).toFixed(1)}px, ${(y - half).toFixed(1)}px)`; el.style.width = el.style.height = half * 2 + 'px';
   }
 }
+
+// ---------- the star map (starmap.js, M in space) ----------
+// each moon as a destination: travel and orbit follow its live place; it moves with its planet (delta), and is too small to land on
+for (const m of moons.list) m.target = { key: m.key, name: m.name, num: '', what: 'Moon', R: m.r, Rmax: m.r, rs: 1, pos: m.pos, moon: true, body: m.body, get delta() { return m.body.delta; } };
+const starMap = createStarMap({ bodies: BODIES, station: STATION, star: STAR, moons: moons.list, moonTarget: (m) => m.target, ship, fwd: () => fwd(), flight, KM,
+  journeyTime, stopDist, fmtKm, fmtT, levelName: () => LEVELS[Math.max(1, ship.level)].name,
+  go: (t) => { if (!document.getElementById('mc').hidden) { boardIfNeeded(); flight.view = 'chase'; camInit = false; } if (flight.view === 'inspect') toggleInspect(); setCourse(t); } });
+if (Q.has('shot')) window.viyatMap = starMap; // test aid
 
 // ---------- the real sky (sky.js): Earth's Moon tonight, what is on, meteors in a real shower ----------
 const skyState = { t: -1e9, tonight: null, meteors: { rate: 0, shower: null } };
@@ -765,7 +777,7 @@ const fade = (to, ms = 700) => { fadeEl.style.transition = `opacity ${ms}ms ease
 const setActive = (sc, cam) => { renderPass.scene = sc; renderPass.camera = cam; };
 function startLanding() {
   const b = flight.target;
-  if (flight.mode !== 'orbit' || !b || b.star || WORLD.lander) return;
+  if (flight.mode !== 'orbit' || !b || b.star || b.moon || WORLD.lander) return;
   const L = buildLander(); L.scale.setScalar(0.1); scene.add(L); WORLD.lander = L; WORLD.sep = 0; WORLD.landTarget = b;
   const out = ship.pos.clone().sub(b.pos).normalize();
   L.position.copy(ship.pos).addScaledVector(out, -0.8); L.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), out);
@@ -1385,10 +1397,10 @@ function updateHUD() {
     : m === 'undock' ? `Clearing the berth · ${dockRange.toFixed(0)} m${flight.pending ? ' · then ' + flight.pending.name : ''}`
     : m === 'dockAlign' ? 'Docking corridor · Mission Control'
     : m === 'dockApproach' ? `Range ${dockRange.toFixed(1)} m · closing ${(ship.speed * 10).toFixed(1)} m/s`
-    : WORLD.lander ? `Lander separating · descending to ${WORLD.landTarget.name}` : b ? `${b.name}${m === 'orbit' ? (b.star ? ' · you · too hot to land · W to leave' : ' · G to land · W to leave orbit') : ''}` : 'No destination set');
+    : WORLD.lander ? `Lander separating · descending to ${WORLD.landTarget.name}` : b ? `${b.name}${m === 'orbit' ? (b.star ? ' · you · too hot to land · W to leave' : b.moon ? ` · moon of ${b.body.name} · too small to land · W to leave` : ' · G to land · W to leave orbit') : ''}` : 'No destination set');
   document.getElementById('btn-undock').hidden = m !== 'docked';
   document.getElementById('btn-inside').hidden = m !== 'docked';
-  document.getElementById('btn-land').hidden = !(m === 'orbit' && b && !b.star) || !!WORLD.lander;
+  document.getElementById('btn-land').hidden = !(m === 'orbit' && b && !b.star && !b.moon) || !!WORLD.lander;
   document.getElementById('btn-dock').hidden = !(m === 'manual' && ship.pos.distanceTo(STATION.pos) < 3000);
   const slow = DOCKING.includes(m);
   const kms = ship.speed * KM;
@@ -1539,6 +1551,22 @@ function watchFrames(raw, dt) {
   if (perf.trial === 0 && perf.trialFrom) perf.trialFrom = null; // the trial passed: this level stays
 }
 const pipeline = () => (WORLD.mode === 'surface' && ground ? ground : space);
+// saving a photo (photo.js): drawn again and read in the same task; the caption gives the place and the local time there
+function localTime() { // the sun's hour angle at the site: 12:00 when it is highest
+  if (!WORLD.site) return '--:--';
+  const { body: b, local } = WORLD.site, up = local.clone().applyQuaternion(b.group.quaternion).normalize(), axis = spinAxis(b, b.pos, new THREE.Vector3());
+  const N = axis.clone().addScaledVector(up, -axis.dot(up)); if (N.lengthSq() < 1e-6) N.set(1, 0, 0); N.normalize();
+  const E = new THREE.Vector3().crossVectors(N, up), s = SUN.clone().sub(b.pos).normalize(), sp = s.addScaledVector(axis, -s.dot(axis)), upp = up.clone().addScaledVector(axis, -up.dot(axis));
+  const h = ((12 + Math.atan2(-sp.dot(E), sp.dot(upp)) / Math.PI * 12) % 24 + 24) % 24, mins = Math.floor(h * 60) % 1440;
+  return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+}
+const photo = createPhoto({ toast,
+  renderNow: () => { const P = pipeline(); P.composer.render(0); return P.r.domElement; },
+  info: () => { const s = WORLD.surface, st = s && s.st, here = st && (st.phase === 'walk' ? st.pos : s.camera.position);
+    let place = st && st.poi ? st.poi.name : null;
+    if (!place && s && here) { let bd = Infinity; for (const q of s.pois) { const d = Math.hypot(q.x - here.x, q.z - here.z) - q.r; if (d < bd) { bd = d; place = d < 250 ? `Near ${q.name.replace(/^The /, 'the ')}` : 'Open ground'; } } }
+    return { world: s ? s.W.name : 'Space', place: place || 'Open ground', local: localTime(), date: new Date(skyNow()) }; } });
+if (Q.has('shot')) window.viyatPhoto = photo; // test aid
 if (Q.has('shot')) window.__dbg = { sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, moons, camera, get world() { return WORLD; }, get pipe() { return pipeline(); }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
 setLevel(1); applyLuna(); updateGfxLabel();
 // ---------- touch: the controls on screen follow what you are doing ----------
@@ -1565,12 +1593,12 @@ function touchContext() {
     return none;
   }
   const m = flight.mode;
-  const view = [{ label: flight.view === 'cockpit' ? 'Chase view' : 'Cockpit view', code: 'KeyC' }, { label: 'Inspect', code: 'KeyV' }, { label: 'Orbit paths', code: 'KeyO' }, ...common];
+  const view = [{ label: flight.view === 'cockpit' ? 'Chase view' : 'Cockpit view', code: 'KeyC' }, { label: 'Inspect', code: 'KeyV' }, { label: 'Star map', code: 'KeyM' }, { label: 'Orbit paths', code: 'KeyO' }, ...common];
   if (flight.view === 'inspect') return { ...none, actions: [{ label: 'Next', code: 'Tab' }, { label: 'Zoom +', run: () => { insp.zoom = Math.max(0.35, insp.zoom * 0.8); } }, { label: 'Zoom −', run: () => { insp.zoom = Math.min(4, insp.zoom * 1.25); } }, { label: 'Back to flight', code: 'KeyV', primary: true }] };
   if (m === 'docked') return { ...none, actions: [{ label: 'Undock', code: 'KeyU', primary: true }, { label: 'Go inside', code: 'KeyI' }], more: view };
   if (m === 'undock' || m === 'dockAlign' || m === 'dockApproach') return { ...none, more: view };
   if (m === 'travel' || m === 'align') return { ...none, actions: [{ label: 'Cancel course', code: 'Escape' }], more: view };
-  if (m === 'orbit') return { ...none, actions: [flight.target && !flight.target.star && { label: 'Land', code: 'KeyG', primary: true }, { label: 'Leave orbit', run: () => { leaveAuto(); ship.throttle = Math.max(ship.throttle, 0.25); } }, { label: 'Mission Control', code: 'KeyH' }].filter(Boolean), more: view };
+  if (m === 'orbit') return { ...none, actions: [flight.target && !flight.target.star && !flight.target.moon && { label: 'Land', code: 'KeyG', primary: true }, { label: 'Leave orbit', run: () => { leaveAuto(); ship.throttle = Math.max(ship.throttle, 0.25); } }, { label: 'Mission Control', code: 'KeyH' }].filter(Boolean), more: view };
   const nearStation = ship.pos.distanceTo(STATION.pos) < 3000;
   return { stick: 'Steer', throttle: { get: () => ship.throttle, set: (v) => { if (v > 0.02) leaveAuto(); ship.throttle = v; } },
     holds: [{ label: 'Brake', code: 'Space' }, { label: 'Roll ◁', code: 'KeyQ' }, { label: 'Roll ▷', code: 'KeyE' }],

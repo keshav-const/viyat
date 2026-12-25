@@ -466,3 +466,40 @@ body.calm #hints { opacity: 0; }
 #skc-x { position: absolute; right: 6px; top: 6px; min-height: 0; width: 28px; height: 28px; padding: 0; border: 0; font-size: 18px; }
 body.photo #sky-card { display: none !important; }
 @media (max-width: 720px) { #sky-card { right: 16px; left: 16px; width: auto; bottom: 90px; } }
+
+/* the star map (M in space): a flat console over the whole screen */
+#starmap { position: fixed; inset: 0; z-index: 18; background: #0B0B0C; }
+#starmap canvas { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+#starmap .sm-head { position: absolute; left: 32px; right: 32px; top: 24px; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; pointer-events: none; }
+#starmap .sm-head h2 { margin: 6px 0 0; font-family: 'Newsreader', serif; font-weight: 300; font-size: 40px; line-height: 1; color: #fff; }
+#starmap .sm-btns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; pointer-events: auto; }
+#starmap .sm-btns button { background: var(--console); }
+#starmap .sm-card { position: absolute; left: 0; top: 0; width: 280px; background: var(--console); border: 1px solid var(--rule); border-left: 2px solid var(--amber); padding: 10px 14px 12px; pointer-events: none; }
+#starmap .sm-card h3 { margin: 4px 0 8px; font-family: 'Newsreader', serif; font-weight: 400; font-size: 22px; color: #fff; }
+#starmap .sm-k { color: var(--amber); }
+#starmap .sm-card dl { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0 0 8px; font-size: 10px; }
+#starmap .sm-card dt { color: var(--dim); } #starmap .sm-card dd { margin: 0; color: var(--ink); text-transform: none; letter-spacing: 0.04em; }
+#starmap .sm-w { margin: 0; text-transform: none; letter-spacing: 0.04em; }
+#starmap .sm-foot { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); margin: 0; white-space: nowrap; pointer-events: none; }
+#starmap .sm-scale { position: absolute; left: 32px; bottom: 22px; display: flex; flex-direction: column; gap: 6px; color: var(--dim); pointer-events: none; }
+#starmap .sm-scale i { display: block; height: 6px; border: 1px solid #6A6964; border-top: 0; }
+@media (max-width: 720px) { #starmap .sm-head { left: 16px; right: 16px; top: 16px; flex-direction: column; } #starmap .sm-head h2 { font-size: 28px; } #starmap .sm-foot { display: none; } }
+body.mapping #luna, body.mapping #luna-tab, body.mapping #toasts { visibility: hidden; }
+
+/* photo mode: save a picture, and the last few */
+#photo-bar { display: none; position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%); z-index: 6; gap: 8px; align-items: center; padding: 6px 14px 6px 6px; background: rgba(17, 18, 20, 0.86); border: 1px solid var(--rule); }
+body.photo[data-world="surface"] #photo-bar { display: flex; }
+#photo-bar button[data-a="save"] { border-color: var(--amber); color: var(--amber); }
+#photo-bar button:disabled { opacity: 0.4; cursor: default; }
+#photo-bar span { margin-left: 6px; }
+#photo-gal { position: fixed; inset: 0; z-index: 19; background: rgba(0, 0, 0, 0.78); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px; padding: 24px; }
+body:not(.photo) #photo-gal { display: none; }
+#photo-gal header { display: flex; justify-content: space-between; align-items: flex-end; width: min(920px, 100%); }
+#photo-gal h2 { margin: 6px 0 0; font-family: 'Newsreader', serif; font-weight: 300; font-size: 32px; color: #fff; }
+#photo-gal .pg-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; width: min(920px, 100%); }
+#photo-gal figure { margin: 0; background: var(--console); border: 1px solid var(--rule); }
+#photo-gal img { display: block; width: 100%; }
+#photo-gal figcaption { display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; }
+#photo-gal figcaption .serif { font-size: 15px; color: #fff; }
+#photo-gal > p { width: min(920px, 100%); margin: 0; }
+@media (max-width: 720px) { #photo-gal .pg-grid { grid-template-columns: repeat(2, 1fr); } }

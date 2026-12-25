@@ -42,6 +42,7 @@ beacons in their colours and the places in that direction; driving at night it a
 | I | Go inside Mission Control while docked (walk with W A S D, drag to look, E at the hatch to leave) |
 | G | In orbit: send the lander down. Near Mission Control: dock automatically |
 | O | Show or hide the orbit paths |
+| M | Star map (also the Map button top right): the whole system from above, live |
 | P | Graphics: Auto, Low, Medium, High (also the button top right; remembered) |
 
 Flying the lander on a surface:
@@ -66,7 +67,11 @@ medium, high, off: each level reaches further with a tighter beam). The same act
   in the middle of the view (a building and the place it belongs to, a tree, a rock, water or ground) with its
   distance, height and slope, and the world's gravity, wind and weather.
 - G plants a beacon (up to five, each its own colour, labelled with its distance); G beside one picks it up.
-- Z waves. O is photo mode: only the picture, no readouts (O or Esc to come back).
+- Z waves. O is photo mode: only the picture, no readouts (O or Esc to come back). In photo mode Enter (or *Save
+  photo*) downloads a PNG of the frame with no HUD, in a thin dark mount with a caption strip: the place, the world,
+  the local time there (from the sun: 12:00 when it is highest), today's date and a small VIYAT mark. It is named
+  `viyat-<world>-<place>-<yyyymmdd-hhmm>.png`. *Photos* shows the last six as small thumbnails kept in this browser
+  (`viyat-photos`). (`photo.js`)
 
 The rover: unloaded beside the lander when you first step out. E next to it to drive, E again to get out (once slow).
 W / S drive and reverse, A D (or ← →) steer, Shift fast (72 km/h), Space brake, H dipped or high beam (dipped lights
@@ -229,6 +234,17 @@ All of them allow requests from a browser (CORS) and need no key. Answers are ca
 (`viyat-live-*`: Wikipedia a week, on this day a day, trivia 12 h, launches 6 h, news 3 h, GitHub 1 h). Wikipedia is
 asked one request at a time, a source that fails is asked again later (15 s, 45 s, 2 min, then every 5 min), and
 offline a board shows the names of what it would read about. The topic lists are at the top of `content.js`.
+
+## The star map
+
+**M** in space (or the Map button top right, or *Star map* in the touch menu) opens a flat map of the whole system
+seen from above (`starmap.js`): the Star, the four worlds at their live places on their orbits (a tilted orbit is a
+slightly squashed ring), their moons once you zoom in, Mission Control, your vessel as an amber arrow along its
+heading, and the course as a dashed amber line. Drag to pan, scroll or pinch to zoom (zoomed in, the view rides with
+the nearest world), 0 for the whole system, V to find the vessel. Hovering shows a card: what it is, the distance,
+the travel time at the current speed level, a world's places and moons, a moon's size and note. Clicking a world,
+a moon, the base or the Star sets a course there and closes the map; a moon is a course like a world (you arrive in
+orbit round it) but too small to land on. M or Esc closes it.
 
 ## A quiet screen, a tutorial, every key
 
