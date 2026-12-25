@@ -503,3 +503,5 @@ body:not(.photo) #photo-gal { display: none; }
 #photo-gal figcaption .serif { font-size: 15px; color: #fff; }
 #photo-gal > p { width: min(920px, 100%); margin: 0; }
 @media (max-width: 720px) { #photo-gal .pg-grid { grid-template-columns: repeat(2, 1fr); } }
+/* on a timed course (rally, rings) the screen keeps to the course: no key hints, sun panel, place card or help button */
+body.racing #w-hint, body.racing #w-sub, body.racing #sunp, body.racing #w-card, body.racing #w-actions, body.racing #s-markers, body.racing[data-world] #topbar button#btn-help { display: none !important; }

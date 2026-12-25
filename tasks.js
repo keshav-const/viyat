@@ -5,18 +5,23 @@
 const TASKS = [
   ['technova', 'Technova', [
     ['visit:The Workshop', 'Walk into the Workshop'], ['visit:Antenna mast', 'Find the antenna mast'], ['visit:The Foundry', 'Visit the Foundry'],
-    ['quiz:The Workshop', 'Get 4 of 5 in the Workshop picture quiz'], ['quiz:Antenna mast', 'Get 4 of 5 in the computers quiz at the mast']]],
+    ['quiz:The Workshop', 'Get 4 of 5 in the Workshop picture quiz'], ['quiz:Antenna mast', 'Get 4 of 5 in the computers quiz at the mast'],
+    ['parts1', 'Build a model at the Workshop parts bench'], ['parts3', 'Build all three models at the parts bench']]],
   ['ekatva', 'Ekatva', [
     ['visit:The Fort', 'Climb up to the Fort'], ['visit:The river', 'Walk down to the river'], ['ford', 'Cross the river at a ford'], ['visit:Russet forest', 'Wander into the Russet forest'], ['visit:The Amphitheatre', 'Stand in the Amphitheatre'],
-    ['quiz:The Fort', 'Get 4 of 5 in the Fort picture quiz'], ['quiz:The Amphitheatre', 'Get 4 of 5 in the film quiz at the Amphitheatre']]],
+    ['quiz:The Fort', 'Get 4 of 5 in the Fort picture quiz'], ['quiz:The Amphitheatre', 'Get 4 of 5 in the film quiz at the Amphitheatre'],
+    ['archery1', 'Shoot an end on the Fort\'s archery range'], ['archery10', 'Hit the middle of the gold (a ten)'], ['archery50', 'Score 50 or more at archery']]],
   ['arena', 'The Arena', [
     ['bat', 'Bat an innings at the Ground'], ['six', 'Hit a six'], ['thirty', 'Score 30 in an innings'], ['hof', 'Get lettered on the Hall of Fame'],
     ['pens5', 'Score all five penalties in the Grand Arena'], ['pens8', 'Score 8 in one shootout'], ['quiz:The Pavilion', 'Get 4 of 5 in the Pavilion cricket quiz']]],
   ['cosmos', 'Cosmos', [
     ['visit:The Observatory', 'Go inside the Observatory'], ['visit:The Great Telescope', 'Reach the Great Telescope'], ['visit:The Array', 'Walk among the Array'],
-    ['quiz:The Observatory', 'Get 4 of 5 in the Observatory sky quiz'], ['quiz:The Great Telescope', 'Get 4 of 5 in the deep-sky quiz']]],
+    ['quiz:The Observatory', 'Get 4 of 5 in the Observatory sky quiz'], ['quiz:The Great Telescope', 'Get 4 of 5 in the deep-sky quiz'],
+    ['gaze1', 'Find a constellation through the telescope'], ['gaze350', 'Score 350 or more in a night of stargazing']]],
   [null, 'Between the worlds', [
-    ['worlds', 'Land on all four worlds'], ['trivia10', 'Answer 10 quiz questions right'], ['stars', "Find the maker's initials among the stars"], ['credits', 'Find out who made all this']]],
+    ['worlds', 'Land on all four worlds'], ['trivia10', 'Answer 10 quiz questions right'], ['stars', "Find the maker's initials among the stars"], ['credits', 'Find out who made all this'],
+    ['rally1', 'Finish a rover rally (R while driving)'], ['rally4', 'Finish the rover rally on all four worlds'], ['ghost', 'Beat your own ghost in a rover rally'],
+    ['rings1', 'Fly a jetpack ring course'], ['rings4', 'Fly the ring course on all four worlds']]],
 ];
 const ALL = TASKS.flatMap(([, , l]) => l.map(([id]) => id));
 const NAME = Object.fromEntries(TASKS.flatMap(([, , l]) => l));

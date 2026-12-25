@@ -34,5 +34,11 @@ export const records = {
   finishPens(r) { const b = load('pens', null); const better = !b || r.goals > b.goals || (r.goals === b.goals && r.streak > b.streak); if (better) save('pens', { ...r, name: (this.name || 'YOU').toUpperCase(), date: new Date().toISOString().slice(0, 10) }); this.pens = null; emit(); return better; },
   quizBest(id) { return load('quiz', {})[id] || 0; },
   setQuiz(id, score) { const q = load('quiz', {}); if (score > (q[id] || 0)) { q[id] = score; save('quiz', q); } },
+  // stargazing, the rover-parts bench and archery: the best of each ({ v, name, date }); low: a time, where less is better
+  gameBest(id) { return load('games', {})[id] || null; },
+  setGameBest(id, v, low = false) { const g = load('games', {}), b = g[id]; const better = !b || (low ? v < b.v : v > b.v); if (better) { g[id] = { v, name: (this.name || 'YOU').toUpperCase(), date: new Date().toISOString().slice(0, 10) }; save('games', g); emit(); } return better; },
+  // the rover rally's ghost: the best run on each world ({ t, splits, frames: [t, x, y, z, yaw, pitch, roll] × n at 10 Hz })
+  ghost(id) { return load('ghost-' + id, null); },
+  setGhost(id, g) { save('ghost-' + id, g); },
   onChange(cb) { subs.add(cb); return () => subs.delete(cb); },
 };
