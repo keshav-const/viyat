@@ -21,7 +21,7 @@ import { makePerson, pose, KITS } from './people.js';
 
 const [BX, BZ] = GRAND, RY = Math.atan2(GROUND[0] - BX, GROUND[1] - BZ);
 const GOAL_X = 52.5, POST = 3.72, BAR = 2.44, SPOT = GOAL_X - 11, R = 0.11, G = 9.81, TURF = 0.16, KICKS = 5;
-const KX = GOAL_X - 0.45, STRETCH = 2.05, DIVE_T = 0.5; // the keeper's line; feet to fingertips with the arms up; how long a dive takes to full stretch
+const KX = GOAL_X - 0.45, STRETCH = 2.05, DIVE_T = pose.DIVE_T; // the keeper's line; feet to fingertips with the arms up; how long a dive takes to full stretch
 // the taker (right-footed): where he waits (a few steps back, off to his left of the ball, beside the camera's line of
 // sight), where winding up walks him to, and where he plants to strike (his kicking foot meets the ball)
 const TK0 = [SPOT - 2.4, -1.05], TK1 = [SPOT - 1.35, -0.7], // the taker waits two strides back, just left of the line of sight
@@ -61,7 +61,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
     kp = new THREE.Group(); root.add(kp); keeper = makePerson(KITS.goalie, 0.42); keeper.g.rotation.y = -Math.PI / 2; kp.add(keeper.g);
     // the taker, in his own copies of the paints so he alone can fade when he would hide the ring or the ball
     taker = makePerson(KITS.taker, 0.63); root.add(taker.g);
-    tk.mats = []; taker.g.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); tk.mats.push(o.material); } });
+    tk.mats = []; taker.g.traverse((o) => { if (o.isMesh) { o.material = Array.isArray(o.material) ? o.material.map((m) => m.clone()) : o.material.clone(); tk.mats.push(...[].concat(o.material)); } });
     reticle = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.3, 32), new THREE.MeshBasicMaterial({ color: 0xffb200, transparent: true, opacity: 0.95, toneMapped: false, depthWrite: false, side: THREE.DoubleSide })); reticle.rotation.y = -Math.PI / 2; root.add(reticle);
   }
 
@@ -143,12 +143,8 @@ export function createPenalties({ toast, onTask = () => {} }) {
       } else if (D.stay) { // staying up: a step and the gloves to the ball
         const e = sstep(td / 0.25); zf = K.shuffle + (D.zf - K.shuffle) * e; pose.gkSet(T, 0, 1 - e * 0.6); reachW = e;
         if (D.ay > 1.9) T.lift = 0.3 * Math.sin(Math.PI * THREE.MathUtils.clamp(td / 0.6, 0, 1));
-      } else { // the dive: roll over toward the side, fly out, stretch, then come down on the turf
-        const e = 1 - (1 - THREE.MathUtils.clamp(td / DIVE_T, 0, 1)) ** 2, fall = sstep((td - DIVE_T) / 0.35);
-        side = D.side; phi = D.phi * e; zf = K.shuffle + (D.zf - K.shuffle) * e;
-        yf = D.yf * e + 0.22 * Math.sin(Math.PI * e) * Math.min(1, D.phi);
-        if (fall > 0 && D.phi > 0.45) { phi += (Math.max(D.phi, 1.45) - phi) * fall; yf += (0.12 - yf) * fall; }
-        pose.gkSet(T, 0, 1); P.mix((T2) => pose.gkDive(T2, side), Math.min(1, e * 1.6)); reachW = e;
+      } else { // the dive: off the near foot, roll over toward the side, fly out, stretch, come down on his side, get up
+        const r = pose.dive(T, P, D, td, K.shuffle); side = r.side; phi = r.phi; zf = r.zf; yf = r.yf; reachW = r.reach;
       }
     } else pose.gkSet(T, clock, 0);
     // (getting up between kicks is eased; the dive itself is followed exactly, since the save test reads it)
@@ -171,8 +167,8 @@ export function createPenalties({ toast, onTask = () => {} }) {
     return [
       [at(j.haL, 0, -0.08), at(j.haL, 0, -0.08), 0.14], [at(j.haR, 0, -0.08), at(j.haR, 0, -0.08), 0.14], // the gloves
       [at(j.elL), at(j.haL), 0.07], [at(j.elR), at(j.haR), 0.07], // forearms
-      [at(j.head, 0, 0.1), at(j.head, 0, 0.1), 0.13], // the head
-      [at(j.hips), at(j.spine, 0, 0.4), 0.18], // the body
+      [at(j.head, 0, 0.075, 0.01), at(j.head, 0, 0.075, 0.01), 0.13], // the head
+      [at(j.hips), at(j.chest, 0, 0.22), 0.18], // the body
       [at(j.thL), at(j.ftL), 0.1], [at(j.thR), at(j.ftR), 0.1], // the legs
     ];
   }
@@ -252,7 +248,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
       tk.sp += ((dt ? stp / dt : 0) - tk.sp) * Math.min(1, dt * 8);
       const back = dx < -0.05 && d > 0.6; // walking back after a kick: he faces the way he goes
       yaw = back ? Math.atan2(dx, dz) : Math.atan2(SPOT - tk.x, -tk.z);
-      if (tk.sp > 0.25) { P.ph += dt * (1.1 + tk.sp * 0.22) * Math.PI * 2; pose.run(T, P.ph, tk.sp); }
+      if (tk.sp > 0.25) { P.step(dt, tk.sp); pose.run(T, P.ph, tk.sp); }
       else { pose.idle(T, clock); const w = K.power;
         T.spine[0] += 0.08 + w * 0.22; T.neck[0] -= w * 0.15; T.knL[0] += w * 0.25; T.knR[0] += w * 0.35; T.thL[0] -= w * 0.1; T.thR[0] += w * 0.15; T.shL[2] += w * 0.25; T.shR[2] -= w * 0.25; }
     } else if (tk.mode === 'run') {
@@ -260,7 +256,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
       tk.s += dt; const u = Math.min(1, tk.s / tk.dur), e = u * (1.25 - 0.25 * u), dist = Math.hypot(TKP[0] - tk.x0, TKP[1] - tk.z0);
       tk.x = tk.x0 + (TKP[0] - tk.x0) * e; tk.z = tk.z0 + (TKP[1] - tk.z0) * e; tk.sp = dist / tk.dur;
       yaw = lerpA(Math.atan2(TKP[0] - tk.x0, TKP[1] - tk.z0), FWD, sstep(u * 1.4 - 0.4));
-      P.ph += dt * (1.1 + Math.min(6, tk.sp) * 0.22) * Math.PI * 2; pose.run(T, P.ph, Math.min(6, tk.sp));
+      P.step(dt, Math.min(6, tk.sp)); pose.run(T, P.ph, Math.min(6, tk.sp));
       const kt = tk.s - (tk.dur - 0.17); // the backswing and the swing through, timed to meet the ball at launch
       if (kt > -0.06) P.mix((T2) => pose.kick(T2, pose.KICK * THREE.MathUtils.clamp(kt / 0.17, 0, 1)), sstep((kt + 0.06) / 0.1));
       k = 1;
