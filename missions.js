@@ -6,6 +6,7 @@
 // world offers its mission once (Accept · J / Later); after that it waits in the journal. A finished mission gives
 // a title and a suit stripe, kept in this browser.
 import * as THREE from 'three';
+import { RIVER, FORDS } from './fields.js';
 
 const near = (n) => (e) => e.at === n || e.near === n; // standing at a place, or (for photos) close to it
 const M = [
@@ -21,8 +22,8 @@ const M = [
         on: (e) => e.k === 'task' && e.id === 'parts1' },
       { text: 'Plant a beacon at the mast · G', where: 'Antenna mast', luna: 'Coupler fitted. Now mark the relay with a beacon so the survey crews can find it.',
         on: (e) => e.k === 'beacon' && e.at === 'Antenna mast' },
-      { text: 'Photograph the mast after dusk · O, then Enter', where: 'Antenna mast', luna: 'Last thing: a picture of the dish lit up, for the logbook. It wants the dark, so wait for sunset.',
-        on: (e) => e.k === 'photo' && near('Antenna mast')(e) && e.night, miss: (e) => e.k === 'photo' && near('Antenna mast')(e) && 'Lovely, but the dish lamps only show after dusk. The sun panel counts down to sunset.' },
+      { text: 'Photograph the mast after dusk · O, then Enter', where: 'Antenna mast', luna: 'Last thing: a picture of the dish lit up, for the logbook. It wants the dark: no need to wait, sit down (X, on a seat or a camp stool anywhere) and press R to rest until dusk.',
+        on: (e) => e.k === 'photo' && near('Antenna mast')(e) && e.night, miss: (e) => e.k === 'photo' && near('Antenna mast')(e) && 'Lovely, but the dish lamps only show after dusk. Sit down (X) and rest until dusk (R), then try again.' },
     ] },
   { id: 'road', world: 'ekatva', wn: 'Ekatva', name: 'The keeper\'s road', title: 'Keeper of the road', stripe: '#e0b03a',
     offer: 'The old keepers of Ekatva walked a road from the Fort, over the river, to the stage. Shall we walk it together?',
@@ -32,11 +33,11 @@ const M = [
       { text: 'Shoot an end on the Fort\'s range · R', where: 'The Fort', luna: 'The garrison trained with the bow up here. Loose one end of arrows, for old times\' sake.',
         on: (e) => e.k === 'task' && e.id === 'archery1' },
       { text: 'Cross the river at a ford', where: ['The ford', 'The upper ford', 'The lower ford'], luna: 'The road goes down to the river. Keepers crossed at the shallow fords, never the deep water.',
-        on: (e) => e.k === 'visit' && /ford/i.test(e.at || '') },
+        on: (e) => e.k === 'cross' && e.ford, miss: (e) => e.k === 'cross' && !e.ford && 'Over, but through the deep water. The keepers kept to the fords: cross back and forth at one of them.' },
       { text: 'Scan the old trees of the Russet forest · Q', where: 'Russet forest', luna: 'Over the water lies the Russet forest, full of old stories. Scan its trees for the record.',
         on: (e) => e.k === 'scan' && (e.place === 'Russet forest' || e.at === 'Russet forest') },
       { text: 'Take a seat in the Amphitheatre · X', where: 'The Amphitheatre', luna: 'The road ends at the Amphitheatre, where the stories were told. Find a seat and rest a while.',
-        on: (e) => e.k === 'sit' && e.at === 'The Amphitheatre' },
+        on: (e) => e.k === 'sit' && e.at === 'The Amphitheatre' && !e.stool, miss: (e) => e.k === 'sit' && e.at === 'The Amphitheatre' && e.stool && 'The stool is handy, but the stories were told to the tiers: find a real seat on the steps.' },
     ] },
   { id: 'opening', world: 'arena', wn: 'The Arena', name: 'Opening day', title: 'Opening-day captain', stripe: '#3e9a5a',
     offer: 'It is opening day on The Arena, and the grounds need someone to open them. Fancy it?',
@@ -62,7 +63,7 @@ const M = [
         on: (e) => e.k === 'task' && e.id === 'gaze1' },
       { text: 'Scan a dish at the Array · Q', where: 'The Array', luna: 'The Array keeps watch while we look. Walk among the dishes and scan one to check it is listening.',
         on: (e) => e.k === 'scan' && (e.place === 'The Array' || e.at === 'The Array') },
-      { text: 'Photograph a moon of Cosmos · O, then Enter', where: 'moon', luna: 'Now the first plate: one of Cosmos\'s moons. Find one in the sky (C for first person helps you look up), then frame it and take the picture.',
+      { text: 'Photograph a moon of Cosmos · O, then Enter', where: 'moon', luna: 'Now the first plate: one of Cosmos\'s moons. Find one in the sky (drag down to look up; in photo mode you can look almost straight up), then frame it and take the picture.',
         on: (e, d) => e.k === 'photo' && e.moons.length && (d.moon = e.moons[0]), miss: (e) => e.k === 'photo' && 'No moon in that frame. Turn to the amber pip on the compass and look up.' },
       { text: (d) => `Set a course for ${d.moon || 'a moon of Cosmos'} on the star map · M in space`, space: true,
         luna: 'A good plate. Now let\'s see it close: from orbit (T), open the star map with M and set a course for it.',
@@ -89,6 +90,15 @@ export function createMissions({ toast, tasks, padOf = () => null, wear = () => 
   const line = document.createElement('div'); line.id = 'mis-line'; line.className = 'mono'; line.hidden = true;
   line.innerHTML = '<span class="ml-k"></span><b></b><span class="ml-d"></span>';
   document.body.append(say, line);
+  if (!document.getElementById('mis-css')) { // the open journal would cover the objective line and Luna's card: the line gives way (the journal
+    // shows the step in hand, highlighted) and Luna speaks from beside it; while seated R rests, so the play button steps aside
+    const c = document.createElement('style'); c.id = 'mis-css';
+    c.textContent = `body:has(#journal:not([hidden])) #mis-line { display: none; }
+body:has(#journal:not([hidden])) #mis-say { right: 368px; }
+@media (max-width: 760px) { body:has(#journal:not([hidden])) #mis-say { right: 16px; bottom: 16px; z-index: 15; } }
+body.seated .play-btn { display: none !important; }`;
+    document.head.append(c);
+  }
   let sayT = 0, offerFor = null, pend = null;
   function speak(k, text, buttons = [], ms = 9000) {
     if (document.body.matches('.playing, .racing, .photo')) { pend = [k, text, buttons, ms]; return; } // said once the game or the photo is over
@@ -131,17 +141,27 @@ export function createMissions({ toast, tasks, padOf = () => null, wear = () => 
     const h = s.here;
     if (st.where === 'pad') { const p = padOf(s.key); return p && { name: 'Ring pad', pos: new THREE.Vector3(p[0], s.ground(p[0], p[1]) + 4, p[1]) }; }
     if (st.where === 'moon') {
-      const up = (s.sky || []).filter((b) => b.moon && b.dir[1] > 0.05).sort((a, b) => b.dir[1] - a.dir[1])[0]; if (!up) return { none: true };
+      const up = (s.sky || []).filter((b) => b.moon && !b.other && b.dir[1] > 0.05).sort((a, b) => b.dir[1] - a.dir[1])[0]; if (!up) return { none: true };
       return { name: up.name, far: true, alt: Math.round(Math.asin(Math.min(1, up.dir[1])) * 57.3), pos: new THREE.Vector3(h.x + up.dir[0] * 900, h.y + up.dir[1] * 900, h.z + up.dir[2] * 900) };
     }
     const names = [].concat(st.where); let best = null, bd = Infinity;
     for (const q of s.pois) if (names.includes(q.name)) { const d = Math.hypot(q.x - h.x, q.z - h.z); if (d < bd) { bd = d; best = q; } }
     return best && { name: best.name, place: true, pos: new THREE.Vector3(best.x, s.ground(best.x, best.z) + 12, best.z) };
   }
+  // Ekatva's river: which bank you are on (on foot or in the rover), and whether the way over went by a ford. Reaching
+  // the other bank is a crossing (in the river's bed, more than 40 m from its line, counts as neither bank)
+  let bank = 0, viaFord = false;
+  function riverWatch(s) {
+    if (!s || s.key !== 'ekatva' || !s.st || (s.st.phase !== 'walk' && s.st.phase !== 'drive')) { bank = 0; viaFord = false; return; }
+    const h = s.here, dx = h.x - RIVER(h.z), side = dx > 40 ? 1 : dx < -40 ? -1 : 0;
+    if (!side) { if (FORDS.some((fz) => Math.abs(h.z - fz) < 70)) viaFord = true; return; }
+    if (bank && side !== bank) event('cross', { ford: viaFord, side });
+    bank = side; viaFord = false;
+  }
   // every frame: s is the surface (or null in space and indoors); show is false where the HUD is not ours
   let lastLine = '';
   function frame(s, show = true) {
-    world = s ? s.key : null;
+    world = s ? s.key : null; riverWatch(s);
     if (pend && !document.body.matches('.playing, .racing, .photo')) { const p = pend; pend = null; speak(...p); }
     if (s && s.st) { const at = s.st.poi ? s.st.poi.name : null, drive = s.st.phase === 'drive';
       if (at !== lastAt || drive !== lastDrive) { lastAt = at; lastDrive = drive; if (at) event('visit', { at, drive }); } }

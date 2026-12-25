@@ -19,12 +19,33 @@ import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-
 // fast raycasts against the buildings' real geometry (the third-person camera stops in front of walls)
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast;
 let skyList = null; const skyDiscs = [], _kd = new THREE.Vector3(), _kl = new THREE.Vector3(), _km = new THREE.Matrix4();
+// a ring round the world you stand on (Cosmos), seen from the ground: the view ray from the site (one radius up the y
+// axis from the planet's centre) meets the equator's plane (normal uRingN, the spin axis in the site's frame) at some
+// distance; the ring is there if that point lies between its inner and outer radius (uRingR, in planet radii).
+// Returns x: how much of what is behind it the ring hides (thin rings hide more seen edge-on), y: how far along the
+// ray it is crossed (planet radii, 1e9 if not), z: the radius where it is crossed. The sky dome draws the ring with
+// it, and the moons and worlds on the sky use it to be hidden behind the ring (a moon nearer than the crossing is not)
+const RING_GLSL = `uniform vec3 uRingN; uniform vec2 uRingR;
+vec3 ringHit(vec3 d){
+  float dn = dot(d, uRingN); if (abs(dn) < 1e-4) return vec3(0.0, 1e9, 0.0);
+  float t = -uRingN.y / dn; if (t <= 0.0) return vec3(0.0, 1e9, 0.0);
+  float r = length(vec3(0.0, 1.0, 0.0) + t*d);
+  if (r < uRingR.x || r > uRingR.y) return vec3(0.0, 1e9, r);
+  float u = (r - uRingR.x) / (uRingR.y - uRingR.x);
+  float dens = (0.6 + 0.25*sin(u*71.0)*sin(u*23.0) + 0.15*sin(u*157.0)) * mix(0.55, 1.0, smoothstep(0.1, 0.45, u)); // ringlets; the inner ring is thinner
+  dens *= smoothstep(0.0, 0.03, u) * smoothstep(1.0, 0.95, u) * (1.0 - 0.9*smoothstep(0.03, 0.0, abs(u - 0.62))); // soft edges and one clear gap (where the ring seen from space has it)
+  return vec3(1.0 - exp(-0.55*dens / max(abs(dn), 0.03)), t, r);
+}`;
 // a world in the sky: a camera-facing quad drawn as a lit sphere (and a ring round it for Cosmos), at the far plane
 function skyDisc() {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
-    uniforms: { uCol: { value: new THREE.Color() }, uL: { value: new THREE.Vector3(0, 0, 1) }, uA: { value: 1 }, uRing: { value: 0 }, uRingIn: { value: 0 }, uRingOut: { value: 0 }, uMoon: { value: 0 }, uSeed: { value: 0 }, uLump: { value: 0 }, uMaria: { value: 0 }, uIce: { value: 0 } },
-    vertexShader: `varying vec2 vP; void main(){ vP = position.xy; vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }`,
-    fragmentShader: `uniform vec3 uCol, uL; uniform float uA, uRing, uRingIn, uRingOut, uMoon, uSeed, uLump, uMaria, uIce; varying vec2 vP;
+    uniforms: { uCol: { value: new THREE.Color() }, uL: { value: new THREE.Vector3(0, 0, 1) }, uA: { value: 1 }, uRing: { value: 0 }, uRingIn: { value: 0 }, uRingOut: { value: 0 }, uMoon: { value: 0 }, uSeed: { value: 0 }, uLump: { value: 0 }, uMaria: { value: 0 }, uIce: { value: 0 },
+      uRingOn: { value: 0 }, uRingN: { value: new THREE.Vector3(0, 1, 0) }, uRingR: { value: new THREE.Vector2(1, 1) }, uDist: { value: 1e9 } },
+    vertexShader: `varying vec2 vP; varying vec3 vD; void main(){ vP = position.xy; vD = (modelMatrix*vec4(position,1.0)).xyz - cameraPosition; vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0); gl_Position = p.xyww; }`,
+    fragmentShader: `uniform vec3 uCol, uL; uniform float uA, uRing, uRingIn, uRingOut, uMoon, uSeed, uLump, uMaria, uIce, uRingOn, uDist; varying vec2 vP; varying vec3 vD;
+      ${RING_GLSL}
+      // behind the home world's ring: seen through it, dimmed as much as the ring hides (a moon nearer than the ring is not)
+      float behindRing(){ if (uRingOn < 0.5) return 1.0; vec3 rh = ringHit(normalize(vD)); return rh.y < uDist ? 1.0 - rh.x : 1.0; }
       float h(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
       float n2(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(h(i),h(i+vec2(1,0)),f.x), mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x), f.y); }
       void main(){
@@ -40,7 +61,7 @@ function skyDisc() {
           float cr = n2(u*7.0 + 3.0); alb *= 1.0 - 0.18*smoothstep(0.7, 0.85, cr) + 0.12*smoothstep(0.62, 0.7, cr)*(1.0 - smoothstep(0.7, 0.78, cr)); // craters: dark floors, bright rims
           alb *= 1.0 - 0.4*uIce*(1.0 - smoothstep(0.0, 0.03, abs(n2(u*5.0) - 0.5)));
           vec3 col = uCol * alb * lit * 0.95 + uCol * 0.006;
-          gl_FragColor = vec4(col, smoothstep(1.0, 0.94, r2) * uA);
+          gl_FragColor = vec4(col, smoothstep(1.0, 0.94, r2) * uA * behindRing());
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
           return;
@@ -63,7 +84,7 @@ function skyDisc() {
           vec3 rc = vec3(0.86,0.84,0.8) * 0.4 * (0.25 + 0.75*clamp(uL.z*0.5+0.6, 0.0, 1.0));
           c.rgb = mix(c.rgb, rc, a * (1.0 - c.a*step(0.0, vP.y))); c.a = max(c.a, a);
         }
-        gl_FragColor = vec4(c.rgb, c.a * uA);
+        gl_FragColor = vec4(c.rgb, c.a * uA * behindRing());
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -207,6 +228,7 @@ const SKY_VERT = `varying vec3 vDir; void main(){ vDir = normalize(position); ve
 const SKY_FRAG = `
 uniform vec3 uDZ, uDH, uSH, uNZ, uNH, uSun, uSunCol, uDustCol; uniform float uStars, uClouds, uRing, uAurora, uTime, uHaze, uCover, uOvercast, uDust, uFlash, uMist, uRain; uniform vec2 uWind; uniform vec3 uFog;
 varying vec3 vDir;
+${RING_GLSL}
 ${NOISE}
 // Henyey-Greenstein: how much light the air scatters toward you at an angle from the sun
 float hg(float c, float g){ float g2 = g*g; return (1.0 - g2) / (12.566 * pow(1.0 + g2 - 2.0*g*c, 1.5)); }
@@ -269,8 +291,10 @@ void main(){
   // the starlight between the stars: the Milky Way (the stars themselves are points behind this dome)
   float st = clamp((uStars + (1.0 - day)*0.9) * (1.0 - (1.0 - uStars)*smoothstep(-0.12, 0.02, s.y)) * (1.0 - uOvercast) * (1.0 - uDust) * (1.0 - 0.6*uMist), 0.0, 1.0);
   if (st > 0.02 && y > -0.02) c += milkyWay(d) * 0.022 * st * st * smoothstep(-0.02, 0.2, y) * (1.0 - 0.5*smoothstep(0.0, 0.6, uHaze)*exp(-yy*5.0));
-  // the disc
-  c += uSunCol * smoothstep(0.99955, 0.9997, cosT) * 30.0 * smoothstep(-0.03, 0.01, y);
+  // the ring round this world (Cosmos), where the view ray crosses it
+  vec3 rh = uRing > 0.0 && y > -0.03 ? ringHit(d) : vec3(0.0, 1e9, 0.0);
+  // the disc (behind the ring, it shines through it)
+  c += uSunCol * smoothstep(0.99955, 0.9997, cosT) * 30.0 * smoothstep(-0.03, 0.01, y) * (1.0 - rh.x);
   float alpha = 1.0 - smoothstep(-0.03, 0.01, y); // how much of the stars behind is hidden: the ground, and cloud
   c = mix(c, hor*0.5, smoothstep(0.0, -0.25, y));
   // the weather: a grey overcast flattens the sky and hides the sun; blown dust turns it brown; mist pales the low sky
@@ -326,11 +350,14 @@ void main(){
   }
   // in thick weather the low sky melts into the air over the land (the fog's colour), so the hills do not stand out pale against it
   c = mix(c, uFog, clamp(uOvercast + uMist + uDust, 0.0, 1.0) * exp(-yy*5.0));
-  if (uRing > 0.0) {
-    vec3 n = normalize(vec3(0.25,0.42,1.0)); float r = dot(d,n);
-    float band = smoothstep(0.11,0.105,abs(r-0.02));
-    float rings = 0.55+0.45*sin(r*340.0)*sin(r*97.0);
-    c += vec3(0.85,0.88,0.95)*band*rings*0.5*smoothstep(-0.02,0.05,y)*(0.3+0.7*vis);
+  if (rh.x > 0.0) { // the ring: lit by the sun day and night, except where the planet's shadow falls across it; its
+    // ice is brighter on the face the sun is on (from the other face only light scattered through it reaches you)
+    vec3 hp = vec3(0.0, 1.0, 0.0) + rh.y*d; float hs = dot(hp, s);
+    float shade = hs < 0.0 ? smoothstep(0.96, 1.04, length(hp - hs*s)) : 1.0;
+    float face = sign(dot(s, uRingN)) == sign(uRingN.y) ? 1.0 : 0.4;
+    vec3 rc = vec3(0.86, 0.85, 0.82) * (0.03 + 0.5*shade*face) * (0.9 + 0.1*sin(rh.z*90.0));
+    float k = rh.x * smoothstep(-0.03, 0.02, y) * (1.0 - uOvercast);
+    c = mix(c, rc, k); alpha = max(alpha, k);
   }
   // only once the sun is well down, never in a low evening sun
   float aur = uAurora * (1.0 - smoothstep(-0.2, -0.06, s.y)) * (1.0 - uOvercast) * (1.0 - alpha);
@@ -566,7 +593,7 @@ export function createSurface(renderer, key, opts = {}) {
   scene.fog = new THREE.FogExp2(0x000000, W.fog);
   const sunDir = new THREE.Vector3(...(opts.sun ? opts.sun.toArray() : S.sun)).normalize();
   const col = (h) => new THREE.Color(h);
-  const skyU = { uDZ: { value: col(S.dayZen) }, uDH: { value: col(S.dayHor) }, uSH: { value: col(S.setHor) }, uNZ: { value: col(S.nightZen) }, uNH: { value: col(S.nightHor) }, uSun: { value: sunDir }, uSunCol: { value: new THREE.Color(...S.sunCol) }, uStars: { value: S.stars }, uClouds: { value: S.clouds }, uRing: { value: S.ring }, uAurora: { value: S.aurora }, uTime: { value: 0 }, uHaze: { value: S.haze ?? 1 }, uCover: { value: 0.45 }, uOvercast: { value: 0 }, uDust: { value: 0 }, uFlash: { value: 0 }, uDustCol: { value: new THREE.Color(...(W.stormCol || W.dustCol)) }, uWind: { value: new THREE.Vector2() }, uMist: { value: 0 }, uRain: { value: 0 }, uFog: { value: new THREE.Color() } };
+  const skyU = { uDZ: { value: col(S.dayZen) }, uDH: { value: col(S.dayHor) }, uSH: { value: col(S.setHor) }, uNZ: { value: col(S.nightZen) }, uNH: { value: col(S.nightHor) }, uSun: { value: sunDir }, uSunCol: { value: new THREE.Color(...S.sunCol) }, uStars: { value: S.stars }, uClouds: { value: S.clouds }, uRing: { value: S.ring }, uRingN: { value: new THREE.Vector3(0.3, 0.6, 0.74).normalize() }, uRingR: { value: new THREE.Vector2(1.55, 2.7) }, uAurora: { value: S.aurora }, uTime: { value: 0 }, uHaze: { value: S.haze ?? 1 }, uCover: { value: 0.45 }, uOvercast: { value: 0 }, uDust: { value: 0 }, uFlash: { value: 0 }, uDustCol: { value: new THREE.Color(...(W.stormCol || W.dustCol)) }, uWind: { value: new THREE.Vector2() }, uMist: { value: 0 }, uRain: { value: 0 }, uFog: { value: new THREE.Color() } };
   const sky = new THREE.Mesh(new THREE.SphereGeometry(5000, 48, 24), new THREE.ShaderMaterial({ vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false }));
   // drawn after everything solid (the depth test then skips every pixel the land and buildings cover; it sits at
   // the far plane), with the stars just before it so it can veil them
@@ -871,6 +898,17 @@ export function createSurface(renderer, key, opts = {}) {
     for (const s of seats) { const dx = s.x - p.x, dz = s.z - p.z, d = dx * dx + dz * dz; if (d < bd && Math.abs(s.y - p.y - 0.45) < 0.9) { bd = d; best = s; } }
     return best;
   }
+  // away from a seat, X unfolds the camp stool from the suit's kit: three legs and a round top, where you stand
+  const stool = new THREE.Group(); stool.visible = false; scene.add(stool);
+  { const m = new THREE.MeshStandardMaterial({ color: 0x3a3d40, metalness: 0.7, roughness: 0.4 }), cloth = new THREE.MeshStandardMaterial({ color: 0xc8372a, roughness: 0.85 });
+    for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3, leg = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.5, 6), m);
+      leg.position.set(Math.sin(a) * 0.1, 0.22, Math.cos(a) * 0.1); leg.rotation.set(Math.cos(a) * -0.35, 0, Math.sin(a) * 0.35); leg.castShadow = true; stool.add(leg); }
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.16, 0.03, 18), cloth); top.position.y = 0.45; top.castShadow = top.receiveShadow = true; stool.add(top); }
+  function groundSeat() { // a stool where you stand, facing the way you face: on open, dry, fairly level ground
+    const p = st.pos, gy = groundAt(p.x, p.z, p.y + 0.5);
+    if (!st.onGround || st.jet > 0.1 || waterAt - gy > 0.15 || Math.abs(groundAt(p.x + 0.4, p.z, p.y + 0.5) - groundAt(p.x - 0.4, p.z, p.y + 0.5)) > 0.25 || Math.abs(groundAt(p.x, p.z + 0.4, p.y + 0.5) - groundAt(p.x, p.z - 0.4, p.y + 0.5)) > 0.25) return null;
+    return { x: p.x, z: p.z, y: gy + 0.47, ry: st.yaw - Math.PI, kind: 'stool', gy };
+  }
   function sitDown(s) { // the body sits a little forward of the seat's centre: the life-support pack clears a backrest
     st.sit = { s, k: 0, base: st.pos.clone(), out: false, tx: s.x + Math.sin(s.ry) * 0.12, tz: s.z + Math.cos(s.ry) * 0.12 }; st.vel.set(0, 0, 0); st.nearSeat = null; }
   function standUp() { // up and a step forward, onto whatever floor is in front of the seat
@@ -1068,7 +1106,9 @@ export function createSurface(renderer, key, opts = {}) {
       if (st.phase !== 'walk') return false;
       st.lampN = (st.lampN || 0) + 1; st.lamp = LAMP_ORDER[(LAMP_ORDER.indexOf(st.lamp) + 1) % LAMP_ORDER.length]; st.lander.msg = LAMP_NAME[st.lamp]; st.lander.msgT = 1.6; return true;
     },
-    sit() { if (st.phase !== 'walk') return false; if (st.sit) { standUp(); return true; } if (!st.nearSeat) return false; sitDown(st.nearSeat); return true; },
+    sit() { if (st.phase !== 'walk') return false; if (st.sit) { standUp(); return true; } const s = st.nearSeat || groundSeat(); if (!s) return false; sitDown(s); return true; },
+    // settled in a seat (not on the way down or up): the time to rest
+    get seated() { return !!(st.sit && !st.sit.out && st.sit.k > 0.85); },
     board() { if (st.phase !== 'walk') return false; if (st.pos.distanceTo(sim.s.pos) > 7) return false; st.phase = 'pilot'; astro.root.visible = false; st.camDist = 22; return true; },
     takeOff() { if (st.phase !== 'pilot') return; st.phase = 'ascent'; st.t = 0; sim.s.auto = 'ascent'; },
     resize() { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); },
@@ -1146,7 +1186,7 @@ export function createSurface(renderer, key, opts = {}) {
         }
       }
       // ---- on foot ----
-      if (st.phase !== 'walk') { st.sit = null; st.nearSeat = null; }
+      if (st.phase !== 'walk') { st.sit = null; st.nearSeat = null; stool.visible = false; }
       if (st.phase === 'walk') {
         if (st.sit && !st.sit.out && (input.fwd || input.side || input.jump)) standUp(); // moving gets you up
         const px0 = st.pos.x, pz0 = st.pos.z;
@@ -1207,6 +1247,8 @@ export function createSurface(renderer, key, opts = {}) {
           if (!sd.out) st.yaw = sd.s.ry + Math.PI; // the model faces -z; the seat faces (sin ry, cos ry)
           if (sd.out && sd.k <= 0) st.sit = null;
         }
+        { const sd = st.sit, on = !!(sd && sd.s.kind === 'stool'); stool.visible = on; // the stool opens as you sit and folds as you stand
+          if (on) { const k = Math.min(1, sd.k * 1.6); stool.position.set(sd.s.x, sd.s.gy, sd.s.z); stool.rotation.y = sd.s.ry; stool.scale.set(0.4 + 0.6 * k, k, 0.4 + 0.6 * k); } }
         // what you see eases over a step up or down (the body stays exact): no jolt at each tread or kerb
         st.visY = st.visY === undefined || Math.abs(st.pos.y - st.visY) > 0.8 ? st.pos.y : st.visY + (st.pos.y - st.visY) * (1 - Math.exp(-dt * 14));
         astro.root.position.copy(st.pos); astro.root.position.y = st.visY + SIT_DROP * sitE; astro.root.rotation.x = astro.root.rotation.z = 0;
@@ -1244,7 +1286,7 @@ export function createSurface(renderer, key, opts = {}) {
       showBody(!fpp); lander.visible = !(fpp && st.phase === 'pilot');
       showForearms(fpp && st.phase === 'drive'); // driving in first person you see your gloves on the wheel
       if (fpp) {
-        const lp = st.camPitch - 0.22; // level when the pitch is at its default
+        const lp = THREE.MathUtils.clamp(st.camPitch - 0.22, -1.5, 1.4); // level when the pitch is at its default; up to nearly straight up
         if (st.phase === 'walk') { // in the helmet, with a little bob as you walk
           const bob = st.onGround ? Math.sin(st.walk * 2) * Math.min(0.035, Math.hypot(st.vel.x, st.vel.z) * 0.008) : 0;
           camera.position.set(st.pos.x, (st.visY ?? st.pos.y) + EYE_WALK + bob, st.pos.z);
@@ -1264,7 +1306,11 @@ export function createSurface(renderer, key, opts = {}) {
       } else {
         const room = st.phase === 'walk' ? zoneAt(st.pos.x, st.pos.z, st.pos.y) : null;
         if (room) dist = Math.min(dist, room.cam || 3.6); // indoors the camera comes in close
-        const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(st.camPitch), Math.sin(st.camPitch), Math.cos(yaw) * Math.cos(st.camPitch));
+        // looking up (a negative pitch): the camera stops a little below the head and comes in closer, and the view
+        // tilts up past the astronaut on its own, up to nearly overhead, rather than the camera sinking into the ground
+        const pc = Math.max(st.camPitch, -0.12), upK = THREE.MathUtils.smoothstep(-st.camPitch, 0.05, 0.35);
+        if (st.camPitch < -0.12) dist *= 1 - 0.55 * THREE.MathUtils.smoothstep(-st.camPitch, 0.12, 1.1);
+        const off = new THREE.Vector3(Math.sin(yaw) * Math.cos(pc), Math.sin(pc), Math.cos(yaw) * Math.cos(pc));
         // a wall, pillar or roof between you and the camera brings it in front of it: quickly in, gently back out
         let want = dist;
         if (!room && camSolids.length) { camRay.set(focus, off); camRay.far = dist + 0.4; const hit = camRay.intersectObjects(camSolids, false)[0]; if (hit) want = Math.max(0.3, hit.distance - 0.25); }
@@ -1282,7 +1328,12 @@ export function createSurface(renderer, key, opts = {}) {
           camera.position.y = Math.min(camera.position.y, room.ceil - 0.35);
         }
         const minY = groundAt(camera.position.x, camera.position.z, focus.y - 1) + 0.8; if (camera.position.y < minY) camera.position.y = minY;
-        camera.up.set(0, 1, 0); camera.lookAt(camF || focus);
+        camera.up.set(0, 1, 0);
+        if (upK > 0) { // blend from looking at the astronaut to looking along the pitch itself
+          _look.copy(camF || focus).sub(camera.position).normalize();
+          _eye.set(-Math.sin(yaw) * Math.cos(st.camPitch), -Math.sin(st.camPitch), -Math.cos(yaw) * Math.cos(st.camPitch));
+          camera.lookAt(_look.lerp(_eye, upK).add(camera.position));
+        } else camera.lookAt(camF || focus);
       }
       { const inside = st.phase === 'walk' && zoneAt(st.pos.x, st.pos.z, st.pos.y) ? 1 : 0; indoor += (inside - indoor) * (1 - Math.exp(-dt * 2.5));
         hallLight.intensity = night * indoor * 38; if (hallLight.intensity > 0.01) { const rm = inside ? zoneAt(st.pos.x, st.pos.z, st.pos.y) : null; hallLight.position.set(st.pos.x, rm ? Math.min(rm.ceil - 0.6, st.pos.y + 8) : st.pos.y + 4, st.pos.z); } }
@@ -1297,14 +1348,19 @@ export function createSurface(renderer, key, opts = {}) {
       stars.points.position.copy(camera.position); stars.u.uTime.value = t;
       if (skyList) { // the other worlds: discs on the sky, lit from the sun, fainter by day and in thick air
         const vis = (1 - 0.8 * day) * (1 - 0.9 * wx.overcast) * (1 - 0.6 * wx.mist) * (1 - indoor * 0.5);
-        skyList.forEach((b, i) => { let m = skyDiscs[i]; if (!m) { m = skyDiscs[i] = skyDisc(); scene.add(m); }
+        const ringOn = S.ring > 0 && skyList.axis ? 1 : 0; if (ringOn) { skyU.uRingN.value.set(...skyList.axis); if (skyList.ring) skyU.uRingR.value.set(...skyList.ring); }
+        skyList.forEach((b, i) => { let m = skyDiscs[i]; if (!m) m = skyDiscs[i] = skyDisc(); if (m.parent !== scene) scene.add(m); // (the discs are shared: a new landing takes them into its own scene)
           const D = 4200, r = Math.tan(b.ang) * D * 1.4; // a little larger than true, as the eye sees a low moon
           const mo = b.moon; // a moon is drawn at its true size, brighter by day than a planet (it is close and bright)
-          _kd.set(...b.dir); m.position.copy(camera.position).addScaledVector(_kd, D); m.scale.setScalar(mo ? Math.tan(b.ang) * D * 1.5 * (1 + 0.45 * mo.lump) : r * (b.ring ? 2.9 : 1)); m.lookAt(camera.position);
+          // a far moon smaller than a pixel or two is drawn as a point that size, as faint as its light spread over it
+          let sz = mo ? Math.tan(b.ang) * D * 1.5 * (1 + 0.45 * mo.lump) : r * (b.ring ? 2.9 : 1), dim = 1; const minS = D * (camera.fov * Math.PI / 180 / innerHeight) * 1.3;
+          if (mo && sz < minS) { dim = (sz / minS) ** 2 * 2.5; sz = minS; }
+          _kd.set(...b.dir); m.position.copy(camera.position).addScaledVector(_kd, D); m.scale.setScalar(sz); m.lookAt(camera.position);
           const u = m.material.uniforms; u.uCol.value.setRGB(...b.col); u.uRing.value = b.ring ? 1 : 0; u.uRingIn.value = b.ring ? b.ring[0] / 2.9 : 0; u.uRingOut.value = b.ring ? b.ring[1] / 2.9 : 0;
+          u.uRingOn.value = ringOn; if (ringOn) { u.uRingN.value.copy(skyU.uRingN.value); u.uRingR.value.copy(skyU.uRingR.value); } u.uDist.value = mo && mo.rd ? mo.rd : 1e9;
           u.uMoon.value = mo ? 1 : 0; if (mo) { u.uSeed.value = mo.seed; u.uLump.value = mo.lump; u.uMaria.value = mo.maria; u.uIce.value = mo.ice; u.uCol.value.multiplyScalar(0.25 + 0.75 * mo.shade); }
           _kl.set(...b.sun); m.updateMatrixWorld(); _km.extractRotation(m.matrixWorld).invert(); _kl.applyMatrix4(_km); u.uL.value.copy(_kl);
-          u.uA.value = (mo ? (1 - 0.55 * day) * (1 - 0.9 * wx.overcast) * (1 - 0.6 * wx.mist) * (1 - indoor * 0.5) : vis) * THREE.MathUtils.smoothstep(b.dir[1], -0.02, 0.08); m.visible = u.uA.value > 0.005; });
+          u.uA.value = Math.min(1, dim) * (mo && !b.other ? (1 - 0.55 * day) * (1 - 0.9 * wx.overcast) * (1 - 0.6 * wx.mist) * (1 - indoor * 0.5) : vis) * THREE.MathUtils.smoothstep(b.dir[1], -0.02, 0.08); m.visible = u.uA.value > 0.005; });
         for (let i = skyList.length; i < skyDiscs.length; i++) skyDiscs[i].visible = false;
       }
       if (meteorSky.rate > 0 || meteors.streaking) { // a meteor shower tonight (sky.js): streaks where the stars show

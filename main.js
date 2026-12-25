@@ -369,8 +369,8 @@ const helpEl = document.getElementById('help');
 // ---------- key remapping (on a planet): BIND maps each default key to the key you chose; keys pressed are
 // translated back to the default before anything reads them, so the rest of the game keeps its own names ----------
 const ACTIONS = [
-  ['Moving', [['Forward', 'KeyW'], ['Back', 'KeyS'], ['Left', 'KeyA'], ['Right', 'KeyD'], ['Run · fast · descend', 'ShiftLeft'], ['Jump · jetpack · brake · climb', 'Space'], ['Boost (lander) · play here (on foot)', 'KeyR']]],
-  ['Doing', [['Use · drive · board', 'KeyE'], ['Scan', 'KeyQ'], ['Lamp · beam', 'KeyH'], ['Beacon', 'KeyG'], ['Wave', 'KeyZ'], ['Sit', 'KeyX']]],
+  ['Moving', [['Forward', 'KeyW'], ['Back', 'KeyS'], ['Left', 'KeyA'], ['Right', 'KeyD'], ['Run · fast · descend', 'ShiftLeft'], ['Jump · jetpack · brake · climb', 'Space'], ['Boost (lander) · play here (on foot) · rest (seated)', 'KeyR']]],
+  ['Doing', [['Use · drive · board', 'KeyE'], ['Scan', 'KeyQ'], ['Lamp · beam', 'KeyH'], ['Beacon', 'KeyG'], ['Wave', 'KeyZ'], ['Sit (a seat, or a camp stool)', 'KeyX']]],
   ['Going', [['Call the rover', 'KeyF'], ['Back to the lander', 'KeyB'], ['Leave the planet', 'KeyT'], ['First / third person', 'KeyC'], ['Photo mode', 'KeyO'], ['Next weather', 'KeyY'], ['Place labels', 'KeyM'], ['Journal of tasks', 'KeyJ']]],
 ];
 const KEYTOK = /\b(W|A|S|D|Shift|Space|R|E|Q|H|G|Z|X|F|B|T|C|O|Y|M|J)\b/g, _kk = new Map();
@@ -432,7 +432,7 @@ function pollPad(dt) {
   // the right stick looks round
   if (WORLD.mode === 'surface' && (padAxes.lx || padAxes.ly)) { const st = WORLD.surface.st;
     if (st.phase === 'pilot' || st.phase === 'drive') st.camOff -= padAxes.lx * dt * 2.2; else st.camYaw -= padAxes.lx * dt * 2.4;
-    st.camPitch = THREE.MathUtils.clamp(st.camPitch + padAxes.ly * dt * 1.4, -0.6, 1.2); }
+    st.camPitch = THREE.MathUtils.clamp(st.camPitch + padAxes.ly * dt * 1.4, lookUpLimit(), 1.2); }
 }
 addEventListener('keydown', (e) => {
   const gk = gameKey(e.code); if (gk === null) { if (e.code === 'Space') e.preventDefault(); return; } // a default key that was moved away
@@ -451,15 +451,15 @@ addEventListener('keydown', (e) => {
       else if (s.st.phase === 'walk') { if (s.st.nearRover) s.drive(); else s.board(); }
       else if (s.st.phase === 'drive' && !s.drive()) { s.st.lander.msg = 'Slow down to get out'; s.st.lander.msgT = 2; }
     }
-    if (e.code === 'KeyR' && !e.repeat && s.st.phase === 'walk') { games.play(s, s.st.poi); return; } // play what is here
+    if (e.code === 'KeyR' && !e.repeat && s.st.phase === 'walk') { if (s.st.sit) { if (s.seated) startRest(); return; } games.play(s, s.st.poi); return; } // play what is here (seated: rest until dusk or dawn)
     if (e.code === 'KeyI' && !e.repeat) { cardOpen = !cardOpen; calmAt = performance.now(); return; } // read more about the place
     if (e.code === 'KeyF' && !e.repeat) summonRover();
-    if (e.code === 'KeyX' && !e.repeat && s.sit() && s.st.sit) missions.event('sit', { at: s.st.poi && s.st.poi.name }); // sit on a seat nearby, or get up
+    if (e.code === 'KeyX' && !e.repeat && s.sit() && s.st.sit) missions.event('sit', { at: s.st.poi && s.st.poi.name, stool: s.st.sit.s.kind === 'stool' }); // sit on a seat nearby (or a camp stool where you stand), or get up
     if (e.code === 'KeyH' && !e.repeat) s.lights(); // helmet lamp level, or the rover's beam
     if (e.code === 'KeyQ' && !e.repeat) s.scan(); // read what is in the middle of the view, ping the places round you
     if (e.code === 'KeyZ' && !e.repeat && s.wave()) missions.event('wave', { at: s.st.poi && s.st.poi.name });
     if (e.code === 'KeyG' && !e.repeat) { const n = s.beacons.length; s.beacon(); if (s.beacons.length > n) missions.event('beacon', { at: s.st.poi && s.st.poi.name }); } // plant a beacon, or pick up the one you stand at
-    if (e.code === 'KeyO' && !e.repeat) { document.body.classList.toggle('photo'); if (document.body.classList.contains('photo')) toast('Photo mode · O or Esc to leave', { keep: true, ms: 2200 }); } // photo mode: only the picture
+    if (e.code === 'KeyO' && !e.repeat) { document.body.classList.toggle('photo'); if (document.body.classList.contains('photo')) toast(document.body.classList.contains('touch') ? 'Photo mode · Save photo, or Leave' : 'Photo mode · O or Esc to leave', { keep: true, ms: 2200 }); } // photo mode: only the picture
     if (e.code === 'Escape' && document.body.classList.contains('photo')) document.body.classList.remove('photo');
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && document.body.classList.contains('photo')) { photo.save(); return; } // save the picture
     if (e.code === 'KeyC' && !e.repeat) s.setView();
@@ -492,6 +492,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) keys.
 const drag = { on: false, x: 0, y: 0, dx: 0, dy: 0, lx: 0, ly: 0 };
 // two fingers: pinch to zoom (surface camera, inspect)
 const pinch = { ptrs: new Map(), d: 1 };
+// how far up the surface camera may look (a negative pitch): high enough for the moons, almost straight up in photo mode
+const lookUpLimit = () => (document.body.classList.contains('photo') ? -1.5 : -1.25);
 const pinchDist = () => { const [a, b] = [...pinch.ptrs.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
 function zoomBy(k) {
   if (WORLD.mode === 'surface') { const st = WORLD.surface.st; st.camDist = THREE.MathUtils.clamp(st.camDist * k, 2.5, 80); }
@@ -503,7 +505,7 @@ cv.addEventListener('pointermove', (e) => {
   if (pinch.ptrs.has(e.pointerId)) pinch.ptrs.set(e.pointerId, [e.clientX, e.clientY]);
   if (pinch.ptrs.size === 2) { const d = pinchDist(), k = pinch.d / Math.max(d, 1); pinch.d = d; zoomBy(k); return; }
   if (!drag.on) return;
-  if (WORLD.mode === 'surface') { const st = WORLD.surface.st; if (st.phase === 'pilot' || st.phase === 'drive') st.camOff -= (e.clientX - drag.lx) * 0.006; else st.camYaw -= (e.clientX - drag.lx) * 0.006; st.camPitch = THREE.MathUtils.clamp(st.camPitch + (e.clientY - drag.ly) * 0.005, -0.3, 1.3); drag.lx = e.clientX; drag.ly = e.clientY; return; }
+  if (WORLD.mode === 'surface') { const st = WORLD.surface.st; if (st.phase === 'pilot' || st.phase === 'drive') st.camOff -= (e.clientX - drag.lx) * 0.006; else st.camYaw -= (e.clientX - drag.lx) * 0.006; st.camPitch = THREE.MathUtils.clamp(st.camPitch + (e.clientY - drag.ly) * 0.005, lookUpLimit(), 1.3); drag.lx = e.clientX; drag.ly = e.clientY; return; }
   if (WORLD.mode === 'interior') { const st = WORLD.interior.st; st.yaw -= (e.clientX - drag.lx) * 0.005; st.pitch = THREE.MathUtils.clamp(st.pitch - (e.clientY - drag.ly) * 0.004, -1.2, 1.2); drag.lx = e.clientX; drag.ly = e.clientY; return; }
   if (flight.view === 'inspect') { insp.yaw -= (e.clientX - drag.lx) * 0.006; insp.pitch = THREE.MathUtils.clamp(insp.pitch + (e.clientY - drag.ly) * 0.005, -1.4, 1.4); insp.auto = false; drag.lx = e.clientX; drag.ly = e.clientY; return; }
   drag.dx = THREE.MathUtils.clamp((e.clientX - drag.x) / 160, -1, 1); drag.dy = THREE.MathUtils.clamp((e.clientY - drag.y) / 160, -1, 1);
@@ -572,6 +574,7 @@ const fmtKm = (u) => { const k = u * KM; return k > 1e6 ? (k / 1e6).toFixed(2) +
 const fmtT = (s) => (s < 60 ? Math.max(1, Math.round(s)) + ' s' : Math.floor(s / 60) + ':' + String(Math.round(s % 60)).padStart(2, '0'));
 const v3 = new THREE.Vector3();
 function updateMarkers() {
+  camera.updateMatrixWorld(); // this frame's camera (the renderer would update it only when drawing, a frame behind the labels)
   const w = innerWidth, h = innerHeight;
   const top = 120, bottom = h - (flight.view === 'cockpit' ? 200 : 190);
   for (const b of TARGETS) {
@@ -825,16 +828,19 @@ function siteSky() {
   const up = local.clone().applyQuaternion(b.group.quaternion).normalize();
   const axis = spinAxis(b, b.pos, _ks);
   const N = axis.clone().addScaledVector(up, -axis.dot(up)); if (N.lengthSq() < 1e-6) N.set(1, 0, 0); N.normalize();
-  const E = new THREE.Vector3().crossVectors(N, up), L = (v) => [v.dot(E), v.dot(up), -v.dot(N)];
-  return BODIES.filter((o) => o !== b).map((o) => {
+  const E = new THREE.Vector3().crossVectors(N, up), L = (v) => [v.dot(E), v.dot(up), -v.dot(N)], ax = L(axis); // (axis is _ks: taken now, before it is reused)
+  const list = BODIES.filter((o) => o !== b).map((o) => {
     _kb.copy(o.pos).sub(b.pos); const d = _kb.length(); _kb.divideScalar(d);
     _ks.copy(SUN).sub(o.pos).normalize();
     return { key: o.key, dir: L(_kb), ang: Math.atan(o.R / d), sun: L(_ks), col: [0, 1, 2].map((i) => rgb(o.atmo)[i] * 0.6 + rgb(o.shine)[i] * 0.9), ring: o.ring || null, tilt: o.tilt };
-  }).concat(moons.of(b.key).map((m) => { // this world's own moons, seen from the ground (from the site, not the centre: low moons sit lower)
+  }).concat(moons.list.filter((m) => m.body === b || m.r >= 90).map((m) => { // this world's own moons, seen from the ground (from the site, not the centre: low moons sit lower),
+    // and the big moons of the other worlds: a point of light beside their planet (other: not this world's, so not for its missions)
     _kb.copy(m.pos).sub(b.pos).addScaledVector(up, -b.R); const d = _kb.length(); _kb.divideScalar(d);
     _ks.copy(SUN).sub(m.pos).normalize();
-    return { key: m.key, name: m.name, dir: L(_kb), ang: Math.atan(m.r / d), sun: L(_ks), col: m.tint.map((c) => c * Math.min(1, m.alb * 2.2)), moon: { seed: m.seed, lump: m.lump, maria: m.maria || 0, ice: m.ice || 0, shade: m.mesh.material.uniforms.uShade.value } };
+    return { key: m.key, name: m.name, other: m.body !== b, dir: L(_kb), ang: Math.atan(m.r / d), sun: L(_ks), col: m.tint.map((c) => c * Math.min(1, m.alb * 2.2)), moon: { seed: m.seed, lump: m.lump, maria: m.maria || 0, ice: m.ice || 0, shade: m.mesh.material.uniforms.uShade.value, rd: d / b.R } };
   }));
+  list.axis = ax; list.ring = b.ring || null; // the spin axis in the site's frame: a ring lies in the plane square to it
+  return list;
 }
 // when the sun next sets and rises at the site: run the planet's spin and its orbit forward and find the crossings
 const _sq = new THREE.Quaternion(), _se = new THREE.Euler(), _sp = new THREE.Vector3(), _su = new THREE.Vector3();
@@ -845,18 +851,36 @@ function elevAt(t) { // sine of the sun's height above the horizon, t seconds fr
   return _su.copy(local).applyQuaternion(_sq).dot(_sp.negate().normalize());
 }
 const solarDay = (b) => (2 * Math.PI) / (b.spin + 2 * Math.PI / b.period); // the spin runs against the orbit
-function nextCross(rising, from = 0) {
+function nextCross(rising, from = 0, h = 0) { // h: the sine of the height crossed (0 the horizon; below it, twilight)
   const b = WORLD.site.body, D = solarDay(b), step = D / 240, end = from + D * 2.2;
-  let t = from, prev = elevAt(t);
+  let t = from, prev = elevAt(t) - h;
   while (t < end) {
-    const t2 = t + step, cur = elevAt(t2);
+    const t2 = t + step, cur = elevAt(t2) - h;
     if (rising ? prev < 0 && cur >= 0 : prev > 0 && cur <= 0) {
-      let lo = t, hi = t2; for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2, v = elevAt(m); if (rising ? v < 0 : v > 0) lo = m; else hi = m; }
+      let lo = t, hi = t2; for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2, v = elevAt(m) - h; if (rising ? v < 0 : v > 0) lo = m; else hi = m; }
       return hi;
     }
     t = t2; prev = cur;
   }
   return null; // the sun stays up (or down) for now
+}
+// resting (R while seated): the world's clock runs on to dusk (the sun 7° down, properly dark) or to dawn, over a few
+// seconds, eased in and out; the planets turn, so the sun, the sky, the lights and the shadows all follow
+const DUSK = -0.12, DAWN = 0.06;
+const restAim = () => (Math.sin(WORLD.surface.sunElev) > DUSK + 0.02 ? 'dusk' : 'dawn');
+function startRest() {
+  if (!WORLD.site || WORLD.rest) return;
+  const aim = restAim(), T = aim === 'dusk' ? nextCross(false, 0, DUSK) : nextCross(true, 0, DAWN);
+  if (T === null) { toast(aim === 'dusk' ? 'The sun does not set here today' : 'The sun does not rise here for now', { ms: 2600 }); return; }
+  WORLD.rest = { aim, total: T + 2, t: 0, e: 0, dur: THREE.MathUtils.clamp(2.5 + T / 400, 3, 5.5) };
+}
+function restStep(dt) { // returns how much extra time the world moves on this frame
+  const r = WORLD.rest; if (!r) return 0;
+  const s = WORLD.surface; if (!s || !s.st.sit || s.st.sit.out) { WORLD.rest = null; return 0; } // stood up: the rest is over
+  r.t += dt; const k = Math.min(1, r.t / r.dur), e = k * k * (3 - 2 * k), extra = r.total * (e - r.e); r.e = e;
+  s.st.lander.msg = r.aim === 'dusk' ? 'Resting until dusk…' : 'Resting until dawn…'; s.st.lander.msgT = 0.25;
+  if (k >= 1) { WORLD.rest = null; WORLD.sun = null; toast(r.aim === 'dusk' ? 'Dusk · the lamps are coming on' : 'Dawn · a new day', { ms: 2400 }); }
+  return extra;
 }
 function sunTimes() {
   const set = nextCross(false), rise = nextCross(true);
@@ -966,10 +990,10 @@ function updateWorldHUD() {
       : st.phase === 'ascent' ? 'Lifting off to orbit'
       : st.phase === 'pilot' ? (L.landed ? (T ? 'Landed · step outside, or Up to lift off' : 'Landed · E step outside · Space lift off · T back to orbit') : L.aglHold <= 0.4 ? 'Settling' : (T ? 'Flying · hold Down to land' : 'Flying · Shift down to land'))
       : st.phase === 'drive' ? `Driving · ${Math.round(Math.abs(rs.speed) * 3.6)} km/h${rs.air ? ' · airborne' : rs.float ? ' · afloat' : rs.depth > 0.08 ? ` · wading · ${rs.depth < 0.95 ? Math.round(rs.depth * 100) + ' cm' : rs.depth.toFixed(1) + ' m'} deep` : ''}${st.poi ? ' · ' + st.poi.name : ''}`
-      : T ? (st.sit ? 'Seated · tap Stand up, or move' : st.nearSeat ? 'A seat · tap Sit' : st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
-      : st.sit ? 'Seated · X or move to stand up' : st.nearRover ? 'E · Drive the rover' : st.nearSeat ? 'X · Sit down' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet')));
+      : T ? (st.sit ? (s.seated && !WORLD.rest ? `Seated · tap Rest until ${restAim()}, or Stand up` : 'Seated · tap Stand up, or move') : st.nearSeat ? 'A seat · tap Sit' : st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
+      : st.sit ? (s.seated && !WORLD.rest ? `Seated · R rest until ${restAim()} · X or move to stand up` : 'Seated · X or move to stand up') : st.nearRover ? 'E · Drive the rover' : st.nearSeat ? 'X · Sit down' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet')));
     setText(worldEls.h, kk(st.phase === 'drive' ? 'W S drive · A D steer · Shift fast · Space brake · H high / dipped beam · E get out · ? all controls'
-      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump, again for the jetpack · Q scan · H lamp · F rover · B lander · R play · J tasks · ? all controls'
+      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump, again for the jetpack · Q scan · H lamp · X sit · F rover · B lander · R play · J tasks · ? all controls'
       : st.phase === 'pilot' ? 'W S forward / back · A D turn · ← → sideways · Space up · Shift down · R boost · ? all controls' : 'Drag to look around'));
     updateSunPanel(el);
     updateActions(st, L);
@@ -985,7 +1009,7 @@ function updateWorldHUD() {
   } else if (WORLD.mode === 'interior') {
     const st = WORLD.interior.st;
     setText(worldEls.t, 'Mission Control'); setText(worldEls.s, 'Inside · the Great Chart room');
-    setText(worldEls.p, st.near && st.near.hatch ? 'E · Back to the vessel' : st.near ? st.near.name : 'Walk around');
+    setText(worldEls.p, st.near && st.near.hatch ? (document.body.classList.contains('touch') ? 'The hatch · back to the vessel' : 'E · Back to the vessel') : st.near ? st.near.name : 'Walk around');
     setText(worldEls.h, 'W A S D walk · drag to look · I or Esc to leave');
     poi = st.near && !st.near.hatch ? st.near : null;
   }
@@ -994,7 +1018,7 @@ function updateWorldHUD() {
     if (cardFor !== poi.name) { cardFor = poi.name; cardOpen = false; }
     const more = poi.more !== undefined ? poi.more : null;
     setText(worldEls.ct, poi.name); setText(worldEls.cx, more === null && poi.base === undefined ? poi.text : poi.base);
-    setText(cardMore, more ? (cardOpen ? more : `I · read more`) : ''); cardMore.classList.toggle('open', cardOpen && !!more);
+    setText(cardMore, more ? (cardOpen ? more : document.body.classList.contains('touch') ? 'Tap to read more' : `I · read more`) : ''); cardMore.classList.toggle('open', cardOpen && !!more);
   }
   calmHud(`${WORLD.mode}|${WORLD.mode === 'surface' && WORLD.surface.st ? WORLD.surface.st.phase : ''}|${poi ? poi.name : ''}|${worldEls.p.textContent}`);
   if (WORLD.mode === 'surface') games.hud(WORLD.surface, poi); // the R button, and places ticked in the journal
@@ -1401,11 +1425,12 @@ function updateHUD() {
     : m === 'dockAlign' ? 'Lining up' : m === 'dockApproach' ? 'Final approach'
     : m === 'align' ? 'Turning onto course' : m === 'travel' ? (flight.t / flight.T > 0.8 ? 'Approach' : LEVELS[ship.level].name) : m === 'orbit' ? 'Orbit' : 'Free flight';
   setText(hudEls.title, title);
-  setText(hudEls.sub, m === 'docked' ? 'Mission Control · U to undock, or click a world'
+  const T = document.body.classList.contains('touch'); // touch screens: buttons, not keys
+  setText(hudEls.sub, m === 'docked' ? (T ? 'Mission Control · undock, or tap a world' : 'Mission Control · U to undock, or click a world')
     : m === 'undock' ? `Clearing the berth · ${dockRange.toFixed(0)} m${flight.pending ? ' · then ' + flight.pending.name : ''}`
     : m === 'dockAlign' ? 'Docking corridor · Mission Control'
     : m === 'dockApproach' ? `Range ${dockRange.toFixed(1)} m · closing ${(ship.speed * 10).toFixed(1)} m/s`
-    : WORLD.lander ? `Lander separating · descending to ${WORLD.landTarget.name}` : b ? `${b.name}${m === 'orbit' ? (b.star ? ' · you · too hot to land · W to leave' : b.moon ? ` · moon of ${b.body.name} · too small to land · W to leave` : ' · G to land · W to leave orbit') : ''}` : 'No destination set');
+    : WORLD.lander ? `Lander separating · descending to ${WORLD.landTarget.name}` : b ? `${b.name}${m === 'orbit' ? (b.star ? (T ? ' · you · too hot to land' : ' · you · too hot to land · W to leave') : b.moon ? ` · moon of ${b.body.name} · too small to land${T ? '' : ' · W to leave'}` : (T ? ' · land, or leave orbit' : ' · G to land · W to leave orbit')) : ''}` : 'No destination set');
   document.getElementById('btn-undock').hidden = m !== 'docked';
   document.getElementById('btn-inside').hidden = m !== 'docked';
   document.getElementById('btn-land').hidden = !(m === 'orbit' && b && !b.star && !b.moon) || !!WORLD.lander;
@@ -1578,12 +1603,12 @@ const photo = createPhoto({ toast, onSave: (I) => photoTaken(I),
 function photoTaken(I) {
   const s = WORLD.surface; if (!s) return;
   const c = s.camera.position; let nearP = null, bd = Infinity; for (const q of s.pois) { const d = Math.hypot(q.x - c.x, q.z - c.z) - q.r; if (d < bd) { bd = d; nearP = d < 150 ? q.name : null; } }
-  s.camera.getWorldDirection(_cf); const fov = THREE.MathUtils.degToRad(s.camera.fov) * 0.5 * 1.1;
-  const inView = (s.sky || []).filter((b) => b.moon && b.dir[1] > 0 && _cf.angleTo(new THREE.Vector3(...b.dir)) < fov).map((b) => b.name);
+  s.camera.updateMatrixWorld(); // within the frame, edge to edge (a wide screen sees further to the sides than up and down)
+  const inView = (s.sky || []).filter((b) => { if (!b.moon || b.other || b.dir[1] <= 0) return false; _cf.set(...b.dir).add(s.camera.position).project(s.camera); return _cf.z < 1 && Math.abs(_cf.x) < 1.02 && Math.abs(_cf.y) < 1.02; }).map((b) => b.name);
   missions.event('photo', { at: s.st.poi && s.st.poi.name, near: nearP, night: s.night > 0.3, moons: inView });
 }
 if (Q.has('shot')) window.viyatPhoto = photo; // test aid
-if (Q.has('shot')) window.__dbg = { sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, moons, camera, get world() { return WORLD; }, missions, games, get pipe() { return pipeline(); }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
+if (Q.has('shot')) window.__dbg = { sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, moons, camera, ship, flight, get world() { return WORLD; }, missions, games, get pipe() { return pipeline(); }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
 setLevel(1); applyLuna(); updateGfxLabel();
 // ---------- touch: the controls on screen follow what you are doing ----------
 const touchAxes = { x: 0, y: 0 };
@@ -1601,9 +1626,9 @@ function touchContext() {
       actions: [L.landed && { label: 'Step out', code: 'KeyE', primary: true }, view, leave].filter(Boolean), more: [labels, ...common] };
     if (st.phase === 'walk') return { ...none, stick: 'Move', holds: [{ label: 'Jump', code: 'Space' }, { label: 'Sprint', code: 'ShiftLeft', toggle: true }],
       actions: [(st.sit || st.nearSeat) && { label: st.sit ? 'Stand up' : 'Sit', code: 'KeyX', primary: !st.nearRover && !st.nearLander }, st.nearRover && { label: 'Get in', code: 'KeyE', primary: true }, st.nearLander && !st.nearRover && { label: 'Board the lander', code: 'KeyE', primary: true },
-        games.here(s, st.poi) && { label: games.here(s, st.poi)[1].replace(' · R', ''), code: 'KeyR', primary: !st.nearRover && !st.nearLander },
+        st.sit ? s.seated && !WORLD.rest && { label: `Rest until ${restAim()}`, code: 'KeyR' } : games.here(s, st.poi) && { label: games.here(s, st.poi)[1].replace(' · R', ''), code: 'KeyR', primary: !st.nearRover && !st.nearLander },
         view, s.roverOut && st.roverFar && { label: 'Call the rover', code: 'KeyF' }, !st.nearLander && { label: 'To the lander', code: 'KeyB' }].filter(Boolean),
-      more: [{ label: 'Tasks', code: 'KeyJ' }, { label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common] };
+      more: [{ label: 'Tasks', code: 'KeyJ' }, { label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, !st.sit && !st.nearSeat && { label: 'Sit (stool)', code: 'KeyX' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common].filter(Boolean) };
     if (st.phase === 'drive') return { ...none, stick: 'Drive', holds: [{ label: 'Brake', code: 'Space' }, { label: 'Boost', code: 'ShiftLeft', toggle: true }],
       actions: [{ label: 'Get out', code: 'KeyE', primary: true }, view, { label: 'To the lander', code: 'KeyB' }], more: [{ label: 'Scan', code: 'KeyQ' }, { label: 'Beam', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, labels, ...common] };
     return none;
@@ -1653,7 +1678,7 @@ function frame(now) {
   const lost = raw / 1000 - dt; if (lost > 0.002 && (!Q.has('shot') || Q.has('catchup'))) catchUp(lost);
   const k = (c) => (keys.has(c) ? 1 : 0);
   if (WORLD.mode === 'surface') {
-    const s = WORLD.surface; advanceSystem(dt); s.setSun(siteSun()); if (s.setSky) s.setSky(siteSky()); if (s.setMeteors) s.setMeteors(skyState.meteors.rate, skyState.meteors.shower);
+    const s = WORLD.surface; advanceSystem(dt + restStep(dt)); s.setSun(siteSun()); if (s.setSky) s.setSky(siteSky()); if (s.setMeteors) s.setMeteors(skyState.meteors.rate, skyState.meteors.shower);
     const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
     const cl = (v) => THREE.MathUtils.clamp(v, -1, 1);
     pollPad(dt);
@@ -1676,6 +1701,7 @@ function frame(now) {
     updateMarkers(); updateMoonMarkers(); spaceMeteors.update(dt, camera.position, skyState.meteors.rate * 0.15, 1, null); updateHUD(); updateDockGuide(); updateStarCard(); missions.frame(null, document.getElementById('mc').hidden); calmHud(`space|${flight.mode}|${flight.target ? flight.target.name : ''}|${flight.view}`); if (maker.gaze(camera)) games.tasks.tick('stars');
   }
   updateLuna(dt); updateAudio();
+  { const sat = WORLD.mode === 'surface' && !!WORLD.surface.st.sit; if (sat !== document.body.classList.contains('seated')) document.body.classList.toggle('seated', sat); } // seated: R rests (the play button steps aside)
   { const P = pipeline(); P.r.info.autoReset = false; P.r.info.reset(); P.composer.render(dt); }
   if (Q.has('debug') && WORLD.mode === 'surface' && (frameN = (frameN || 0) + 1) % 10 === 0) { const L = WORLD.surface.st.lander; console.log('LND', WORLD.surface.st.phase, L.agl.toFixed(1), L.vel.toArray().map((v) => v.toFixed(1)).join(','), L.thrust.toFixed(2), L.landed, L.contact, L.msg); }
   if (Q.has('debug') && WORLD.mode === 'space' && (frameN = (typeof frameN === 'number' ? frameN : 0) + 1) % 2 === 0) console.log('DBG', flight.mode, flight.t.toFixed(2), thrust.main.toFixed(2), thrust.torque.toArray().map((v) => v.toFixed(2)).join(','), thrust.force.toArray().map((v) => v.toFixed(2)).join(','), (ship.mesh.userData.jets || []).length, (ship.mesh.userData.jets || []).map((j) => j.f.material.opacity.toFixed(1)).join(''));
