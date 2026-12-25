@@ -7,7 +7,7 @@ const STEPS = [
   ['Flying', 'Click a world (or its marker) to set a course and the ship flies there. Or fly yourself:', [['W S', 'throttle'], ['A D', 'turn'], ['↑ ↓ or drag', 'pitch'], ['1 – 4', 'speed: manoeuvre to warp'], ['Esc', 'cancel the course']]],
   ['Landing', 'In orbit round a world, land on it. The lander comes down by itself; take over any time.', [['G', 'land (in orbit)'], ['Shift', 'settle onto the ground'], ['E', 'step outside'], ['T', 'leave the planet']]],
   ['On foot', 'Every world has places to find: their names float over them (M hides the labels).', [['W A S D', 'walk · Shift runs'], ['Space', 'jump · again: jetpack'], ['E', 'drive the rover · board the lander'], ['Q', 'scan what is in view'], ['C', 'first or third person']]],
-  ['Things to do', 'Cricket on the Ground and penalties in the Grand Arena (both on The Arena), a quiz at most places, and a journal of tasks.', [['R', 'play what is here'], ['J', 'the journal of tasks'], ['I', 'read more about the place you are at']]],
+  ['Things to do', 'Cricket on the Ground and penalties in the Grand Arena (both on The Arena), a quiz at most places, a journal of tasks, and a short mission on each world that Luna guides you through.', [['R', 'play what is here'], ['J', 'the journal: tasks and missions'], ['I', 'read more about the place you are at']]],
   ['Any time', 'The help sheet has every key, and you can change them there.', [['?', 'every key · change keys'], ['N', 'sound: vacuum, ambience, music, off'], ['L', 'Luna, your companion'], ['P', 'graphics level']]],
 ];
 

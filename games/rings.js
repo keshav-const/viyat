@@ -144,7 +144,7 @@ export function createRings({ toast, onTask = () => {}, blocked = () => false })
   return {
     get active() { return !!st && st.phase !== 'done'; },
     here(s) { if (!s || s.st.phase !== 'walk' || !COURSES[s.key] || (st && st.phase !== 'done')) return null; const [x, z] = COURSES[s.key].pad; return Math.hypot(s.st.pos.x - x, s.st.pos.z - z) < 5 ? ['rings', 'Jetpack rings · R'] : null; },
-    start, stop,
+    start, stop, pad: (k) => COURSES[k] && COURSES[k].pad, // [x, z] of a world's pad (missions point at it)
     frame(dt, s) { S = s; if (!C || C.scene !== s.scene) build(s); update(dt, s); },
     leave() { stop(); if (C) { C.root.removeFromParent(); C = null; } S = null; },
   };

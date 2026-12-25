@@ -277,8 +277,17 @@ On foot, **R** plays what is where you stand, and **J** opens the journal.
   keys 1-4, fifteen seconds each; the best at each place is kept.
 - **Journal** (`tasks.js`): 28 tasks across the four worlds and between them (visit places, cross a ford, hit a six,
   get lettered, score all five penalties, find the maker's initials in the sky, …), ticked as you do them.
+- **Missions** (`missions.js`): a short story on each world, five or six steps, told by Luna. *The relay is down*
+  (Technova: drive to the antenna mast, scan it, make a part at the Workshop bench, plant a beacon, photograph the
+  mast after dusk), *The keeper's road* (Ekatva: the Fort, an end of archery, a ford, a scan in the Russet forest, a
+  seat in the Amphitheatre), *Opening day* (The Arena: the Ground, an innings, the Pavilion's records, the jetpack
+  rings, a shootout, a wave to the stands) and *First light* (Cosmos: the Observatory, a constellation, the Array, a
+  photo of one of its moons, a course to that moon on the star map, then home to Mission Control). The next stop is
+  an amber pip on the compass and an amber label; a line under the top bar says what to do. The first landing on a
+  world offers its mission once (Accept · J / Later); otherwise start, follow or abandon one in the journal. Each
+  gives a title and a suit stripe to wear (`viyat-missions` in `localStorage`).
 
-Records, quiz bests and tasks live in this browser's `localStorage` (`viyat-rec-*`, `viyat-tasks-*`): the Hall of
+Records, quiz bests, tasks and missions live in this browser's `localStorage` (`viyat-rec-*`, `viyat-tasks-*`, `viyat-missions`): the Hall of
 Fame is yours, not a shared leaderboard (that would need a server).
 
 ## Luna's music

@@ -31,6 +31,7 @@ const save = (k, v) => { try { localStorage.setItem('viyat-tasks-' + k, JSON.str
 export function createTasks({ toast }) {
   const done = new Set(load('done', [])), worlds = new Set(load('worlds', []));
   let right = load('right', 0);
+  const hear = []; let section = null; // hear: whatever wants every report (missions.js); section: drawn above the tasks
   const el = document.createElement('aside'); el.id = 'journal'; el.hidden = true; el.setAttribute('aria-label', 'Tasks');
   document.body.append(el);
   function draw() {
@@ -40,6 +41,7 @@ export function createTasks({ toast }) {
     const x = document.createElement('button'); x.type = 'button'; x.className = 'jn-x'; x.textContent = '×'; x.setAttribute('aria-label', 'Close'); x.addEventListener('click', () => toggle(false)); head.append(x);
     el.append(head);
     const bar = document.createElement('div'); bar.className = 'jn-bar'; bar.innerHTML = '<i></i>'; bar.firstChild.style.width = `${done.size / ALL.length * 100}%`; el.append(bar);
+    if (section) section(el); // the missions (missions.js)
     for (const [, title, list] of TASKS) {
       const h = document.createElement('h4'); h.className = 'mono small'; h.textContent = `${title} · ${list.filter(([id]) => done.has(id)).length}/${list.length}`; el.append(h);
       const ul = document.createElement('ul');
@@ -51,6 +53,7 @@ export function createTasks({ toast }) {
     if (done.size === ALL.length) { const p = document.createElement('p'); p.className = 'serif jn-all'; p.textContent = 'Everything done. Keshav Laddha thanks you for exploring Viyat.'; el.append(p); }
   }
   function tick(id) {
+    for (const f of hear) f(id); // every report, even of a task done before (a mission may want it again)
     if (!NAME[id] || done.has(id)) return; done.add(id); save('done', [...done]);
     toast(`Task done · ${NAME[id]} (${done.size}/${ALL.length})`, { keep: true, ms: 3600 });
     if (!el.hidden) draw();
@@ -58,6 +61,7 @@ export function createTasks({ toast }) {
   function toggle(on = el.hidden) { el.hidden = !on; if (on) draw(); }
   return {
     tick, toggle,
+    on(f) { hear.push(f); }, set section(f) { section = f; }, redraw() { if (!el.hidden) draw(); },
     visit(name) { if (/ford/i.test(name)) tick('ford'); tick('visit:' + name); },
     arrive(key) { if (!['technova', 'ekatva', 'arena', 'cosmos'].includes(key) || worlds.has(key)) return; worlds.add(key); save('worlds', [...worlds]); if (worlds.size >= 4) tick('worlds'); if (!el.hidden) draw(); },
     right() { right++; save('right', right); if (right >= 10) tick('trivia10'); },

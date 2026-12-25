@@ -309,7 +309,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
   function endShootout() {
     st.over = true; K.phase = 'over'; reticle.visible = false;
     const better = records.finishPens({ goals: st.goals, taken: st.taken, streak: st.streak });
-    if (st.goals >= 8) onTask('pens8');
+    if (st.goals >= 8) onTask('pens8'); onTask('pens'); // pens: any shootout taken to the end (for missions)
     $('.ck-end').hidden = false; $('.pn-end-t').textContent = `${st.goals} from ${st.taken}`;
     $('.pn-end-s').textContent = `longest run of goals ${st.streak}${better ? ' · your best shootout' : ` · best ${records.pensBest.goals}`}`;
   }

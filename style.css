@@ -505,3 +505,31 @@ body:not(.photo) #photo-gal { display: none; }
 @media (max-width: 720px) { #photo-gal .pg-grid { grid-template-columns: repeat(2, 1fr); } }
 /* on a timed course (rally, rings) the screen keeps to the course: no key hints, sun panel, place card or help button */
 body.racing #w-hint, body.racing #w-sub, body.racing #sunp, body.racing #w-card, body.racing #w-actions, body.racing #s-markers, body.racing[data-world] #topbar button#btn-help { display: none !important; }
+/* ---------- missions (missions.js): the objective line, Luna's word, the journal's section ---------- */
+#mis-line { position: fixed; right: 32px; top: 84px; z-index: 3; max-width: 420px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 8px; padding: 6px 12px; font-size: 11px; letter-spacing: 0.06em; color: var(--ink); background: rgba(17, 18, 20, 0.72); border-right: 2px solid var(--amber); pointer-events: none; text-align: right; }
+#mis-line[hidden] { display: none; }
+#mis-line .ml-k { flex-basis: 100%; color: var(--amber); font-size: 10px; text-transform: uppercase; letter-spacing: 0.12em; transition: opacity 0.8s ease; }
+#mis-line b { font-weight: 400; color: #fff; } #mis-line .ml-d { color: var(--dim); }
+body.calm #mis-line .ml-k { opacity: 0; max-height: 0; overflow: hidden; }
+#mis-say { position: fixed; right: 32px; bottom: 112px; z-index: 6; width: 320px; background: var(--console); border: 1px solid var(--rule); border-left: 2px solid var(--amber); padding: 10px 14px 12px; animation: pc-in 0.3s ease-out; }
+#mis-say[hidden] { display: none; }
+#mis-say .ms-k { color: var(--amber); text-transform: uppercase; letter-spacing: 0.1em; }
+#mis-say p { margin: 6px 0 0; font-size: 16px; line-height: 1.4; color: var(--ink); }
+#mis-say .ms-b { display: flex; gap: 8px; margin-top: 10px; } #mis-say .ms-b[hidden] { display: none; }
+#mis-say .ms-b button.main { border-color: var(--amber); color: var(--amber); }
+body.photo #mis-line, body.photo #mis-say, body.playing #mis-line, body.playing #mis-say, body.racing #mis-line, body.mapping #mis-line, body.mapping #mis-say, body.inspecting #mis-line { display: none !important; }
+@media (max-width: 1100px) { #mis-line { top: 70px; right: 16px; } #mis-say { right: 16px; bottom: 96px; width: min(320px, calc(100vw - 32px)); } }
+.smk.mis .n { color: var(--amber); } .smk.mis::before { border-color: var(--amber); background: var(--amber); }
+#cmp-pips i.m { width: 9px; height: 9px; margin-left: -4.5px; border-color: var(--amber); background: var(--amber); }
+#journal .ms-cur { border: 1px solid var(--rule); padding: 10px 12px; margin: 4px 0 8px; display: grid; gap: 6px; }
+#journal .ms-cur b { font-weight: 400; font-size: 19px; color: #fff; }
+#journal .ms-cur li.now { color: var(--amber); } #journal .ms-cur li.now::before { border-color: var(--amber); }
+#journal .ms-cur button, #journal .ms-list button { min-height: 26px; padding: 0 10px; justify-self: start; }
+#journal .ms-list li { display: grid; grid-template-columns: 1fr auto; column-gap: 8px; align-items: center; }
+#journal .ms-list li > span:nth-child(2) { grid-column: 1; } #journal .ms-list li button { grid-column: 2; grid-row: 1 / span 2; }
+#journal .ms-rew { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; margin-top: 10px; color: var(--dim); }
+#journal .ms-rew b { color: var(--amber); font-weight: 400; }
+#journal .ms-sw { display: flex; gap: 6px; align-items: center; } #journal .ms-sw button { min-height: 0; width: 16px; height: 16px; padding: 0; border: 1px solid var(--rule); }
+#journal .ms-sw button.on { outline: 1px solid var(--ink); outline-offset: 2px; }
+body:has(#scan-card:not([hidden])) #mis-say { right: 376px; } /* beside a scan's readout, not over it */
+@media (max-width: 1100px) { body:has(#scan-card:not([hidden])) #mis-say { right: 16px; bottom: 360px; } }

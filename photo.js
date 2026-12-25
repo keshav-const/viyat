@@ -10,7 +10,7 @@ const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]') 
 const slug = (s) => String(s || '').toLowerCase().replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'somewhere';
 const pad = (n) => String(n).padStart(2, '0');
 
-export function createPhoto({ renderNow, info, toast }) {
+export function createPhoto({ renderNow, info, toast, onSave = () => {} }) {
   // renderNow(): draws the frame and returns the WebGL canvas; info(): { world, place, local ('14:32'), date (Date) }
   const bar = document.createElement('div'); bar.id = 'photo-bar'; bar.className = 'mono';
   bar.innerHTML = '<button type="button" data-a="save">Save photo · Enter</button><button type="button" data-a="gal">Photos</button><span class="small dim">O or Esc to leave</span>';
@@ -62,7 +62,7 @@ export function createPhoto({ renderNow, info, toast }) {
     let r; try { r = compose(); } catch (e) { toast('Could not save the photo'); return null; }
     const { c, I } = r, file = name(I), url = c.toDataURL('image/png');
     const a = document.createElement('a'); a.href = url; a.download = file; document.body.append(a); a.click(); a.remove();
-    remember(c, I); toast(`Saved · ${file}`, { keep: true, ms: 2600 });
+    remember(c, I); toast(`Saved · ${file}`, { keep: true, ms: 2600 }); onSave(I);
     return { file, url, w: c.width, h: c.height };
   }
   function showGallery(on = gal.hidden) {

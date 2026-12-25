@@ -4,7 +4,7 @@
 // counter-rotation, arm swing, a low-gravity lope, jump and landing poses, idle breathing and sitting.
 //
 // API (used by surface.js):
-//   buildAstronaut() -> a { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, visor, visorC, gait }
+//   buildAstronaut() -> a { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, accent, visor, visorC, gait }
 //   poseAstronaut(a, { speed, onGround, vy, g, dt, t, sit })   speed: real horizontal m/s; g: gravity in g;
 //                                                               sit: 0..1 blend into the seated pose (root at the seat top)
 //   seatAstronaut(a, steer, dt)                                 in the rover's driving seat
@@ -173,7 +173,7 @@ export function buildAstronaut() {
   // lights for the dark: helmet lamps
   const spot = new THREE.SpotLight(0xfff2e0, 0, 40, 0.5, 0.5, 1.5); spot.position.set(0, 0.27, -0.12); spot.target.position.set(0, -0.6, -4); head.add(spot, spot.target);
   mergeStatic(root, new Set(lamps));
-  const a = { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, visor, visorC: C.clone(), t: 0 };
+  const a = { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, accent, visor, visorC: C.clone(), t: 0 };
   a.gait = { phase: 0, airT: 0, airK: 0, landT: 0, lead: 1, yawPrev: null, roll: 0, speed: 0, bound: 0, vy0: 1, lastVy: 0, bob: 0, init: false };
   a.P = { cur: {}, g: {}, air: {}, sit: {} };
   return a;

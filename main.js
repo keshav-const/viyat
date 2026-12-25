@@ -24,6 +24,7 @@ import { createMoons } from './moons.js';
 import { skyNow, moonTonight, skyTonight, meteorActivity, createMeteors } from './sky.js';
 import { createStarMap } from './starmap.js';
 import { createPhoto } from './photo.js';
+import { createMissions } from './missions.js';
 
 const Q = new URLSearchParams(location.search);
 const KM = 6; // display km per world unit (distances are compressed)
@@ -133,6 +134,9 @@ const sky = new THREE.Group(); scene.add(sky);
 // the games (cricket on the Ground, penalties in the Grand Arena, a quiz at each place) and the journal of tasks (J)
 const tutorial = createTutorial(); // made first, so while it is open it has the keys before anything else
 const games = createGames({ toast });
+// missions (missions.js): a story a world, told by Luna; the reward stripe goes on the suit's accent colour
+const wearStripe = (c) => { const a = WORLD.surface && WORLD.surface.astro; if (a && a.accent) a.accent.color.set(c || 0xc8372a); };
+const missions = createMissions({ toast, tasks: games.tasks, padOf: games.padOf, wear: wearStripe });
 const maker = installMaker({ sky, toast, onCredits: () => games.tasks.tick('credits') });
 
 // ---------- planet maps: each surface is rendered once into cube maps, then only sampled ----------
@@ -325,6 +329,7 @@ const corridorPoint = () => BERTH.pos.clone().addScaledVector(BERTH.dir, CORRIDO
 const DOCKING = ['docked', 'undock', 'dockAlign', 'dockApproach'];
 
 function setCourse(b) {
+  missions.event('course', { key: b.key, moon: !!b.moon });
   if (flight.mode === 'docked' || flight.mode === 'undock') { if (b.key === 'station') return; flight.pending = b; if (flight.mode === 'docked') startUndock(); markSel(b); return; }
   if (ship.level === 0) setLevel(1); // a journey always runs at Cruise or faster
   flight.target = b; beginTravel(b, false); markSel(b);
@@ -449,11 +454,11 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyR' && !e.repeat && s.st.phase === 'walk') { games.play(s, s.st.poi); return; } // play what is here
     if (e.code === 'KeyI' && !e.repeat) { cardOpen = !cardOpen; calmAt = performance.now(); return; } // read more about the place
     if (e.code === 'KeyF' && !e.repeat) summonRover();
-    if (e.code === 'KeyX' && !e.repeat) s.sit(); // sit on a seat nearby, or get up
+    if (e.code === 'KeyX' && !e.repeat && s.sit() && s.st.sit) missions.event('sit', { at: s.st.poi && s.st.poi.name }); // sit on a seat nearby, or get up
     if (e.code === 'KeyH' && !e.repeat) s.lights(); // helmet lamp level, or the rover's beam
     if (e.code === 'KeyQ' && !e.repeat) s.scan(); // read what is in the middle of the view, ping the places round you
-    if (e.code === 'KeyZ' && !e.repeat) s.wave();
-    if (e.code === 'KeyG' && !e.repeat) s.beacon(); // plant a beacon, or pick up the one you stand at
+    if (e.code === 'KeyZ' && !e.repeat && s.wave()) missions.event('wave', { at: s.st.poi && s.st.poi.name });
+    if (e.code === 'KeyG' && !e.repeat) { const n = s.beacons.length; s.beacon(); if (s.beacons.length > n) missions.event('beacon', { at: s.st.poi && s.st.poi.name }); } // plant a beacon, or pick up the one you stand at
     if (e.code === 'KeyO' && !e.repeat) { document.body.classList.toggle('photo'); if (document.body.classList.contains('photo')) toast('Photo mode · O or Esc to leave', { keep: true, ms: 2200 }); } // photo mode: only the picture
     if (e.code === 'Escape' && document.body.classList.contains('photo')) document.body.classList.remove('photo');
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && document.body.classList.contains('photo')) { photo.save(); return; } // save the picture
@@ -885,7 +890,7 @@ async function enterSurface(b) {
   await fade(1, 450);
   scene.remove(WORLD.lander); WORLD.lander = null;
   const surface = prepareSurface(b); WORLD.next = null;
-  WORLD.surface = surface;
+  WORLD.surface = surface; wearStripe(missions.stripe);
   WORLD.mode = 'surface'; document.body.dataset.world = 'surface'; ground.pass.scene = surface.scene; ground.pass.camera = surface.camera; surface.resize();
   // usually ready by now; on a slower machine say what is happening
   const slow = setTimeout(() => showLoading(`Descending to ${b.name} · the ground is coming into view`), 400);
@@ -928,7 +933,7 @@ async function enterInterior() {
     vessel: [['Design', DESIGNS[ship.design].name], ['Dock', 'Hard-docked', true], ['Berth', 'K.№ 01'], ['Propellant', '100%'], ['Lander', 'Stowed']],
     dest: BODIES.map((b) => [b.name, `${b.g} g · ${b.what}`]).concat([['The Star', 'Orbit only']]),
   });
-  WORLD.mode = 'interior'; document.body.dataset.world = 'interior'; setActive(WORLD.interior.scene, WORLD.interior.camera); WORLD.interior.resize();
+  WORLD.mode = 'interior'; document.body.dataset.world = 'interior'; setActive(WORLD.interior.scene, WORLD.interior.camera); WORLD.interior.resize(); missions.event('interior');
   await fade(0, 800); WORLD.busy = false;
 }
 async function leaveInterior() {
@@ -993,6 +998,7 @@ function updateWorldHUD() {
   }
   calmHud(`${WORLD.mode}|${WORLD.mode === 'surface' && WORLD.surface.st ? WORLD.surface.st.phase : ''}|${poi ? poi.name : ''}|${worldEls.p.textContent}`);
   if (WORLD.mode === 'surface') games.hud(WORLD.surface, poi); // the R button, and places ticked in the journal
+  missions.frame(WORLD.mode === 'surface' ? WORLD.surface : null);
   updateSurfaceLabels(); updateScan(); updateCompass(); updateRoverHud(); updatePlanetCard(); watchMessages();
 }
 // sunset and sunrise at the landing site, counted down; the dial shows the sun's way through the day or the night
@@ -1043,7 +1049,7 @@ function updateScan() {
   const s = WORLD.mode === 'surface' ? WORLD.surface : null, sc = s && s.st.scan;
   scanEls.ring.hidden = !sc || !!sc.result;
   const r = sc && sc.result; scanEls.card.hidden = !r;
-  if (r && scanShown !== r) { scanShown = r;
+  if (r && scanShown !== r) { scanShown = r; missions.event('scan', { place: r.place && r.place.name, at: s.st.poi && s.st.poi.name });
     const KIND = { Structure: 'Structure', Ground: 'Ground', Tree: 'Tree', Rock: 'Rock', Water: 'Water', Sky: 'Open sky' };
     scanEls.k.textContent = 'Scan · ' + KIND[r.kind];
     scanEls.t.textContent = r.place ? r.place.name : r.kind === 'Ground' ? 'Bare ground' : r.kind === 'Sky' ? 'Nothing within 400 m' : KIND[r.kind];
@@ -1072,15 +1078,15 @@ function updateCompass() {
   const PX = 3, W = cmp.el.firstElementChild.clientWidth || 360;
   s.camera.getWorldDirection(_cf); const head = ((Math.atan2(_cf.x, -_cf.z) * 180 / Math.PI) + 360) % 360; // north is -z, east +x
   const off = W / 2 - (head + 180) * PX; cmp.tape.style.transform = `translateX(${off.toFixed(1)}px)`;
-  const here = s.here, list = s.labels(); let best = null, n = 0;
+  const here = s.here, list = withMission(s); let best = null, n = 0;
   for (const L of list) {
     const dx = L.pos.x - here.x, dz = L.pos.z - here.z, dist = Math.hypot(dx, dz); if (dist < 2) continue;
     let rel = ((Math.atan2(dx, -dz) * 180 / Math.PI) - head + 540) % 360 - 180; if (Math.abs(rel) > 62) continue;
     let p = cmp.pool[n]; if (!p) { p = cmp.pool[n] = document.createElement('i'); cmp.pips.append(p); } n++;
     p.style.display = ''; p.style.left = (W / 2 + rel * PX).toFixed(1) + 'px';
     const bc = L.beacon ? (s.beacons.find((b) => b.name === L.name) || {}).lamp : null;
-    p.className = L.beacon ? 'b' : L.lander ? 'l' : ''; p.style.background = bc ? '#' + bc.userData.tint.getHexString() : '';
-    if (Math.abs(rel) < 6 && (!best || Math.abs(rel) < best.r)) best = { r: Math.abs(rel), name: L.name, d: dist };
+    p.className = L.mission ? 'm' : L.beacon ? 'b' : L.lander ? 'l' : ''; p.style.background = bc ? '#' + bc.userData.tint.getHexString() : '';
+    if (Math.abs(rel) < 6 && !L.far && (!best || Math.abs(rel) < best.r)) best = { r: Math.abs(rel), name: L.name, d: dist };
   }
   for (let i = n; i < cmp.pool.length; i++) cmp.pool[i].style.display = 'none';
   cmp.pips.style.transform = '';
@@ -1146,7 +1152,7 @@ function updatePlanetCard() {
   const landed = s.st.phase === 'walk' || s.st.phase === 'drive' || (s.st.phase === 'pilot' && s.st.lander && s.st.lander.landed);
   if (!pc.shown && landed && !WORLD.busy && !s.loading) { // once the ground has streamed in and the fade is over
     const b = BODIES.find((x) => x.key === s.key) || (WORLD.site && WORLD.site.body); if (!b) return;
-    pc.shown = true; pc.t = performance.now(); games.tasks.arrive(b.key);
+    pc.shown = true; pc.t = performance.now(); games.tasks.arrive(b.key); missions.arrive(b.key);
     const [title, text] = INFO[b.key](), deg = (r) => `${Math.round(Math.abs(r) * 180 / Math.PI)}°`, min = (sec) => sec >= 7200 ? `${+(sec / 3600).toFixed(1)} h` : `${Math.round(sec / 60)} min`;
     setText(document.getElementById('pc-k'), `Arrived · ${b.what}`);
     setText(document.getElementById('pc-t'), title);
@@ -1157,7 +1163,9 @@ function updatePlanetCard() {
   }
   if (!pc.el.hidden && (s.st.phase === 'drive' || s.st.phase === 'ascent' || performance.now() - pc.t > 12000)) hidePlanetCard();
 }
-// labels over the places on a surface, with their distance
+// labels over the places on a surface, with their distance; the mission's next stop is marked (or added, when it is
+// not a place: the rings pad, a moon in the sky)
+function withMission(s) { const list = s.labels(), m = missions.label(s); if (m) { const x = list.find((l) => l.name === m.name); if (x) x.mission = true; else list.push(m); } return list; }
 const sBox = document.getElementById('s-markers'); const sEls = new Map();
 function updateSurfaceLabels() {
   const s = WORLD.mode === 'surface' ? WORLD.surface : null;
@@ -1167,12 +1175,12 @@ function updateSurfaceLabels() {
   const now = performance.now();
   if (!sBox._r || now - sBox._t > 500) { sBox._t = now; sBox._r = ['world', 'w-card', 'topbar', 'luna', 'w-actions', 'compass'].map((id) => document.getElementById(id)).filter((e) => e && e.offsetParent !== null).map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0); }
   const list = [];
-  for (const l of s.labels()) {
+  for (const l of withMission(s)) {
     let el = sEls.get(l.name); if (!el) { el = document.createElement('div'); el.className = 'smk'; el.innerHTML = '<span class="n"></span><span class="d"></span>'; sBox.appendChild(el); sEls.set(l.name, el); el.querySelector('.n').textContent = l.name; }
-    seen.add(l.name);
+    seen.add(l.name); el.classList.toggle('mis', !!l.mission);
     const v = l.pos.clone().project(cam); const d = from.distanceTo(l.pos);
-    if (!(v.z < 1 && v.z > -1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && d > 30)) { el.style.display = 'none'; continue; }
-    list.push({ el, d, x: Math.min(w - 64, Math.max(64, (v.x * 0.5 + 0.5) * w)), y: (-v.y * 0.5 + 0.5) * h });
+    if (!(v.z < 1 && v.z > -1 && Math.abs(v.x) < 1.05 && Math.abs(v.y) < 1.05 && (d > 30 || l.far))) { el.style.display = 'none'; continue; }
+    list.push({ el, d, far: l.far, x: Math.min(w - 64, Math.max(64, (v.x * 0.5 + 0.5) * w)), y: (-v.y * 0.5 + 0.5) * h });
   }
   list.sort((a, b) => a.d - b.d); const put = []; // nearest first; a farther label that would sit on a nearer one moves below it
   for (const L of list) {
@@ -1181,7 +1189,7 @@ function updateSurfaceLabels() {
     if (over || L.y > h - 40) { L.el.style.display = 'none'; continue; }
     put.push(L); L.el.style.display = 'flex';
     L.el.style.transform = `translate(${L.x.toFixed(1)}px, ${L.y.toFixed(1)}px)`;
-    setText(L.el.querySelector('.d'), L.d > 1000 ? (L.d / 1000).toFixed(1) + ' km' : Math.round(L.d) + ' m');
+    setText(L.el.querySelector('.d'), L.far ? 'in the sky' : L.d > 1000 ? (L.d / 1000).toFixed(1) + ' km' : Math.round(L.d) + ' m');
   }
   for (const [k, el] of sEls) if (!seen.has(k)) el.style.display = 'none';
 }
@@ -1560,14 +1568,22 @@ function localTime() { // the sun's hour angle at the site: 12:00 when it is hig
   const h = ((12 + Math.atan2(-sp.dot(E), sp.dot(upp)) / Math.PI * 12) % 24 + 24) % 24, mins = Math.floor(h * 60) % 1440;
   return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
 }
-const photo = createPhoto({ toast,
+const photo = createPhoto({ toast, onSave: (I) => photoTaken(I),
   renderNow: () => { const P = pipeline(); P.composer.render(0); return P.r.domElement; },
   info: () => { const s = WORLD.surface, st = s && s.st, here = st && (st.phase === 'walk' ? st.pos : s.camera.position);
     let place = st && st.poi ? st.poi.name : null;
     if (!place && s && here) { let bd = Infinity; for (const q of s.pois) { const d = Math.hypot(q.x - here.x, q.z - here.z) - q.r; if (d < bd) { bd = d; place = d < 250 ? `Near ${q.name.replace(/^The /, 'the ')}` : 'Open ground'; } } }
     return { world: s ? s.W.name : 'Space', place: place || 'Open ground', local: localTime(), date: new Date(skyNow()) }; } });
+// a photo for a mission: the place nearest the camera, whether it is dark, and this world's moons within the frame
+function photoTaken(I) {
+  const s = WORLD.surface; if (!s) return;
+  const c = s.camera.position; let nearP = null, bd = Infinity; for (const q of s.pois) { const d = Math.hypot(q.x - c.x, q.z - c.z) - q.r; if (d < bd) { bd = d; nearP = d < 150 ? q.name : null; } }
+  s.camera.getWorldDirection(_cf); const fov = THREE.MathUtils.degToRad(s.camera.fov) * 0.5 * 1.1;
+  const inView = (s.sky || []).filter((b) => b.moon && b.dir[1] > 0 && _cf.angleTo(new THREE.Vector3(...b.dir)) < fov).map((b) => b.name);
+  missions.event('photo', { at: s.st.poi && s.st.poi.name, near: nearP, night: s.night > 0.3, moons: inView });
+}
 if (Q.has('shot')) window.viyatPhoto = photo; // test aid
-if (Q.has('shot')) window.__dbg = { sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, moons, camera, get world() { return WORLD; }, get pipe() { return pipeline(); }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
+if (Q.has('shot')) window.__dbg = { sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, moons, camera, get world() { return WORLD; }, missions, games, get pipe() { return pipeline(); }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
 setLevel(1); applyLuna(); updateGfxLabel();
 // ---------- touch: the controls on screen follow what you are doing ----------
 const touchAxes = { x: 0, y: 0 };
@@ -1657,7 +1673,7 @@ function frame(now) {
     step(dt); measureThrust(dt); updateSeparation(dt); updateCamera(dt); updateStreaks(dt, ship.speed, flight.warp);
     animateVessel(ship.mesh, thrust.main, thrust.torque, thrust.force, clock.value, flight.warp);
     adaptToStar(camera.position);
-    updateMarkers(); updateMoonMarkers(); spaceMeteors.update(dt, camera.position, skyState.meteors.rate * 0.15, 1, null); updateHUD(); updateDockGuide(); updateStarCard(); calmHud(`space|${flight.mode}|${flight.target ? flight.target.name : ''}|${flight.view}`); if (maker.gaze(camera)) games.tasks.tick('stars');
+    updateMarkers(); updateMoonMarkers(); spaceMeteors.update(dt, camera.position, skyState.meteors.rate * 0.15, 1, null); updateHUD(); updateDockGuide(); updateStarCard(); missions.frame(null, document.getElementById('mc').hidden); calmHud(`space|${flight.mode}|${flight.target ? flight.target.name : ''}|${flight.view}`); if (maker.gaze(camera)) games.tasks.tick('stars');
   }
   updateLuna(dt); updateAudio();
   { const P = pipeline(); P.r.info.autoReset = false; P.r.info.reset(); P.composer.render(dt); }

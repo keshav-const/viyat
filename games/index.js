@@ -76,7 +76,7 @@ export function createGames({ toast }) {
     if (poi) tasks.visit(poi.name);
   }
   return {
-    tasks, play, hud, idle, here,
+    tasks, play, hud, idle, here, padOf: (k) => rings.pad(k),
     frame(dt, s) { if (cricket.active) cricket.frame(dt, s); if (pens.active) pens.frame(dt, s); for (const g of mine) if (g.active) g.frame(dt, s); for (const g of courses) g.frame(dt, s);
       document.body.classList.toggle('racing', courses.some((g) => g.active)); }, // a run on a course keeps the screen to the essentials
     leave() { cricket.stop(); pens.stop(); quiz.stop(); for (const g of mine) g.stop(); for (const g of courses) g.leave(); closePick(); }, // leaving the surface ends any game
