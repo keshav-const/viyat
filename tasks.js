@@ -37,7 +37,7 @@ export function createTasks({ toast }) {
   function draw() {
     el.textContent = '';
     const head = document.createElement('div'); head.className = 'jn-head';
-    head.innerHTML = `<span class="mono dim small">Journal · J</span><b class="mono"></b>`; head.querySelector('b').textContent = `${done.size} / ${ALL.length}`;
+    head.innerHTML = `<span class="mono dim small">Journal<span class="kb-only"> · J</span></span><b class="mono"></b>`; head.querySelector('b').textContent = `${done.size} / ${ALL.length}`;
     const x = document.createElement('button'); x.type = 'button'; x.className = 'jn-x'; x.textContent = '×'; x.setAttribute('aria-label', 'Close'); x.addEventListener('click', () => toggle(false)); head.append(x);
     el.append(head);
     const bar = document.createElement('div'); bar.className = 'jn-bar'; bar.innerHTML = '<i></i>'; bar.firstChild.style.width = `${done.size / ALL.length * 100}%`; el.append(bar);
@@ -49,7 +49,7 @@ export function createTasks({ toast }) {
         if (id === 'worlds' && !done.has(id)) li.textContent += ` (${worlds.size}/4)`; if (id === 'trivia10' && !done.has(id)) li.textContent += ` (${Math.min(right, 10)}/10)`; ul.append(li); }
       el.append(ul);
     }
-    const tip = document.createElement('p'); tip.className = 'mono dim small'; tip.textContent = 'R at a place: its game or quiz. Places tick themselves when you walk in.'; el.append(tip);
+    const tip = document.createElement('p'); tip.className = 'mono dim small'; tip.innerHTML = '<span class="kb-only">R at a place: its game or quiz.</span><span class="tc-only">At a place, the amber button plays its game or quiz.</span> Places tick themselves when you walk in.'; el.append(tip);
     if (done.size === ALL.length) { const p = document.createElement('p'); p.className = 'serif jn-all'; p.textContent = 'Everything done. Keshav Laddha thanks you for exploring Viyat.'; el.append(p); }
   }
   function tick(id) {

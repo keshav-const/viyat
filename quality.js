@@ -23,10 +23,11 @@ const ORDER = ['low', 'medium', 'high'];
 function guess() {
   const touch = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
   if (touch || /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)) return 'low';
+  const coarse = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches; // a large tablet: never more than medium
   let gpu = '';
   try { const gl = document.createElement('canvas').getContext('webgl2'); const ext = gl && gl.getExtension('WEBGL_debug_renderer_info'); gpu = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : ''; gl?.getExtension('WEBGL_lose_context')?.loseContext(); } catch (e) { /* unknown */ }
   if (/Intel|Mali|Adreno|PowerVR|SwiftShader|llvmpipe/i.test(gpu)) return 'low';
-  if (/RTX|Radeon RX|GeForce GTX 1[0-9]{3}|M[1-9] (Pro|Max|Ultra)/i.test(gpu)) return 'high';
+  if (/RTX|Radeon RX|GeForce GTX 1[0-9]{3}|M[1-9] (Pro|Max|Ultra)/i.test(gpu) && !coarse) return 'high';
   return 'medium';
 }
 

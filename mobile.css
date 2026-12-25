@@ -1,0 +1,272 @@
+/* Viyat · designed and built by Keshav Laddha (github.com/keshav-const). MIT licence: keep this notice in copies.
+   Phones, tablets and every screen size: loaded after style.css. body.touch is set by touch.js on a touch screen.
+   Zones on a touch screen: the title top left, the chips top right, the stick bottom left, the round buttons bottom
+   right; cards (the planet, Luna's word, a scan, the place, the real sky) get one slot of their own that no control
+   sits under, and only the most pressing one shows at a time. */
+
+:root { --st: env(safe-area-inset-top, 0px); --sr: env(safe-area-inset-right, 0px); --sb: env(safe-area-inset-bottom, 0px); --sl: env(safe-area-inset-left, 0px); }
+.tc-only { display: none; }
+body.touch .tc-only { display: inline; }
+body.touch .kb-only { display: none; }
+
+/* ---------- every screen: nothing cut off when the window is short ---------- */
+#mc { overflow-y: auto; }
+@media (max-height: 640px) {
+  #mc { align-items: flex-start; padding-top: calc(16px + var(--st)); padding-bottom: calc(16px + var(--sb)); }
+  .mc-inner { gap: 10px; } .mc-inner h2 { font-size: 40px; } .mc-inner p { font-size: 15px; }
+  #designs { display: grid; grid-template-columns: repeat(3, 1fr); } #designs button { padding: 8px 10px; font-size: 12px; } #designs button b { font-size: 17px; }
+}
+@media (max-height: 640px) and (max-width: 560px) { #designs { grid-template-columns: 1fr; } }
+@media (max-height: 640px) and (min-width: 761px) { body:not(.touch) #mc { padding-top: 84px; } } /* (clear of the top bar) */
+#state span { text-shadow: 0 1px 10px rgba(0,0,0,0.55), 0 0 2px rgba(0,0,0,0.5); }
+body.touch .levels button { background: rgba(11,11,12,0.5); }
+#help { align-items: start; }
+#help .help-in { margin: auto 0; }
+#quiz { overflow-y: auto; }
+#tutorial { overflow-y: auto; }
+#tutorial .tut-in { margin: auto 0; }
+#sky-card, #journal, #planet-card, #mis-say, #scan-card { overscroll-behavior: contain; }
+
+/* ---------- large screens: the HUD grows with the screen ---------- */
+@media (min-width: 1800px) and (min-height: 1000px) {
+  #state, #world, #topbar, #speed, #inspect, #luna, #w-card, #scan-card, #planet-card, #mis-say, #mis-line, #sky-card, #star-card, #compass, #rover-hud, #toasts, #journal, #hints, #photo-bar, #fuel, #dockguide { zoom: 1.15; }
+}
+@media (min-width: 2300px) and (min-height: 1300px) {
+  #state, #world, #topbar, #speed, #inspect, #luna, #w-card, #scan-card, #planet-card, #mis-say, #mis-line, #sky-card, #star-card, #compass, #rover-hud, #toasts, #journal, #hints, #photo-bar, #fuel, #dockguide { zoom: 1.35; }
+  #help .help-in, #tutorial .tut-in, .gamehud .tut, #quiz .qz-in, #starmap .sm-head, #starmap .sm-card, #g-pick { zoom: 1.25; }
+}
+
+/* =====================================================================================================
+   touch screens (phones and tablets)
+   ===================================================================================================== */
+body.touch .small, body.touch .mono.small { font-size: 11px; }
+body.touch button { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+body.touch #touch .t-acts button, body.touch #touch .t-more button { min-height: 44px; font-size: 11px; padding: 0 12px; }
+body.touch #touch .t-lab { font-size: 10px; }
+body.touch #touch .t-pad button { font-size: 11px; }
+body.touch .levels button, body.touch .levels button span { font-size: 10.5px; }
+body.touch #inspect .subjects button { font-size: 10.5px; }
+body.touch #rover-hud .rh-flags i { font-size: 10px; }
+body.touch .gamehud { touch-action: none; }
+/* markers in space: a bigger place to tap than the bracket drawn */
+body.touch .mk::after { content: ''; position: absolute; inset: -14px; }
+body.touch .mk.mmk::after { display: none; }
+
+/* the menu (···): never taller than the screen, in columns when it is long */
+body.touch #touch .t-more { max-height: calc(100vh - 72px - var(--st) - var(--sb)); overflow-y: auto; overscroll-behavior: contain; display: grid; grid-template-columns: repeat(2, minmax(140px, 1fr)); grid-auto-rows: min-content; background: rgba(11,11,12,0.88); padding: 6px; border: 1px solid var(--rule); }
+body.touch #touch .t-more button { background: rgba(17,18,20,0.92); }
+body.t-menu #touch { z-index: 9; }
+
+/* close buttons a finger can hit */
+body.touch #pc-x, body.touch #skc-x, body.touch #journal .jn-x, body.touch .lp-x { width: 44px; height: 44px; font-size: 22px; }
+body.touch #pc-x { right: 0; top: 0; }
+body.touch #skc-x { right: 0; top: 0; }
+body:not(.touch) .lp-x { display: none; }
+.lp-x { min-height: 0; padding: 0; border: 0; color: var(--dim); margin-left: 8px; }
+
+/* the stick zone never takes a tap meant for a card, the journal or a menu: those sit above it */
+body.touch #planet-card, body.touch #mis-say, body.touch #scan-card, body.touch #sky-card, body.touch #star-card, body.touch #w-card, body.touch #photo-bar { z-index: 7; }
+
+/* ---- the card slot (tablets: right side, under the chips and the objective, above the round buttons) ---- */
+body.touch #planet-card, body.touch #mis-say, body.touch #scan-card, body.touch #sky-card, body.touch #star-card, body.touch #w-card {
+  left: auto; right: calc(16px + var(--sr)); top: calc(150px + var(--st)); bottom: auto; transform: none;
+  width: min(340px, calc(100vw - 32px)); max-height: calc(100vh - 150px - 300px - var(--st) - var(--sb)); min-height: 0; overflow-y: auto; }
+/* one card at a time: an offer, then a scan, then Luna's word, then the planet, then the place */
+body.touch:has(#mis-say:not([hidden]) .ms-b:not([hidden])) #scan-card,
+body.touch:has(#scan-card:not([hidden])) #mis-say:not(:has(.ms-b:not([hidden]))),
+body.touch:has(#mis-say:not([hidden])) #planet-card, body.touch:has(#scan-card:not([hidden])) #planet-card,
+body.touch:has(#mis-say:not([hidden])) #w-card, body.touch:has(#scan-card:not([hidden])) #w-card, body.touch:has(#planet-card:not([hidden])) #w-card,
+body.touch:has(#sky-card:not([hidden])) #w-card, body.touch:has(#sky-card:not([hidden])) #planet-card, body.touch:has(#sky-card:not([hidden])) #scan-card,
+body.touch:has(#journal:not([hidden])) #w-card, body.touch:has(#journal:not([hidden])) #mis-line, body.touch:has(#journal:not([hidden])) #mis-say:not(:has(.ms-b:not([hidden]))),
+body.touch:has(#journal:not([hidden])) #planet-card, body.touch:has(#journal:not([hidden])) #scan-card { display: none !important; }
+body.touch #planet-card h3, body.touch #scan-card h3, body.touch #w-card h3 { font-size: 22px; margin: 4px 0 6px; }
+body.touch #planet-card dl, body.touch #scan-card dl { gap: 3px 12px; }
+body.touch #mis-say p { font-size: 15px; }
+body.touch #w-card p { font-size: 15px; }
+/* the objective line: top right, under the chips */
+body.touch #mis-line { top: calc(68px + var(--st)); right: calc(16px + var(--sr)); max-width: min(420px, 46vw); }
+
+/* the title, top left */
+body.touch #state, body.touch #world { left: calc(16px + var(--sl)); top: calc(16px + var(--st)); }
+body.touch #speed { left: calc(16px + var(--sl)); }
+body.touch #world { max-width: 46vw; }
+body.touch #w-sub { white-space: normal; line-height: 1.5; }
+
+/* toasts sit under the chips, and wrap */
+body.touch #toasts { top: calc(64px + var(--st)); max-width: calc(100vw - 32px); }
+body.touch #toasts div { white-space: normal; text-align: center; }
+
+/* the games */
+body.touch .gamehud .ck-hint { display: none; }
+#g-touch { position: fixed; right: calc(12px + var(--sr)); bottom: calc(16px + var(--sb)); z-index: 26; display: flex; flex-direction: column-reverse; align-items: stretch; gap: 8px; }
+#g-touch[hidden], #g-touch-hint[hidden] { display: none; }
+#g-touch button { min-height: 52px; min-width: 104px; padding: 0 16px; font-size: 12px; background: rgba(11,11,12,0.72); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#g-touch button:last-child { border-color: var(--amber); color: var(--amber); }
+#g-touch button.on { background: rgba(255,178,0,0.2); border-color: var(--amber); color: var(--amber); }
+#g-touch-hint { position: fixed; left: 50%; bottom: calc(16px + var(--sb)); transform: translateX(-50%); z-index: 13; max-width: calc(100vw - 2 * 150px); text-align: center; color: var(--ink); background: rgba(17,18,20,0.78); padding: 7px 12px; line-height: 1.5; pointer-events: none; }
+body.touch #g-pick { bottom: auto; top: 50%; transform: translate(-50%, -50%); width: min(360px, calc(100vw - 32px)); }
+body.touch #g-pick kbd, body.touch #quiz .qz-opt kbd { display: none; }
+body.touch #quiz .qz-opt { min-height: 52px; font-size: 14px; }
+body.touch .coursehud .cs-hint { display: none; }
+/* a game that takes the camera has the whole screen: no stick, no chips (its own buttons are on the right) */
+body.playing #touch, body:has(#quiz:not([hidden])) #touch { display: none !important; }
+/* a course run keeps the stick and the round buttons, nothing else */
+body.racing #touch .t-acts, body.racing #touch .t-use, body.racing #touch .t-more { display: none !important; }
+/* a timed course on a touch screen: the stick and the round buttons stay; its panel and its buttons go top left */
+body.touch.racing #world, body.touch.racing #mis-say, body.touch.racing #w-card, body.touch.racing #planet-card,
+body.touch.racing #scan-card { display: none !important; }
+body.touch .coursehud .cs-panel { left: calc(14px + var(--sl)); right: auto; top: calc(10px + var(--st)); width: 200px; padding: 8px 12px 9px; }
+body.touch .coursehud .cs-t { font-size: 24px; }
+body.touch .gamehud.coursehud .tut-q { left: calc(224px + var(--sl)); right: auto; top: calc(10px + var(--st)); }
+#g-touch.course { right: auto; bottom: auto; left: calc(14px + var(--sl)); top: calc(132px + var(--st)); flex-direction: row; }
+#g-touch.course button { min-width: 0; min-height: 44px; }
+@media (orientation: portrait) and (max-width: 600px) { #g-touch.course { top: calc(150px + var(--st)); } }
+body.touch .coursehud .ck-end { max-height: calc(100% - 24px); overflow-y: auto; top: 50%; }
+
+/* photo mode: the picture, the stick and the look; the bar has a way out */
+body.touch.photo #touch .t-acts, body.touch.photo #touch .t-use, body.touch.photo #touch .t-pad, body.touch.photo #touch .t-more { display: none !important; }
+body:not(.touch) #photo-bar button[data-a="out"] { display: none; }
+body.touch #photo-bar span { display: none; }
+body.touch #photo-bar { bottom: calc(16px + var(--sb)); padding: 6px; }
+body.touch #photo-gal { overflow-y: auto; justify-content: flex-start; padding: calc(16px + var(--st)) calc(16px + var(--sr)) calc(16px + var(--sb)) calc(16px + var(--sl)); }
+
+/* inspect: the panel has its own way back */
+body.touch.inspecting #touch .t-use { display: none !important; }
+
+/* the help sheet on a touch screen: the gestures and buttons, not the keys */
+body:not(.touch) #help .help-touch { display: none; }
+body.touch #help > .help-in > .help-cols:not(.help-touch), body.touch #help-keys, body.touch #rebind, body.touch #help > .help-in > p { display: none !important; }
+body.touch #help dt { white-space: normal; }
+body.touch #help .help-touch dl { grid-template-columns: minmax(96px, max-content) 1fr; }
+
+/* Luna on a touch screen: her orb is not on screen (the controls are there); the ··· menu opens her panel as a sheet */
+body.touch #luna:has(#luna-panel:not([hidden])) { display: flex !important; position: fixed; left: 0; right: 0; top: calc(64px + var(--st)); bottom: auto; margin: 0 auto; width: min(380px, calc(100vw - 24px)); z-index: 15; }
+body.touch #luna:has(#luna-panel:not([hidden])) #luna-text, body.touch #luna:has(#luna-panel:not([hidden])) #luna-orb { display: none; }
+body.touch #luna-panel { position: static; width: 100%; max-height: calc(100vh - 88px - var(--st) - var(--sb)); overflow-y: auto; }
+body.touch #luna-panel .lp-head { align-items: center; }
+body.touch #luna-panel .lp-foot button { min-height: 44px; }
+body.touch .lp-foot > span:last-child { display: none; }
+
+/* the journal: a tall sheet */
+body.touch #journal { top: calc(64px + var(--st)); bottom: calc(16px + var(--sb)); right: calc(12px + var(--sr)); width: min(420px, calc(100vw - 24px)); }
+body.touch #journal .ms-cur button, body.touch #journal .ms-list button { min-height: 40px; }
+body.touch #journal .ms-sw button { width: 28px; height: 28px; }
+
+/* the star map */
+body.touch #starmap .sm-head { left: calc(16px + var(--sl)); right: calc(16px + var(--sr)); top: calc(12px + var(--st)); }
+body.touch #starmap .sm-foot { display: block; white-space: normal; text-align: center; width: calc(100vw - 32px); bottom: calc(14px + var(--sb)); }
+body.touch #starmap .sm-scale { bottom: calc(56px + var(--sb)); left: calc(16px + var(--sl)); }
+body.touch #starmap .sm-card dl { font-size: 11px; }
+
+/* the "turn sideways" note */
+#t-rotate { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; display: flex; align-items: center; gap: 12px; width: min(330px, calc(100vw - 32px)); padding: 12px 8px 12px 16px; background: rgba(17,18,20,0.92); border: 1px solid var(--rule); border-left: 2px solid var(--amber); color: var(--ink); line-height: 1.5; transition: opacity 0.4s; }
+#t-rotate.gone { opacity: 0; pointer-events: none; }
+#t-rotate button { min-width: 44px; padding: 0; border: 0; font-size: 20px; color: var(--dim); }
+#t-rotate .t-rot-i { flex: none; width: 18px; height: 30px; border: 1.5px solid var(--amber); border-radius: 3px; animation: t-rot 2.4s ease-in-out infinite; }
+@keyframes t-rot { 0%, 30% { transform: none; } 60%, 100% { transform: rotate(-90deg); } }
+@media (prefers-reduced-motion: reduce) { #t-rotate .t-rot-i { animation: none; } }
+
+/* the dock guide's numbers fold into two rows */
+body.touch .dg-read { grid-template-columns: repeat(4, auto); }
+
+/* ---------- tablets held upright and phones: the HUD a size down ---------- */
+@media (max-width: 900px) {
+  body.touch #state h1, body.touch #world h1 { font-size: 30px; }
+  body.touch #rover-hud { display: none; }
+}
+
+/* ---------- phones held upright ---------- */
+@media (max-width: 600px) {
+  body.touch #state, body.touch #world { top: calc(64px + var(--st)); left: calc(14px + var(--sl)); max-width: 52vw; }
+  body.touch #state h1, body.touch #world h1 { font-size: 26px; }
+  body.touch #state-sub { line-height: 1.5; }
+  body.touch #w-sub { display: none; }
+  body.touch #sunp .rows > :nth-child(n+3) { display: none; }
+  body.touch #speed { top: auto; bottom: auto; top: calc(190px + var(--st)); left: calc(14px + var(--sl)); width: min(240px, 60vw); }
+  body.touch #touch .t-acts { max-width: calc(100vw - 24px - var(--sl) - var(--sr)); }
+  body.touch #mis-line { top: calc(64px + var(--st)); right: calc(12px + var(--sr)); max-width: 44vw; }
+  /* the card slot: across the screen, between the title and the controls */
+  body.touch #planet-card, body.touch #mis-say, body.touch #scan-card, body.touch #sky-card, body.touch #star-card, body.touch #w-card {
+    left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); width: auto; top: auto; bottom: calc(262px + var(--sb));
+    max-height: calc(100vh - 262px - 180px - var(--st) - var(--sb)); }
+  body.touch #journal { top: calc(64px + var(--st)); left: calc(8px + var(--sl)); right: calc(8px + var(--sr)); width: auto; }
+  body.touch #help { padding: calc(8px + var(--st)) 8px calc(8px + var(--sb)); }
+  body.touch #help .help-in { padding: 14px 14px 12px; }
+  body.touch #help header { flex-wrap: wrap; align-items: center; gap: 8px; }
+  body.touch #help header > div { flex-basis: 100% !important; }
+  body.touch #help h2 { font-size: 24px; }
+  body.touch #help .help-touch { grid-template-columns: 1fr; }
+  /* throttle: above the round buttons, on the right edge, clear of the stick */
+  body.touch #touch .t-thr { right: calc(22px + var(--sr)); bottom: calc(214px + var(--sb)); height: 150px; }
+  body.touch #touch.has-thr .t-use { right: calc(84px + var(--sr)); }
+  body.touch #touch.has-thr .t-zone { width: 60vw; }
+  body.touch #fuel { bottom: calc(262px + var(--sb)); }
+  body.touch #inspect { bottom: calc(12px + var(--sb)); left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); gap: 6px; }
+  body.touch #inspect p { font-size: 15px; }
+  body.touch #inspect h2 { font-size: 26px; }
+  body.touch #starmap .sm-head h2 { font-size: 26px; }
+  body.touch #starmap .sm-btns { justify-content: flex-start; }
+  body.touch #starmap .sm-btns button { min-height: 44px; padding: 0 10px; }
+  body.touch .gamehud .ck-top { gap: 10px; padding: 8px 12px; max-width: calc(100vw - 24px - 120px); white-space: normal; flex-wrap: wrap; justify-content: center; top: calc(12px + var(--st)); left: calc(50% + 28px); }
+  body.touch .gamehud .ck-top b { font-size: 20px; }
+  body.touch .gamehud .ck-flash { font-size: 44px; } body.touch .gamehud .ck-flash.big { font-size: 56px; }
+  body.touch .gamehud .ck-balls { top: calc(96px + var(--st)); }
+  #g-touch-hint { max-width: calc(100vw - 150px); left: calc(12px + var(--sl)); transform: none; text-align: left; }
+  body.touch #g-touch button { min-width: 96px; }
+}
+
+/* ---------- phones on their side (the main way to play) ---------- */
+@media (max-height: 500px) {
+  body.touch #state, body.touch #world { top: calc(10px + var(--st)); left: calc(14px + var(--sl)); gap: 3px; max-width: 34vw; }
+  body.touch #state h1, body.touch #world h1 { font-size: 22px; }
+  body.touch #state-k, body.touch #w-sub { display: none; }
+  body.touch #state-sub { line-height: 1.45; }
+  body.touch #sunp { margin-top: 4px; transform: scale(0.78); }
+  body.touch #sunp .rows > :nth-child(n+3) { display: none; }
+  body.touch #w-read { grid-template-columns: repeat(4, auto); gap: 2px 10px; margin-top: 4px; padding: 6px 8px; }
+  body.touch #speed { top: calc(86px + var(--st)); width: 200px; gap: 4px; }
+  body.touch #speed #spd { font-size: 22px; }
+  body.touch .levels button { min-height: 40px; }
+  body.touch #touch .t-acts { top: calc(8px + var(--st)); max-width: 40vw; }
+  body.touch #touch .t-more { top: calc(58px + var(--st)); grid-template-columns: repeat(3, minmax(130px, 1fr)); max-height: calc(100vh - 66px - var(--st) - var(--sb)); }
+  body.touch #touch .t-zone { height: 74vh; width: 42vw; }
+  body.touch #touch .t-pad { bottom: calc(12px + var(--sb)); }
+  body.touch #touch .t-thr { right: calc(196px + var(--sr)); bottom: calc(26px + var(--sb)); height: 150px; }
+  body.touch #touch .t-use { top: auto; bottom: calc(182px + var(--sb)); transform: none; right: calc(14px + var(--sr)); }
+  body.touch #touch .t-stick { transform: scale(0.86); }
+  /* the card slot: the middle, between the stick and the round buttons */
+  body.touch #planet-card, body.touch #mis-say, body.touch #scan-card, body.touch #sky-card, body.touch #star-card, body.touch #w-card {
+    left: 0; right: 0; margin: 0 auto; top: calc(62px + var(--st)); bottom: auto; width: min(340px, calc(100vw - 420px - var(--sl) - var(--sr)));
+    max-height: calc(100vh - 72px - var(--st) - var(--sb)); padding: 10px 14px 12px; }
+  body.touch #planet-card h3, body.touch #scan-card h3, body.touch #w-card h3 { font-size: 19px; margin: 2px 0 4px; }
+  body.touch #planet-card dl { grid-template-columns: auto 1fr auto 1fr; font-size: 10.5px; }
+  body.touch #mis-say p { font-size: 14px; }
+  body.touch #mis-line { top: auto; bottom: calc(10px + var(--sb)); right: 0; left: 0; margin: 0 auto; width: max-content; max-width: calc(100vw - 440px); justify-content: center; text-align: center; border-right: 0; border-bottom: 2px solid var(--amber); }
+  body.touch #compass { display: none; }
+  body.touch #fuel { bottom: calc(62px + var(--sb)); }
+  body.touch #toasts { top: calc(10px + var(--st)); max-width: calc(100vw - 440px); }
+  body.touch #journal { top: calc(8px + var(--st)); bottom: calc(8px + var(--sb)); width: min(440px, 56vw); }
+  body.touch #luna:has(#luna-panel:not([hidden])) { top: calc(8px + var(--st)); }
+  body.touch #luna-panel { max-height: calc(100vh - 16px - var(--st) - var(--sb)); }
+  body.touch #luna-panel .row { padding: 5px 0; }
+  body.touch #help { padding: calc(6px + var(--st)) calc(6px + var(--sr)) calc(6px + var(--sb)) calc(6px + var(--sl)); }
+  body.touch #help .help-in { padding: 12px 16px 10px; }
+  body.touch #help header { padding-bottom: 8px; margin-bottom: 8px; }
+  body.touch #help h2 { font-size: 22px; }
+  body.touch #inspect { left: calc(14px + var(--sl)); right: auto; width: min(420px, 52vw); bottom: calc(10px + var(--sb)); gap: 4px; }
+  body.touch #inspect h2 { font-size: 22px; } body.touch #inspect p { font-size: 14px; line-height: 1.35; max-height: 4.1em; overflow: hidden; }
+  body.touch #inspect .subjects button { min-height: 36px; }
+  body.touch #starmap .sm-head h2 { font-size: 26px; }
+  body.touch #starmap .sm-btns button { min-height: 44px; }
+  body.touch #starmap .sm-foot { width: auto; max-width: 60vw; }
+  #tutorial h2 { font-size: 24px; margin: 4px 0; } #tutorial .tut-p { font-size: 14px; margin-bottom: 8px; } #tutorial .tut-keys { gap: 4px 14px; margin-bottom: 10px; }
+  #quiz { place-items: start center; padding: 8px; } #quiz .qz-pic { height: 110px; margin: 6px 0 2px; } #quiz .qz-q { font-size: 17px; margin: 6px 0; } #quiz .qz-opts { grid-template-columns: 1fr 1fr; }
+  body.touch #quiz .qz-opt { min-height: 44px; }
+  body.touch .gamehud .ck-top { top: calc(8px + var(--st)); padding: 6px 12px; }
+  body.touch .gamehud .ck-top b { font-size: 20px; }
+  body.touch .gamehud .ck-balls { top: calc(58px + var(--st)); }
+  body.touch .gamehud .ck-flash { font-size: 44px; } body.touch .gamehud .ck-flash.big { font-size: 56px; }
+  body.touch #g-touch button { min-height: 46px; }
+  body.touch #console { height: 96px; }
+}
+@media (max-height: 500px) and (max-width: 760px) { body.touch #touch .t-acts { max-width: 46vw; } }

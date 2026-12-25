@@ -11,11 +11,13 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;1,6..72,300&display=swap">
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./mobile.css">
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js", "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.187.0/examples/jsm/", "three-mesh-bvh": "https://cdn.jsdelivr.net/npm/three-mesh-bvh@0.9.18/build/index.module.js" } }
 </script>
 </head>
 <body>
+<script>/* touch layout from the first frame (touch.js takes over once the game has loaded) */ if (!/[?&]notouch/.test(location.search) && (matchMedia('(pointer: coarse)').matches || /[?&]touch/.test(location.search))) document.body.classList.add('touch');</script>
 <canvas id="gl" aria-label="Three-dimensional view of the fictional planetary system"></canvas>
 
 <!-- canopy frame, shown in cockpit view -->
@@ -237,7 +239,7 @@
   <div class="mc-inner">
     <span class="mono dim">The station · above the plane of the system</span>
     <h2 id="mc-title">Mission Control</h2>
-    <p class="serif">A throwaway flight sketch for judging feel, not a build. Choose a vessel design, board, and fly. Click any marker to set a course; the speed panel sets how long the journey takes.</p>
+    <p class="serif">A throwaway flight sketch for judging feel, not a build. Choose a vessel design, board, and fly. <span class="kb-only">Click</span><span class="tc-only">Tap</span> any marker to set a course; the speed panel sets how long the journey takes.</p>
     <span class="mono dim">Vessel — three designs to compare</span>
     <div id="designs" role="radiogroup" aria-label="Vessel design">
       <button type="button" role="radio" data-design="0"><b class="serif">A · Survey</b><span>Open truss, two tanks, dish, solar wings. The general arrangement on the canvas.</span></button>

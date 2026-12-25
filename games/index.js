@@ -12,6 +12,7 @@ import { createParts } from './parts.js';
 import { createRally } from './rally.js';
 import { createRings } from './rings.js';
 import { createTasks } from '../tasks.js';
+import { createTouchBar } from './touchbar.js';
 
 export function createGames({ toast }) {
   const tasks = createTasks({ toast });
@@ -24,6 +25,7 @@ export function createGames({ toast }) {
   const AT = { 'The Observatory': [stars, 'Stargazing'], 'The Great Telescope': [stars, 'Stargazing'], 'The Fort': [archery, 'Archery'], 'The Workshop': [parts, 'Rover-parts bench'] }, mine = [stars, archery, parts];
   // the timed courses (rover rally, jetpack rings): played with the normal controls and camera, so not in mine
   const rally = createRally({ toast, onTask, blocked: () => tasks.open }), rings = createRings({ toast, onTask, blocked: () => tasks.open }), courses = [rally, rings];
+  createTouchBar({ cricket, pens, quiz, stars, archery, parts, rally, rings }); // the buttons and gestures a touch screen needs in the games
   const idle = { fwd: 0, side: 0, turn: 0, strafe: 0, up: false, down: false, run: false, jump: false, boost: false, dragging: false };
 
   // what R would do here, as a label (or null)

@@ -13,7 +13,7 @@ const pad = (n) => String(n).padStart(2, '0');
 export function createPhoto({ renderNow, info, toast, onSave = () => {} }) {
   // renderNow(): draws the frame and returns the WebGL canvas; info(): { world, place, local ('14:32'), date (Date) }
   const bar = document.createElement('div'); bar.id = 'photo-bar'; bar.className = 'mono';
-  bar.innerHTML = '<button type="button" data-a="save">Save photo · Enter</button><button type="button" data-a="gal">Photos</button><span class="small dim">O or Esc to leave</span>';
+  bar.innerHTML = '<button type="button" data-a="save">Save photo · Enter</button><button type="button" data-a="gal">Photos</button><button type="button" data-a="out">Leave</button><span class="small dim">O or Esc to leave</span>';
   const gal = document.createElement('div'); gal.id = 'photo-gal'; gal.hidden = true; gal.setAttribute('role', 'dialog'); gal.setAttribute('aria-label', 'Recent photos');
   gal.innerHTML = '<header><div><span class="mono small dim">Photo mode</span><h2>Recent photos</h2></div><button type="button" data-a="x" aria-label="Close">Close · Esc</button></header><div class="pg-grid"></div><p class="mono small dim">The last six, kept small in this browser. The full pictures are in your downloads.</p>';
   document.body.append(bar, gal);
@@ -73,6 +73,7 @@ export function createPhoto({ renderNow, info, toast, onSave = () => {} }) {
   }
   bar.querySelector('[data-a="save"]').addEventListener('click', (e) => { e.currentTarget.blur(); save(); });
   galBtn.addEventListener('click', (e) => { e.currentTarget.blur(); showGallery(true); });
+  bar.querySelector('[data-a="out"]').addEventListener('click', (e) => { e.currentTarget.blur(); dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape', key: 'Escape' })); dispatchEvent(new KeyboardEvent('keyup', { code: 'Escape', key: 'Escape' })); }); // (shown on touch screens, where there is no Esc)
   gal.querySelector('[data-a="x"]').addEventListener('click', () => showGallery(false));
   gal.addEventListener('click', (e) => { if (e.target === gal) showGallery(false); });
   addEventListener('keydown', (e) => { if (!gal.hidden && e.code === 'Escape') { e.stopImmediatePropagation(); showGallery(false); } }, true);

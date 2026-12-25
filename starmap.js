@@ -21,9 +21,9 @@ export function createStarMap(o) {
   root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Star map');
   root.innerHTML = `<canvas aria-label="Map of the system: click a world or a moon to set a course"></canvas>
     <header class="sm-head"><div><span class="mono small dim">Star map</span><h2>The system</h2></div>
-      <div class="sm-btns"><button type="button" data-a="fit">Whole system · 0</button><button type="button" data-a="ship">Vessel · V</button><button type="button" data-a="x" aria-label="Close">Close · M</button></div></header>
+      <div class="sm-btns"><button type="button" data-a="fit">Whole system<span class="kb-only"> · 0</span></button><button type="button" data-a="ship">Vessel · V</button><button type="button" data-a="x" aria-label="Close">Close · M</button></div></header>
     <aside class="sm-card" hidden><span class="mono small sm-k"></span><h3></h3><dl class="mono"></dl><p class="mono small dim sm-w"></p></aside>
-    <p class="sm-foot mono small dim">Drag to pan · scroll or pinch to zoom · click to set a course · Esc to close</p>
+    <p class="sm-foot mono small dim"><span class="kb-only">Drag to pan · scroll or pinch to zoom · click to set a course · Esc to close</span><span class="tc-only">Drag to pan · pinch to zoom · tap a world, then tap again to fly there</span></p>
     <div class="sm-scale mono small"><i></i><span></span></div>`;
   document.body.append(root);
   const cv = root.querySelector('canvas'), cx = cv.getContext('2d'), card = root.querySelector('.sm-card');
@@ -141,19 +141,22 @@ export function createStarMap(o) {
     if (p.kind === 'world') { rows.push(['Places', PLACES[t.key].join(' · ')]); const ms = o.moons.filter((m) => m.body === t).map((m) => m.name); rows.push(['Moons', ms.join(' · ') || 'none']); }
     if (p.kind === 'moon') rows.push(['Size', `${Math.round(p.m.r * 2 * o.KM).toLocaleString('en-GB')} km across`]);
     card.querySelector('dl').innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
-    card.querySelector('.sm-w').textContent = p.kind === 'moon' ? p.m.note : p.kind === 'star' ? 'Too hot to land: a course here ends in a wide orbit.' : o.flight.target === t ? 'Course set' : 'Click to set a course';
+    card.querySelector('.sm-w').textContent = (p.kind === 'moon' ? p.m.note : p.kind === 'star' ? 'Too hot to land: a course here ends in a wide orbit.' : o.flight.target === t ? 'Course set' : finger ? '' : 'Click to set a course') + (finger ? (p.kind === 'moon' || p.kind === 'star' ? ' · ' : '') + 'Tap again to set a course' : '');
     card.hidden = false;
     const cw = card.offsetWidth, ch = card.offsetHeight;
     let x = p.x + p.r + 150, y = p.y - ch / 2; if (x + cw > W - 16) x = p.x - p.r - 18 - cw; // clear of its label
+    if (x < 8 || x + cw > W - 8) { x = (W - cw) / 2; y = p.y > H / 2 ? p.y - p.r - 40 - ch : p.y + p.r + 40; } // a narrow screen: above or below it
     card.style.transform = `translate(${Math.round(x)}px, ${Math.round(Math.min(Math.max(y, 90), H - ch - 50))}px)`;
   }
+  let finger = false, tapped = null; // the last pointer was a finger: things are bigger to hit, and a tap shows the card first
   function pick(px, py) {
     let best = null, bd = Infinity;
-    for (const p of things()) { const d = Math.hypot(p.x - px, p.y - py) - p.r; const lim = p.kind === 'moon' ? 8 : 14; if (d < lim && d < bd + (p.kind === 'moon' ? 4 : 0)) { bd = d; best = p; } }
+    for (const p of things()) { const d = Math.hypot(p.x - px, p.y - py) - p.r; const lim = (p.kind === 'moon' ? 8 : 14) + (finger ? 12 : 0); if (d < lim && d < bd + (p.kind === 'moon' ? 4 : 0)) { bd = d; best = p; } }
     return best;
   }
 
   cv.addEventListener('pointerdown', (e) => {
+    finger = e.pointerType === 'touch' || e.pointerType === 'pen';
     ptrs.set(e.pointerId, [e.clientX, e.clientY]); try { cv.setPointerCapture(e.pointerId); } catch (err) { /* a synthetic pointer */ }
     if (ptrs.size === 2) { const [a, b] = [...ptrs.values()]; pinchD = Math.hypot(a[0] - b[0], a[1] - b[1]); drag = null; return; }
     drag = { x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
@@ -166,15 +169,19 @@ export function createStarMap(o) {
       if (drag.moved) { view.x -= (e.clientX - drag.lx) / view.s; view.z -= (e.clientY - drag.ly) / view.s; cv.style.cursor = 'grabbing'; }
       drag.lx = e.clientX; drag.ly = e.clientY; if (drag.moved) { hover = null; card.hidden = true; return; }
     }
+    if (finger) return; // a finger only picks when it lifts
     hover = pick(e.clientX, e.clientY); cv.style.cursor = hover ? 'pointer' : 'grab'; if (!hover) card.hidden = true;
   });
   const up = (e) => {
     ptrs.delete(e.pointerId);
-    if (drag && !drag.moved && e.type === 'pointerup') { const p = pick(e.clientX, e.clientY); if (p) { close(); o.go(p.t); } }
+    if (drag && !drag.moved && e.type === 'pointerup') { const p = pick(e.clientX, e.clientY);
+      if (finger) { // first tap: its card; a second tap on the same thing: the course; a tap on nothing: the card goes
+        if (p && tapped === p.t && !card.hidden) { tapped = null; close(); o.go(p.t); } else { hover = p; tapped = p ? p.t : null; if (p) showCard(p); else card.hidden = true; }
+      } else if (p) { close(); o.go(p.t); } }
     drag = null; cv.style.cursor = 'grab';
   };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-  cv.addEventListener('pointerleave', () => { if (!drag) { hover = null; card.hidden = true; } });
+  cv.addEventListener('pointerleave', (e) => { if (!drag && e.pointerType === 'mouse') { hover = null; card.hidden = true; } }); // (a finger leaves on every lift: its card stays)
   cv.addEventListener('wheel', (e) => { e.preventDefault(); zoomAt(Math.exp(-e.deltaY * 0.0015), e.clientX, e.clientY); }, { passive: false });
   root.querySelector('[data-a="fit"]').addEventListener('click', (e) => { fit(); e.currentTarget.blur(); });
   root.querySelector('[data-a="ship"]').addEventListener('click', (e) => { onShip(); e.currentTarget.blur(); });
@@ -194,7 +201,7 @@ export function createStarMap(o) {
   let fitted = false, back = null, justOpened = false;
   function open() {
     if (!root.hidden) return; back = document.activeElement; root.hidden = false; justOpened = true; setTimeout(() => { justOpened = false; }, 0); size(); if (!fitted) { fit(); fitted = true; }
-    document.body.classList.add('mapping'); hover = null; card.hidden = true; raf = requestAnimationFrame(draw); root.querySelector('[data-a="x"]').focus();
+    document.body.classList.add('mapping'); hover = null; tapped = null; card.hidden = true; raf = requestAnimationFrame(draw); root.querySelector('[data-a="x"]').focus();
   }
   function close() {
     if (root.hidden) return; root.hidden = true; cancelAnimationFrame(raf); document.body.classList.remove('mapping'); ptrs.clear(); drag = null;

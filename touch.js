@@ -29,6 +29,7 @@ export function createTouch(api) {
     const $ = (s) => root.querySelector(s);
     const zone = $('.t-zone'), stick = $('.t-stick'), knob = $('.t-knob'), thr = $('.t-thr'), fill = $('.t-fill'), grip = $('.t-grip');
     const pad = $('.t-pad'), use = $('.t-use'), acts = $('.t-acts'), more = $('.t-more');
+    const menuUp = () => document.body.classList.toggle('t-menu', !more.hidden); // (the open menu sits over the cards)
     const buzz = (ms = 8) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { /* not supported */ } };
 
     // ---- the floating stick: it appears under your thumb and follows it if you drag past the rim ----
@@ -98,19 +99,69 @@ export function createTouch(api) {
         const prim = ctx.actions.find((a) => a.primary);
         use.hidden = !prim; use._a = prim || null; if (prim) { use.textContent = prim.label; if (!first) { use.classList.remove('pop'); void use.offsetWidth; use.classList.add('pop'); buzz(5); } }
         const list = ctx.actions.filter((a) => !a.primary).map(chip);
-        if (ctx.more && ctx.more.length) { const m = document.createElement('button'); m.type = 'button'; m.textContent = '···'; m.setAttribute('aria-label', 'More'); m.addEventListener('click', () => { more.hidden = !more.hidden; buzz(); }); list.push(m); }
+        if (ctx.more && ctx.more.length) ctx.more = [...ctx.more, ...EXTRAS]; // help, Luna and the real sky: there are no keys for them here
+        if (ctx.more && ctx.more.length) { const m = document.createElement('button'); m.type = 'button'; m.textContent = '···'; m.setAttribute('aria-label', 'More'); m.addEventListener('click', () => { more.hidden = !more.hidden; menuUp(); buzz(); }); list.push(m); }
         acts.replaceChildren(...list);
-        more.replaceChildren(...(ctx.more || []).map((a) => { const b = chip(a); b.addEventListener('click', () => { more.hidden = true; }); return b; }));
-        if (!ctx.more || !ctx.more.length) more.hidden = true;
+        more.replaceChildren(...(ctx.more || []).map((a) => { const b = chip(a); b.addEventListener('click', () => { more.hidden = true; menuUp(); }); return b; }));
+        if (!ctx.more || !ctx.more.length) more.hidden = true; menuUp();
       }
       if (ctx.throttle) { const v = ctx.throttle.get(); fill.style.height = (v * 100).toFixed(1) + '%'; grip.style.bottom = `calc(${(v * 100).toFixed(1)}% - 3px)`; }
     }
+    // the menu closes when you tap anywhere else
+    addEventListener('pointerdown', (e) => { if (!more.hidden && !more.contains(e.target) && !acts.contains(e.target)) { more.hidden = true; menuUp(); } }, { capture: true, passive: true });
     rest(); setInterval(render, 150);
     root._render = render;
   }
 
-  function enable() { if (on) return; on = true; if (!root) build(); root.hidden = false; document.body.classList.add('touch'); root._render(); }
-  function disable() { if (!on || Qs.has('touch')) return; on = false; root.hidden = true; document.body.classList.remove('touch'); api.axes.x = api.axes.y = 0; }
+  // the things in the menu that are not part of any one mode
+  const tapId = (id) => () => document.getElementById(id)?.click();
+  const EXTRAS = [{ label: 'Help', code: 'Slash' }, { label: 'Luna', run: tapId('luna-orb') }, { label: 'Tonight in the sky', run: tapId('lp-sky') }];
+
+  // labels on buttons drawn for the keyboard ("Accept · J", "Close · Esc") lose the key on a touch screen
+  const KEYSUFFIX = /\s·\s(?:[A-Z]|Esc|Enter|Space|Tab|Shift|\?|[A-Z]\s\/\s[A-Z])$/;
+  const SCOPE = '#mis-say button, .gamehud button, #g-pick button, #photo-bar button, #photo-gal button, #starmap button, #journal button, #help button, #tutorial button, #quiz button, .play-btn';
+  function untag() {
+    for (const b of document.querySelectorAll(SCOPE)) {
+      const t = b.lastChild; if (!t || t.nodeType !== 3 || !KEYSUFFIX.test(t.data)) continue;
+      t.data = t.data.replace(KEYSUFFIX, '');
+    }
+  }
+
+  // the help sheet: on a touch screen it shows the gestures and buttons instead of the keys
+  let helpT = null;
+  function touchHelp(show) {
+    const help = document.getElementById('help'); if (!help) return;
+    let sec = help.querySelector('.help-touch');
+    if (!sec) {
+      sec = document.createElement('div'); sec.className = 'help-touch help-cols';
+      const S = (h, rows) => `<section><h3 class="mono">${h}</h3><dl>${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></section>`;
+      sec.innerHTML = S('Moving', [['Left thumb', 'Put it down anywhere in the lower left: a stick appears under it. Walk, drive, fly or steer'], ['Drag', 'Anywhere else: look round'], ['Pinch', 'Zoom (star map, stargazing)'], ['Round buttons', 'Jump, sprint, brake, boost, up and down: hold them']])
+        + S('Doing', [['Amber button', 'The one thing to do here: get in, step out, land, dock, play'], ['Top right', 'View and the next most useful things'], ['···', 'Everything else: tasks, scan, beacon, wave, lamp, photo, weather, labels, sound, graphics, help, Luna, the real sky'], ['Throttle', 'In space: slide it up and down; it stays where you leave it']])
+        + S('Travel and games', [['Tap a marker', 'Set a course to a world'], ['Star map', 'Drag to pan, pinch to zoom, tap a world for its card, tap again to fly there'], ['Games', 'Buttons on the right: leave, hint, rotate, swing side. ? brings back how to play'], ['Phone', 'Turned sideways gives the widest view']]);
+      help.querySelector('.help-in header').after(sec);
+    }
+    const h2 = document.getElementById('help-t'); if (h2) { if (helpT === null) helpT = h2.textContent; h2.textContent = show ? 'Playing by touch' : helpT; }
+  }
+
+  // a gentle word, once, when a phone is held upright
+  function rotateHint() {
+    if (rotateHint.done || !matchMedia('(orientation: portrait) and (max-width: 600px)').matches) return; rotateHint.done = true;
+    const d = document.createElement('div'); d.id = 't-rotate'; d.className = 'mono'; d.setAttribute('role', 'status');
+    d.innerHTML = '<span class="t-rot-i" aria-hidden="true"></span><span>Turn your phone sideways for the widest view</span><button type="button" aria-label="Dismiss">×</button>';
+    document.body.append(d); const go = () => { d.classList.add('gone'); setTimeout(() => d.remove(), 400); };
+    d.querySelector('button').addEventListener('click', go); setTimeout(go, 7000);
+  }
+
+  // Luna's panel opens as a sheet on a touch screen (her orb is not on screen there): a close button for it
+  function lunaClose() {
+    const head = document.querySelector('#luna-panel .lp-head'); if (!head || head.querySelector('.lp-x')) return;
+    const x = document.createElement('button'); x.type = 'button'; x.className = 'lp-x'; x.textContent = '×'; x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', tapId('luna-orb')); head.append(x);
+  }
+
+  function enable() { if (on) return; on = true; lunaClose(); if (!root) build(); root.hidden = false; document.body.classList.add('touch'); root._render(); touchHelp(true); untag(); clearInterval(enable.t); enable.t = setInterval(untag, 400);
+    const mc = document.getElementById('mc'); if (mc && mc.hidden) rotateHint(); else if (mc) new MutationObserver((l, o) => { if (mc.hidden) { o.disconnect(); setTimeout(rotateHint, 1500); } }).observe(mc, { attributes: true, attributeFilter: ['hidden'] }); }
+  function disable() { if (!on || Qs.has('touch')) return; on = false; root.hidden = true; document.body.classList.remove('touch'); api.axes.x = api.axes.y = 0; touchHelp(false); clearInterval(enable.t); }
 
   const coarse = matchMedia('(pointer: coarse)');
   if (coarse.matches || Qs.has('touch')) enable();

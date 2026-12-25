@@ -19,8 +19,24 @@ const CSS = `
 .gamehud .tut .tut-dots { display: flex; gap: 5px; } .gamehud .tut .tut-dots i { width: 7px; height: 7px; border: 1px solid var(--dim, #B8B6B0); } .gamehud .tut .tut-dots i.on { background: var(--amber, #FFB200); border-color: var(--amber, #FFB200); }
 .gamehud .tut .ck-end-b { justify-content: flex-end; } .gamehud .tut .tut-back { margin-right: auto; }
 .gamehud .tut-q { position: absolute; top: 20px; left: 22px; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; font: 16px 'JetBrains Mono', monospace; cursor: pointer; }
+.gamehud .tut .tut-touch { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--rule, #3A3B3D); }
+.gamehud .tut .tut-touch .mono { color: var(--amber, #FFB200); margin-right: 6px; }
+body.touch .gamehud .tut-q { width: 44px; height: 44px; top: calc(12px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); }
+body.touch .gamehud .tut { max-height: calc(100% - 24px); overflow: auto; padding: 14px 16px 12px; }
+body.touch .gamehud .tut p { font-size: 14px; }
+@media (max-height: 480px) { .gamehud .tut h2 { font-size: 22px; margin: 2px 0 4px; } .gamehud .tut p { line-height: 1.4; } }
 `;
 function css() { if (document.getElementById('games-kit-css')) return; const st = document.createElement('style'); st.id = 'games-kit-css'; st.textContent = CSS; document.head.append(st); }
+// on a touch screen each game's cards end with how it plays by touch (the keys on the cards are the keyboard's)
+const TOUCH = {
+  'viyat-tut-cricket': 'Tap the side of the screen you want to hit it to, as the ball arrives. Hold <b>Lofted</b> to hit it in the air; <b>Switch hand</b> bats the other way round.',
+  'viyat-tut-pens': 'Touch the goal where you want the ball to go, hold to build the power, and let go to shoot. Slide your finger to change the aim.',
+  'viyat-tut-archery': 'Touch and hold to draw the bow, slide your finger to aim (mind the wind), let go to loose.',
+  'viyat-tut-stars': 'Drag to move round the sky, pinch to zoom. <b>Hint</b> shows where the constellation is, for fewer points.',
+  'viyat-tut-parts': 'Drag a part from the tray onto the model; turn it with <b>Rotate ⟲</b> and <b>Rotate ⟳</b>.',
+  'viyat-tut-rally': 'Drive with the stick on the left, brake and boost on the right. <b>Restart</b> and <b>Quit</b> are on the right too.',
+  'viyat-tut-rings': 'Hold <b>Jump</b> in the air for the jetpack and steer with the stick. <b>Restart</b> and <b>Quit</b> are on the right.',
+};
 export function tutorial(hud, { flag, title, steps, onClose = () => {} }) {
   css();
   const box = document.createElement('div'); box.className = 'tut'; box.hidden = true; box.setAttribute('role', 'dialog');
@@ -32,6 +48,7 @@ export function tutorial(hud, { flag, title, steps, onClose = () => {} }) {
   const seen = () => { try { return !!localStorage.getItem(flag); } catch { return true; } };
   function draw() {
     const s = steps[i]; box.querySelector('.tut-k').textContent = `${title} · how to play`; box.querySelector('h2').textContent = s.h; box.querySelector('.tut-b').innerHTML = s.p;
+    if (document.body.classList.contains('touch') && TOUCH[flag] && i === steps.length - 1) box.querySelector('.tut-b').insertAdjacentHTML('beforeend', `<p class="tut-touch"><span class="mono small">By touch</span> ${TOUCH[flag]}</p>`);
     box.querySelector('.tut-dots').innerHTML = steps.map((_, n) => `<i class="${n === i ? 'on' : ''}"></i>`).join('');
     box.querySelector('.tut-back').style.visibility = i ? 'visible' : 'hidden'; box.querySelector('.tut-skip').hidden = i === steps.length - 1;
     box.querySelector('.tut-next').textContent = i === steps.length - 1 ? 'Got it' : 'Next';
