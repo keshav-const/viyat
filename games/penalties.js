@@ -24,7 +24,9 @@ const GOAL_X = 52.5, POST = 3.72, BAR = 2.44, SPOT = GOAL_X - 11, R = 0.11, G = 
 const KX = GOAL_X - 0.45, STRETCH = 2.05, DIVE_T = 0.5; // the keeper's line; feet to fingertips with the arms up; how long a dive takes to full stretch
 // the taker (right-footed): where he waits (a few steps back, off to his left of the ball, beside the camera's line of
 // sight), where winding up walks him to, and where he plants to strike (his kicking foot meets the ball)
-const TK0 = [SPOT - 2.0, -1.55], TK1 = [SPOT - 1.2, -0.95], TKP = [SPOT - 0.45, -0.12];
+const TK0 = [SPOT - 2.4, -1.05], TK1 = [SPOT - 1.35, -0.7], // the taker waits two strides back, just left of the line of sight
+     CB = 6.4, CH = 2.15; // the camera: far enough behind him that he is a figure in the scene, not a wall at the edge
+const TKP = [SPOT - 0.45, -0.12];
 const sstep = (x) => { x = THREE.MathUtils.clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 
 export function createPenalties({ toast, onTask = () => {} }) {
@@ -230,7 +232,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
     // (after the kick it moves up and in, but stays behind the taker and high enough to see the ball over him)
     const bz = THREE.MathUtils.clamp(K.p.z, -POST - 0.8, POST + 0.8); // (a wide one is followed only so far, keeping the goal and the taker in view)
     const follow = pre ? 0 : Math.min(1, K.t * 1.5), cl = Math.min(1, (dt || 0.016) * 5);
-    world(SPOT - 4.2 + follow * 1.8, TURF + 1.7 + follow * 0.55, pre ? 0 : bz * 0.12 + follow * 0.35, _w); camPos.lerp(_w, cl); s.camera.position.copy(camPos);
+    world(SPOT - CB + follow * 1.8, TURF + CH + follow * 0.55, pre ? 0 : bz * 0.12 + follow * 0.35, _w); camPos.lerp(_w, cl); s.camera.position.copy(camPos);
     world(GOAL_X, 0.55, pre ? K.tz * 0.25 : bz * 0.4, _l); camLook.lerp(_l, Math.min(1, cl * 1.2)); s.camera.up.set(0, 1, 0); s.camera.lookAt(camLook);
     const dc = window.__dbg && window.__dbg.pens && window.__dbg.pens.cam; if (dc) { world(dc[0], dc[1], dc[2], s.camera.position); s.camera.lookAt(world(dc[3], dc[4], dc[5], _l)); } // tests: a fixed camera
     fadeTaker(dt, s.camera);
@@ -337,7 +339,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
     st = fresh(); ready(); K.tz = 0; K.ty = 1.0; K.crouch = 0; K.shuffle = 0; keys.clear();
     if (kp) { kp.position.set(KX, TURF, 0); kp.rotation.set(0, 0, 0); }
     tk.x = TK0[0]; tk.z = TK0[1]; tk.sp = 0; tk.fade = 1; tkYaw = Math.atan2(SPOT - tk.x, -tk.z);
-    root.updateMatrixWorld(); world(SPOT - 4.2, TURF + 1.7, 0, camPos); world(GOAL_X, 0.55, 0, camLook);
+    root.updateMatrixWorld(); world(SPOT - CB, TURF + CH, 0, camPos); world(GOAL_X, 0.55, 0, camLook);
     hud.hidden = false; $('.ck-end').hidden = true; document.body.classList.add('playing'); publish('');
     if (window.__dbg) window.__dbg.pens = { K, keeper, plan, shoot, kick: launch, taker, tk, tut, bodyParts: () => bodyParts().map(([a, b, r]) => [a.toArray().map((v) => +v.toFixed(2)), b.toArray().map((v) => +v.toFixed(2)), r]), get st() { return st; } }; // tests only
     tut.maybe();
