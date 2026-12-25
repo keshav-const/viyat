@@ -145,6 +145,12 @@ export function createRally({ toast, onTask = () => {}, blocked = () => false })
     const pts = COURSES[s.key]; if (!pts) { C = null; return; }
     const root = new THREE.Group(); root.name = 'rally'; s.scene.add(root);
     const n = pts.length, gates = [], HW = HWS[s.key] || HW0;
+    // the racing line is cleared of rocks and trees (a closed loop through every gate, a little wider than the gates);
+    // the rest of the land keeps them
+    if (s.keepOut) { const R2 = (HW + 2.5) ** 2;
+      s.keepOut((x, z) => { for (let i = 0; i < n; i++) { const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % n], dx = bx - ax, dz = bz - az;
+        const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), ex = ax + dx * u - x, ez = az + dz * u - z; if (ex * ex + ez * ez < R2) return true; }
+        return false; }); }
     for (let i = 0; i < n; i++) {
       const [x, z] = pts[i], [px, pz] = pts[(i + n - 1) % n], [nx, nz] = pts[(i + 1) % n];
       const f = new THREE.Vector3(nx - px, 0, nz - pz).normalize(), r = new THREE.Vector3(-f.z, 0, f.x), c = new THREE.Vector3(x, s.groundAt(x, z), z);

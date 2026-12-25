@@ -965,6 +965,7 @@ export function createSurface(renderer, key, opts = {}) {
   const _eye = new THREE.Vector3(), _look = new THREE.Vector3(), _q = new THREE.Quaternion();
 
   return {
+    keepOut: (fn) => scatter.setKeepOut(fn), // a game can clear scattered rocks and trees off an area (the rally's racing line)
     scene, camera, key, W, pois, st, astro, groundAt, // groundAt: for the games (games/), which play on this ground
     get wind() { return W.wind; },
     get gravity() { return W.g; },

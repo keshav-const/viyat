@@ -428,7 +428,7 @@ export function createScatter(scene, defs, pool, q) {
     while (queue.length && pending.size < 3) {
       const [i, j] = queue.shift(); const k = tk(i, j); if (tiles.has(k) || pending.has(k)) continue;
       pending.add(k);
-      pool.run({ type: 'tile', ti: i, tj: j, size: TILE }).then((r) => { pending.delete(k); if (disposed) return; if (Math.abs(i - centre.fi) <= TR + 1 && Math.abs(j - centre.fj) <= TR + 1) { tiles.set(k, r.items); dirty = true; } });
+      pool.run({ type: 'tile', ti: i, tj: j, size: TILE }).then((r) => { pending.delete(k); if (disposed) return; if (Math.abs(i - centre.fi) <= TR + 1 && Math.abs(j - centre.fj) <= TR + 1) { tiles.set(k, keep(r.items)); dirty = true; } });
     }
     // re-sort into the bands as the eye moves (cheap: a pass over typed arrays); small steps keep the fades smooth
     const at = seen ? eye : focus;
@@ -461,7 +461,14 @@ export function createScatter(scene, defs, pool, q) {
     return out;
   }
   function setQuality(nq) { q = nq; for (const vs of near) for (const parts of vs) for (const im of parts) im.castShadow = !!im.userData.shadow && q.shadows; dirty = true; }
-  return { update, collide, query, setQuality, get busy() { return queue.length + pending.size; }, dispose() { disposed = true; bands.flat(3).forEach((m) => { scene.remove(m); m.dispose(); }); } };
+  // keep-out areas (a rally course's racing line): items there are dropped as tiles arrive, from the drawing and the
+  // collisions alike, so the rest of the land keeps its rocks and trees
+  let keepOut = null;
+  function keep(t) { if (!keepOut) return t; const out = new Float32Array(t.length); let n = 0;
+    for (let o = 0; o < t.length; o += ITEM) if (!keepOut(t[o + 21], t[o + 22])) { out.set(t.subarray(o, o + ITEM), n); n += ITEM; }
+    return n === t.length ? t : out.subarray(0, n); }
+  function setKeepOut(fn) { keepOut = fn; for (const [k, t] of tiles) tiles.set(k, keep(t)); dirty = true; }
+  return { update, collide, query, setQuality, setKeepOut, get busy() { return queue.length + pending.size; }, dispose() { disposed = true; bands.flat(3).forEach((m) => { scene.remove(m); m.dispose(); }); } };
 }
 
 // ---------- models for the scatter ----------
