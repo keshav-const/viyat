@@ -1,14 +1,12 @@
 // Viyat · designed and built by Keshav Laddha (github.com/keshav-const). MIT licence: keep this notice in copies.
 //
-// People for the games: an athletic human figure, eight heads tall, made as one continuous skinned mesh per kit
-// (the same geometry for every figure in that kit, the paints shared too). The body is swept from measured
-// profiles: a skull with a jaw, brow, nose, ears and simple eyes; a neck that rises out of the trapezius; a chest,
-// waist and hips; deltoids that move with the arms; upper arms with biceps and triceps, forearms that taper to the
-// wrist; hands with a palm, four jointed fingers and a thumb (or batting or keeping gloves); thighs, knees, calves
-// and ankles; shoes with a sole, a toe-spring and studs. The kit is part of the skin: a shirt that hangs over the
-// trousers or shorts with a collar and hemmed sleeves, socks, pads, a cap, a helmet with its grille, or hair.
-// Elbows and knees bend through a half-angle bone, so they keep their volume, and the shoulders and hips are domes
-// that turn inside the body, so no pose opens a gap.
+// People for the games: an athletic human figure, eight heads tall. The body itself (trunk, neck, arms and legs,
+// with the shirt, shorts or trousers and socks painted on it) is one continuous surface made in body.js, so the
+// shoulders, armpits, hips, elbows and knees flow like flesh and bend softly. This file adds what is made of
+// separate pieces: a skull with a jaw, brow, nose, ears and simple eyes; hands with a palm, four jointed fingers and
+// a thumb (or batting or keeping gloves); shoes with a sole, a toe-spring and studs; pads, a cap, a helmet with its
+// grille, or hair. Both are skinned to one skeleton. Elbows and knees bend through a half-angle bone, so they keep
+// their volume, and the shoulders rise and come forward as the arms go up.
 //
 // Poses are procedural: each frame a game asks for one or more (idle, run, bat, bowl, field, throw, catch, keep,
 // goalkeeper set and dive, kick, cheer); they are blended into the joints, the hips settle so the standing foot is
@@ -22,6 +20,7 @@
 // +x. Joint angles follow three.js: a limb hangs along -y; rotating a shoulder or hip about x by a negative angle
 // swings it forward, a knee or elbow bends with + (knee, shin goes back) or - (elbow, forearm comes forward).
 import * as THREE from 'three';
+import { bodyGeometry as fleshGeometry, bodyMaterial, APOSE } from './body.js';
 
 const HIP_Y = 0.95, THIGH = 0.44, SHIN = 0.42, FOOT = 0.07, UARM = 0.29, FARM = 0.26, PALM = 0.075;
 export const BODY = { HIP_Y, THIGH, SHIN, UARM, FARM, PALM, REACH: UARM + FARM + PALM };
@@ -201,37 +200,6 @@ function bodyGeometry(kit, hairStyle) {
   const gsz = kit.gloves ? kit.gloveSize || 1.4 : 1, ls = 1 + (gsz - 1) * 0.25, { W } = layout(ls), B = new Builder(), at = (n) => V3(...W[n]);
   const shorts = !!kit.shorts, longS = kit.sleeves === 'long', Y = V3(0, 1, 0), X = V3(1, 0, 0), Z = V3(0, 0, 1), D = V3(0, -1, 0);
 
-  // --- the trousers or shorts round the pelvis: from the crotch to above the waist (the shirt hangs over the top)
-  { const rings = [
-      [0.8, 0.03, 0.03, 0.03, 0], [0.815, 0.075, 0.05, 0.055, 0], [0.84, 0.13, 0.08, 0.092, 0], [0.88, 0.152, 0.094, 0.108, 0],
-      [0.93, 0.155, 0.098, 0.11, 0], [0.98, 0.15, 0.096, 0.1, 0], [1.03, 0.134, 0.088, 0.088, 0.3], [1.065, 0.124, 0.084, 0.084, 0.5]]
-      .map(([t, rx, rf, rb, e]) => ({ t, rx, rf, rb, z: -0.004, w: Wm('hips', 'spine', e) }));
-    rings[rings.length - 1].cap = -0.01;
-    tubeC(B, { O: V3(), A: Y, U: X, F: Z, n: 16, rings, slot: SL.pants, cap0: false }); }
-
-  // --- the shirt: the hem over the trousers, waist, ribs, chest, the lats under the arms, the trapezius to the collar
-  { const sh = [ // y, half-width, front, back, z, weights
-      [0.905, 0.182, 0.118, 0.128, -0.004, ['hips', 'hips', 0]], [0.94, 0.176, 0.113, 0.123, -0.004, ['hips', 'hips', 0]], [0.99, 0.16, 0.105, 0.11, -0.004, ['hips', 'spine', 0.3]],
-      [1.04, 0.141, 0.099, 0.099, -0.003, ['hips', 'spine', 0.75]], [1.1, 0.143, 0.101, 0.096, -0.002, ['spine', 'spine', 0]], [1.17, 0.153, 0.109, 0.099, 0, ['spine', 'chest', 0.45]],
-      [1.24, 0.168, 0.121, 0.105, 0.004, ['spine', 'chest', 0.85]], [1.31, 0.178, 0.125, 0.109, 0.004, ['chest', 'chest', 0]], [1.37, 0.186, 0.116, 0.108, 0, ['chest', 'chest', 0]],
-      [1.415, 0.196, 0.1, 0.1, -0.005, ['chest', 'chest', 0]], [1.45, 0.196, 0.086, 0.09, -0.009, ['chest', 'chest', 0]], [1.472, 0.162, 0.074, 0.08, -0.01, ['chest', 'neck', 0.05]],
-      [1.492, 0.098, 0.063, 0.069, -0.01, ['chest', 'neck', 0.2]], [1.51, 0.068, 0.057, 0.061, -0.01, ['chest', 'neck', 0.35]]];
-    // the outer shoulder rides with the arm a little (a shrug when it is raised), the rest stays with the chest
-    const shw = (base) => (p) => { const e = 0.55 * sst(0.11, 0.19, Math.abs(p.x)) * sst(1.3, 1.42, p.y); if (e <= 0) return base; const b = base.map(([i, x]) => [i, x * (1 - e)]); b.push([BI[p.x > 0 ? 'shL' : 'shR'], e]); return b; };
-    const rings = sh.map(([t, rx, rf, rb, z, w]) => ({ t, rx, rf, rb, z, w: t > 1.28 ? shw(Wm(...w)) : Wm(...w) }));
-    rings.unshift({ t: 0.9, rx: 0.168, rf: 0.106, rb: 0.115, z: -0.004, w: W1('hips') }); // the hem turned under
-    if (kit.collar) rings.push({ t: 1.53, rx: 0.068, rf: 0.06, rb: 0.064, z: -0.008, w: Wm('chest', 'neck', 0.5) }, { t: 1.548, rx: 0.064, rf: 0.057, rb: 0.062, z: -0.006, w: Wm('chest', 'neck', 0.55) },
-      { t: 1.548, rx: 0.053, rf: 0.048, rb: 0.051, z: -0.006, w: Wm('chest', 'neck', 0.55) });
-    else rings.push({ t: 1.52, rx: 0.061, rf: 0.053, rb: 0.057, z: -0.01, w: Wm('chest', 'neck', 0.45), m: SL.trim }, { t: 1.53, rx: 0.057, rf: 0.05, rb: 0.054, z: -0.01, w: Wm('chest', 'neck', 0.45), m: SL.trim },
-      { t: 1.53, rx: 0.05, rf: 0.044, rb: 0.047, z: -0.01, w: Wm('chest', 'neck', 0.45), m: SL.trim });
-    tubeC(B, { O: V3(), A: Y, U: X, F: Z, n: 18, rings, slot: SL.shirt, cap0: false, cap1: false }); }
-
-  // --- the neck, out of the collar into the skull
-  tubeC(B, { O: V3(), A: Y, U: X, F: Z, n: 12, cap0: false, rings: [
-    { t: 1.45, rx: 0.058, rf: 0.054, rb: 0.058, z: -0.012, w: W1('chest') }, { t: 1.5, rx: 0.055, rf: 0.05, rb: 0.056, z: -0.01, w: Wm('chest', 'neck', 0.4) },
-    { t: 1.55, rx: 0.052, rf: 0.047, rb: 0.054, z: -0.006, w: Wm('neck', 'head', 0.1) }, { t: 1.6, rx: 0.05, rf: 0.046, rb: 0.05, z: 0.002, w: Wm('neck', 'head', 0.5) },
-    { t: 1.64, rx: 0.04, rf: 0.04, rb: 0.04, z: 0.006, w: W1('head'), cap: 0.01 }] });
-
   // --- the head
   const HC = at('head').add(V3(0, 0.072, 0.01)), wH = W1('head');
   { const rows = [], nu = 20, nv = 13;
@@ -288,27 +256,6 @@ function bodyGeometry(kit, hairStyle) {
   // --- arms: a deltoid dome round the shoulder, biceps and triceps, the elbow (on its half-angle bone), the forearm
   for (const [S, sx] of [['L', 1], ['R', -1]]) {
     const O = at('sh' + S), U = V3(sx, 0, 0), sh = 'sh' + S, eh = 'eh' + S, el = 'el' + S, ha = 'ha' + S;
-    const sl = longS ? 0.5 : 0.135, cl = longS ? 0.007 : 0.009;
-    const prof = [ // t, rx [in, out], front, back, x, weights
-      [-0.034, [0.012, 0.012], 0.012, 0.012, 0.0, W1(sh)], [-0.026, [0.032, 0.034], 0.034, 0.034, 0.002, W1(sh)], [-0.012, [0.044, 0.047], 0.046, 0.046, 0.004, W1(sh)],
-      [0.0, [0.047, 0.051], 0.049, 0.049, 0.004, W1(sh)], [0.1, [0.043, 0.045], 0.045, 0.047, 0.001, W1(sh)],
-      [0.15, [0.041, 0.043], 0.05, 0.046, 0, W1(sh)], [0.2, [0.039, 0.041], 0.046, 0.044, 0, W1(sh)], [0.245, [0.036, 0.038], 0.04, 0.041, 0, Wm(sh, eh, 0.5)],
-      [0.29, [0.034, 0.036], 0.036, 0.039, 0, W1(eh)], [0.325, [0.036, 0.039], 0.039, 0.037, 0, Wm(eh, el, 0.55)], [0.36, [0.035, 0.038], 0.042, 0.037, 0, W1(el)],
-      [0.49, [0.024, 0.025], 0.03, 0.024, 0, W1(el)], [0.54, [0.021, 0.021], 0.026, 0.02, 0, Wm(el, ha, 0.3)],
-      [0.565, [0.019, 0.019], 0.023, 0.018, 0, Wm(el, ha, 0.7)]];
-    const rings = [];
-    for (const [t, rx, rf, rb, x, w] of prof) {
-      const inS = t <= sl, c = inS ? cl : 0, m = inS ? SL.shirt : SL.skin, pv = rings[rings.length - 1];
-      if (pv && pv.m === SL.shirt && !inS) { // the hem: the sleeve's edge turned in to the arm
-        const th = sl + 0.002, cuff = longS ? 0.004 : 0.003;
-        rings.push({ t: th, rx: [pv.rx[0] + cuff - 0.001, pv.rx[1] + cuff - 0.001], rf: pv.rf + cuff, rb: pv.rb + cuff, x: pv.x, w: pv.w, m: SL.shirt },
-          { t: th + 0.001, rx: [pv.rx[0] - 0.009, pv.rx[1] - 0.009], rf: pv.rf - 0.009, rb: pv.rb - 0.009, x: pv.x, w: pv.w, m: SL.shirt });
-      }
-      rings.push({ t, rx: [rx[0] + c, rx[1] + c], rf: rf + c, rb: rb + c, x, w, m });
-    }
-    rings[rings.length - 1].cap = 0.004;
-    tubeC(B, { O, A: D, U, F: Z, n: 12, rings });
-
     // the hand (or glove): the palm faces the body (-U), the thumb is in front
     const H = at(ha), gl = !!kit.gloves, ws = gl ? 1 + (gsz - 1) * 0.55 : 1, ts = gl ? 1 + (gsz - 1) * 0.95 : 1, slot = gl ? SL.glove : SL.skin, keepG = kit.glove === 'keep';
     if (gl) tubeC(B, { O: H, A: D, U, F: Z, n: 12, slot, rings: [ // the gauntlet over the wrist
@@ -345,39 +292,13 @@ function bodyGeometry(kit, hairStyle) {
   // the calf (its inner head lower and fuller), the ankle; trousers loose over it all, or shorts with socks
   for (const [S, sx] of [['L', 1], ['R', -1]]) {
     const O = at('th' + S), th = 'th' + S, kh = 'kh' + S, kn = 'kn' + S, ft = 'ft' + S, U = V3(sx, 0, 0);
-    const prof = [ // t, rx [in, out], front, back, x, weights
-      [-0.075, [0.02, 0.02], 0.02, 0.02, -0.005, W1(th)], [-0.055, [0.054, 0.054], 0.056, 0.06, 0, W1(th)], [-0.02, [0.07, 0.068], 0.075, 0.08, 0, W1(th)],
-      [0.04, [0.075, 0.08], 0.083, 0.086, 0.002, W1(th)], [0.2, [0.067, 0.07], 0.076, 0.07, 0.002, W1(th)],
-      [0.3, [0.058, 0.058], 0.067, 0.06, 0, W1(th)], [0.37, [0.05, 0.051], 0.06, 0.052, 0, Wm(th, kh, 0.35)], [0.415, [0.047, 0.047], 0.054, 0.047, 0, Wm(th, kh, 0.8)],
-      [0.44, [0.046, 0.046], 0.051, 0.045, 0, W1(kh)], [0.468, [0.045, 0.045], 0.047, 0.045, 0, Wm(kh, kn, 0.6)], [0.51, [0.045, 0.044], 0.045, 0.05, 0, W1(kn)],
-      [0.575, [0.05, 0.044], 0.042, 0.058, 0, W1(kn)], [0.69, [0.038, 0.034], 0.035, 0.041, 0, W1(kn)],
-      [0.81, [0.026, 0.025], 0.03, 0.027, 0, W1(kn)], [0.85, [0.029, 0.029], 0.031, 0.031, 0, Wm(kn, ft, 0.5)], [0.875, [0.025, 0.025], 0.027, 0.027, 0, W1(ft)]];
-    const rings = [];
-    if (!shorts) { // trousers: looser, the calves lost in the cloth, a fall over the top of the shoe
-      for (const [t, rx, rf, rb, x, w] of prof) { if (t > 0.8) break; const c = t < 0 ? 0.001 : t < 0.42 ? 0.012 : 0.016, lo = t > 0.48;
-        rings.push({ t, rx: [rx[0] * (lo ? 0.92 : 1) + c, rx[1] * (lo ? 0.95 : 1) + c], rf: rf + c, rb: (lo ? lerp(rb, 0.047, 0.5) : rb) + c, x, w, m: SL.pants }); }
-      rings.push({ t: 0.82, rx: [0.041, 0.042], rf: 0.046, rb: 0.044, z: 0.004, w: Wm(kn, ft, 0.15), m: SL.pants }, { t: 0.862, rx: [0.044, 0.045], rf: 0.052, rb: 0.044, z: 0.008, w: Wm(kn, ft, 0.5), m: SL.pants },
-        { t: 0.864, rx: [0.03, 0.03], rf: 0.034, rb: 0.03, z: 0.004, w: Wm(kn, ft, 0.5), m: SL.pants }, { t: 0.875, rx: 0.025, rf: 0.027, rb: 0.027, w: W1(ft), m: SL.pants });
-    } else {
-      const hem = 0.235, sock = 0.505;
-      for (const [t, rx, rf, rb, x, w] of prof) {
-        if (t <= hem) { const c = t < 0.06 ? 0.002 : 0.01; rings.push({ t, rx: [rx[0] + c, rx[1] + c + 0.002], rf: rf + c, rb: rb + c, x, w, m: SL.pants }); continue; }
-        const pv = rings[rings.length - 1];
-        if (pv.m === SL.pants) rings.push({ t: hem, rx: [pv.rx[0] + 0.002, pv.rx[1] + 0.003], rf: pv.rf + 0.002, rb: pv.rb + 0.002, x: pv.x, w: pv.w, m: SL.pants }, { t: hem + 0.001, rx: [0.06, 0.061], rf: 0.069, rb: 0.062, w: pv.w, m: SL.pants });
-        if (t > sock && pv.m === SL.skin) rings.push({ t: sock, rx: [0.047, 0.046], rf: 0.047, rb: 0.052, w: W1(kn), m: SL.skin }, { t: sock + 0.002, rx: [0.054, 0.053], rf: 0.056, rb: 0.058, w: W1(kn), m: SL.socks });
-        const sk = t > sock ? 0.005 : 0, shin = t > sock && t < 0.78 ? 0.006 : 0;
-        rings.push({ t, rx: [rx[0] + sk, rx[1] + sk], rf: rf + sk + shin, rb: rb + sk, x, w, m: t > sock ? SL.socks : SL.skin });
-      }
-    }
-    rings[rings.length - 1].cap = 0.006;
-    tubeC(B, { O, A: D, U, F: Z, n: 12, rings, cap0: true });
-
     // pads: a front shell over the shin and knee, with a knee roll and upright bolsters, its flap over the thigh, straps
     if (kit.pads) {
-      const K = at('kn' + S), wv = (a) => { const c = Math.cos(a); return c > 0.1 ? 0.055 * Math.abs(Math.cos(a * 3.2)) * sst(0.1, 0.6, c) : 0; };
-      const rings = [[-0.215, 0.05, 0.03, 0.06, W1(th), 0.01], [-0.19, 0.066, 0.046, 0.058, W1(th)], [-0.07, 0.071, 0.056, 0.06, Wm(th, kh, 0.3)], [-0.025, 0.074, 0.076, 0.066, Wm(th, kh, 0.85)],
+      const K = at('kn' + S), wv = (a) => { const c = Math.cos(a); return c > 0.1 ? 0.08 * Math.abs(Math.cos(a * 3.2)) * sst(0.1, 0.6, c) : 0; };
+      const top = kit.glove === 'keep' ? [[-0.09, 0.058, 0.04, 0.06, W1(th), 0.01]] : [[-0.215, 0.05, 0.03, 0.06, W1(th), 0.01], [-0.19, 0.066, 0.046, 0.058, W1(th)]]; // (a keeper's pads stop at the knee)
+      const rings = [...top, [-0.07, 0.071, 0.056, 0.06, Wm(th, kh, 0.3)], [-0.025, 0.074, 0.076, 0.066, Wm(th, kh, 0.85)],
         [0.035, 0.072, 0.072, 0.066, Wm(kh, kn, 0.6)], [0.1, 0.069, 0.064, 0.058, W1(kn)], [0.25, 0.067, 0.06, 0.054, W1(kn)], [0.37, 0.063, 0.057, 0.054, W1(kn)], [0.41, 0.059, 0.052, 0.062, Wm(kn, ft, 0.25)], [0.43, 0.04, 0.03, 0.066, Wm(kn, ft, 0.3), 0.01]]
-        .map(([t, rx, rf, z, w, cap]) => ({ t, rx, rf, rb: 0.022, z, w, cap, sq: 0.35 }));
+        .map(([t, rx, rf, z, w, cap]) => { const k = kit.glove === 'keep' ? 0.86 : 1; return { t, rx: rx * k, rf: rf * k, rb: 0.022, z: z * (0.5 + 0.5 * k), w, cap, sq: 0.35 }; });
       tubeC(B, { O: K, A: D, U, F: Z, n: 12, rings, slot: SL.pad, wave: wv });
       for (const y of [0.2]) sweep(B, Array.from({ length: 7 }, (_, i) => { const a = -1.9 + 3.8 * i / 6; return K.clone().add(V3(Math.sin(a) * 0.075 * sx, -y, 0.048 + Math.cos(a) * 0.07)); }), 0.006, 4, SL.trim, W1(kn));
     }
@@ -405,6 +326,16 @@ function restInverses(ls) {
   invCache.set(k, inv); return inv;
 }
 
+// the bones' inverses in the pose the continuous body is made in (arms out, legs a little apart)
+let apInv = null;
+function aposeInverses() {
+  if (apInv) return apInv;
+  const { L } = layout(1), root = new THREE.Group(), j = {};
+  for (const n of BONES) { const b = new THREE.Bone(), [p, x, y, z] = L[n]; b.position.set(x, y, z); (p ? j[p] : root).add(b); j[n] = b; }
+  j.shL.rotation.z = APOSE.arm; j.shR.rotation.z = -APOSE.arm; j.thL.rotation.z = APOSE.leg; j.thR.rotation.z = -APOSE.leg;
+  root.updateMatrixWorld(true); apInv = BONES.map((n) => j[n].matrixWorld.clone().invert()); return apInv;
+}
+
 // ---------- a figure ----------
 export function makePerson(kitIn = {}, seed = Math.random()) {
   const kit = { skin: SKIN[Math.floor(seed * 997) % SKIN.length], hair: HAIR[Math.floor(seed * 613) % HAIR.length], shoe: 0x222222, sole: 0xdddddd, trim: 0x333333, ...kitIn };
@@ -421,6 +352,13 @@ export function makePerson(kitIn = {}, seed = Math.random()) {
   const mesh = new THREE.SkinnedMesh(geo, mats); mesh.castShadow = true; g.add(mesh);
   mesh.bind(new THREE.Skeleton(bones, restInverses(ls)), new THREE.Matrix4());
   mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.7); // wherever it is posed (a dive's stretch included)
+  // the body itself, one continuous surface (body.js), bound to the same bones in its arms-out pose
+  // (a finer one near the camera, a coarser one beyond 18 m)
+  const lod = new THREE.LOD(), mat = bodyMaterial(kit); g.add(lod);
+  [0, 18].forEach((dist, i) => {
+    const flesh = new THREE.SkinnedMesh(fleshGeometry(kit, layout(1).W, BI, i), mat); flesh.castShadow = true;
+    flesh.bind(new THREE.Skeleton(bones, aposeInverses()), new THREE.Matrix4()); flesh.boundingSphere = mesh.boundingSphere; lod.addLevel(flesh, dist);
+  });
   return new Person(g, j, kit, seed, mesh);
 }
 
@@ -444,6 +382,7 @@ class Person {
     this.g = g; this.j = j; this.kit = kit; this.seed = seed; this.mesh = mesh; this.ph = seed * 6.28; this.T = blank(); this.B = blank(); this.ik = []; this.first = true;
     this.R = { spine: [0, 0, 0], neck: [0, 0, 0] }; this.grip = [0.3, 0.3]; this.acc = 0; this.turn = 0; this._yaw = null; this._sp = 0; this._stepped = false;
     this.gmax = kit.gloves ? (kit.glove === 'keep' ? 0.45 : 0.85) : 1;
+    this.sh0 = { L: j.shL.position.toArray(), R: j.shR.position.toArray() };
   }
   // advance the stride for running or walking at sp m/s over dt (the cadence follows from the stride length, which
   // grows with speed), keeping track of how fast it speeds up and turns (for the lean)
@@ -483,6 +422,9 @@ class Person {
     const gk = Math.min(1, k * 1.3); this.grip[0] += (Math.min(this.gmax, T.gripL) - this.grip[0]) * gk; this.grip[1] += (Math.min(this.gmax, T.gripR) - this.grip[1]) * gk;
     for (const [S, i, sx] of [['L', 0, 1], ['R', 1, -1]]) { const gr = this.grip[i];
       j['fg' + S].rotation.set(0, 0, -sx * (0.12 + gr * 1.35)); j['fd' + S].rotation.set(0, 0, -sx * (0.1 + gr * 1.55)); j['tb' + S].rotation.set(gr * 0.35, -sx * (0.15 + gr * 0.85), -sx * gr * 0.3); }
+    // the shoulders rise and come forward as the arms go up (the collarbone), so a raised arm doesn't crush the shoulder
+    for (const S of ['L', 'R']) { const sh = j['sh' + S], b = this.sh0[S]; _f.copy(DOWN).applyQuaternion(sh.quaternion);
+      const up = sst(-0.35, 0.9, _f.y); sh.position.set(b[0] - (S === 'L' ? 1 : -1) * 0.012 * up, b[1] + 0.03 * up, b[2] + 0.014 * up * Math.max(0, _f.z) + 0.006 * up); }
     if (this.ik.length) { this.g.updateMatrixWorld(true); for (const r of this.ik) this._reach(r); }
     // the half-angle bones at the elbows and knees
     for (const S of ['L', 'R']) { j['eh' + S].quaternion.copy(_qid).slerp(j['el' + S].quaternion, 0.5); j['kh' + S].quaternion.copy(_qid).slerp(j['kn' + S].quaternion, 0.5); }
@@ -552,7 +494,8 @@ export const pose = {
   // standing at ease, breathing, the weight a little more on one leg
   idle(T, t = 0) {
     const b = Math.sin(t * 1.7), w = T.P ? (hash(T.P.seed, 5) - 0.5) * 2 : 0.5;
-    set(T, 'hips', 0.02, 0.04 * w, 0.03 * w); set(T, 'spine', 0.02 + b * 0.012, -0.03 * w, -0.04 * w); set(T, 'neck', -0.02, 0, 0.012 * w);
+    const sw = Math.sin(t * 0.55 + w * 3) * 0.6 + Math.sin(t * 0.23) * 0.4, look = Math.sin(t * 0.31 + w * 5) * 0.22 + Math.sin(t * 0.13) * 0.1; // a slow sway, and the head looking about
+    set(T, 'hips', 0.02, 0.04 * w + 0.02 * sw, 0.03 * w + 0.015 * sw); set(T, 'spine', 0.02 + b * 0.012, -0.03 * w - 0.03 * sw, -0.04 * w - 0.012 * sw); set(T, 'neck', -0.02 + 0.03 * Math.sin(t * 0.4), look, 0.012 * w);
     set(T, 'shL', 0.03, 0, 0.11 + b * 0.01); set(T, 'shR', 0.03, 0, -0.11 - b * 0.01); set(T, 'elL', -0.22); set(T, 'elR', -0.22); set(T, 'haL', 0, -0.2, 0); set(T, 'haR', 0, 0.2, 0);
     set(T, 'thL', -0.02, 0.06, 0.05 - 0.03 * w); set(T, 'thR', 0.02, -0.06, -0.05 - 0.03 * w); set(T, 'knL', 0.05 + 0.06 * Math.max(0, -w)); set(T, 'knR', 0.05 + 0.06 * Math.max(0, w));
     T.gripL = T.gripR = 0.32;
@@ -566,10 +509,10 @@ export const pose = {
     // into a turn (the feet stay under it, out to the side)
     const twist = (fl[0] - fr[0]) / (c || 1) * 0.8, lean = clamp(Math.atan(sp * turn / 9.81), -0.4, 0.4) * 0.85, fwd = clamp(acc * 0.035, -0.12, 0.2);
     set(T, 'hips', 0.04 + 0.06 * run + fwd * 0.5, -0.16 * twist * (1 - 0.3 * run), -lean + 0.035 * Math.sin(s0 * Math.PI * 4) * (1 - run));
-    set(T, 'spine', 0.03 + 0.12 * r + fwd * 0.8, 0.26 * twist * (1 - 0.2 * run), -lean * 0.3);
+    set(T, 'spine', 0.03 + 0.08 * r + fwd * 0.8, 0.26 * twist * (1 - 0.2 * run), -lean * 0.3);
     set(T, 'neck', -(T.hips[0] + T.spine[0]) * 0.85 - 0.02, -(T.hips[1] + T.spine[1]) * 0.9, lean * 0.9);
     // the hips' height: held by the stance leg's reach (walking vaults over it); running dips on landing and flies between
-    let H = HIP_Y - 0.01 - 0.025 * run - 0.015 * r;
+    let H = HIP_Y - 0.008 - 0.012 * run - 0.008 * r;
     const st = [fl, fr].filter((f) => f[3]);
     if (run > 0) { if (st.length) H -= 0.026 * run * Math.sin(Math.PI * st[0][4]) * (0.6 + 0.4 * r); else { const fs = s0 < 0.5 ? (s0 - beta) / (0.5 - beta) : (s0 - 0.5 - beta) / (0.5 - beta); H += 0.045 * run * Math.sin(Math.PI * clamp(fs, 0, 1)) * (0.5 + 0.5 * r); } }
     for (const f of st) H = Math.min(H, reachH(f[0], f[1]));
@@ -657,7 +600,7 @@ export const pose = {
     const across = u > pose.REL ? sstep((u - pose.REL) / (1 - pose.REL)) * 0.32 : 0, rr = R * (1 - cock * 0.45);
     P.reach('R', across + cock * 0.12, -Math.cos(psi) * rr, -Math.sin(psi) * rr + cock * 0.15, [-1, -0.3, -0.5], w, true);
     // the front (left) arm reaches up toward the batter at the gather, then pulls down past the hip
-    const pull = sstep((u - 0.38) / 0.3), fx = 0.05 + pull * 0.05, fy = 0.52 - pull * 0.95, fz = 0.32 - pull * 0.5;
+    const pull = sstep((u - 0.46) / 0.16), fx = 0.08 + pull * 0.02, fy = 0.46 - pull * 0.9, fz = 0.3 - pull * 0.48;
     P.reach('L', fx, fy, fz, [1, -0.4, -0.3], w, true);
   },
   // a fielder gets down to the ball (knees and hips bent, the throwing hand to it beside the right foot), comes up
@@ -667,7 +610,7 @@ export const pose = {
   throw(T, u) {
     keyed(T, u, [
       [0, (T) => pose.ready(T)],
-      [0.28, (T) => { set(T, 'hips', 0.55); set(T, 'spine', 0.75, 0.1); set(T, 'neck', -0.95); set(T, 'thL', -1.25, 0.1, 0.2); set(T, 'thR', -0.65, -0.1, -0.22); set(T, 'knL', 1.55); set(T, 'knR', 1.3);
+      [0.28, (T) => { set(T, 'hips', 0.72); set(T, 'spine', 0.82, 0.12); set(T, 'neck', -1.15); set(T, 'thL', -1.4, 0.1, 0.22); set(T, 'thR', -0.85, -0.1, -0.26); set(T, 'knL', 1.85); set(T, 'knR', 1.6);
         set(T, 'shR', -0.95, 0, -0.08); set(T, 'elR', -0.2); set(T, 'shL', -0.75, 0, 0.25); set(T, 'elL', -0.4); T.gripR = 0.15; T.gripL = 0.2; T.pitch[1] = 0.2; }],
       [0.42, (T) => { set(T, 'hips', 0.2, -0.3); set(T, 'spine', 0.3, -0.4); set(T, 'neck', -0.3, 0.5); set(T, 'thL', -0.55, 0, 0.12); set(T, 'thR', -0.4, 0, -0.1); set(T, 'knL', 0.7); set(T, 'knR', 0.75);
         set(T, 'shR', -0.5, 0, -0.2); set(T, 'elR', -1.0); set(T, 'shL', -0.6, 0, 0.2); set(T, 'elL', -0.8); T.gripR = 0.6; }],
