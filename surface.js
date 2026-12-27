@@ -997,7 +997,7 @@ export function createSurface(renderer, key, opts = {}) {
   let bodyShown = true;
   function showBody(v) { if (v === bodyShown) return; bodyShown = v; astro.root.traverse((o) => { if (o.isMesh) o.visible = v; }); }
   let forearms = false;
-  function showForearms(v) { if (v === forearms) return; forearms = v; for (const A of [astro.armL, astro.armR]) A.mid.traverse((o) => { if (o.isMesh) o.visible = v || bodyShown; }); }
+  function showForearms(v) { if (v === forearms) return; forearms = v; for (const A of [astro.armL, astro.armR]) A.mid.traverse((o) => { if (o.isMesh) o.visible = v || bodyShown; }); astro.suit.visible = v || bodyShown; }
   // the driver's eye: in the helmet of the seated astronaut (over the steering wheel, under the roll cage)
   const EYE_WALK = 1.62, EYE_SEAT = new THREE.Vector3(-0.42, 2.25, -0.06), EYE_LANDER = new THREE.Vector3(0, 3.3, -2.0);
   const _eye = new THREE.Vector3(), _look = new THREE.Vector3(), _q = new THREE.Quaternion();

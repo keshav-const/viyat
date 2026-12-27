@@ -26,7 +26,7 @@ const v3 = (x, y, z) => [x, y, z];
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const add = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s], len = (a) => Math.sqrt(dot(a, a));
 // a cone with round ends (radius ra at a, rb at b)
-function roundCone(a, b, ra, rb) {
+export function roundCone(a, b, ra, rb) {
   const ba = sub(b, a), l2 = dot(ba, ba), rr = ra - rb, a2 = l2 - rr * rr, il2 = 1 / l2;
   return (p) => {
     const pa = sub(p, a), y = dot(pa, ba), z = y - l2, xv = add(pa, ba, -y / l2), x2 = dot(xv, xv) * l2 * l2, y2 = y * y * l2, z2 = z * z * l2, k = Math.sign(rr) * rr * rr * x2;
@@ -36,7 +36,7 @@ function roundCone(a, b, ra, rb) {
   };
 }
 // an ellipsoid at c with axes (unit vectors) A, U, F and radii ra, ru, rf
-function ellipsoid(c, A, U, F, ra, ru, rf) {
+export function ellipsoid(c, A, U, F, ra, ru, rf) {
   return (p) => {
     const d = sub(p, c), x = dot(d, A) / ra, y = dot(d, U) / ru, z = dot(d, F) / rf;
     const k0 = Math.sqrt(x * x + y * y + z * z), k1 = Math.sqrt(x * x / (ra * ra) + y * y / (ru * ru) + z * z / (rf * rf));
@@ -44,7 +44,7 @@ function ellipsoid(c, A, U, F, ra, ru, rf) {
   };
 }
 // a loft up y through sections [y, half-width, front, back, z of the centre], smoothly interpolated
-function loft(S) {
+export function loft(S) {
   const n = S.length, y0 = S[0][0], y1 = S[n - 1][0];
   const at = (y) => { // Catmull-Rom through the sections
     let i = 0; while (i < n - 2 && S[i + 1][0] < y) i++;
@@ -59,7 +59,7 @@ function loft(S) {
     return dy > 0 ? (d2 > 0 ? Math.sqrt(d2 * d2 + dy * dy) : dy) : d2;
   };
 }
-const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+export const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
 
 // ---------- the body ----------
 // joints in the bind pose (they must match people.js's skeleton): ys is the layout's world table
@@ -106,22 +106,29 @@ function build(W) {
   return prims;
 }
 // the field at p: the smooth union, and optionally every shape's own distance
-function field(prims, p, ds) {
+export function field(prims, p, ds) {
   let d = 1e9;
   for (let i = 0; i < prims.length; i++) {
     const q = prims[i], b = q.box;
     if (!ds && (p[0] < b[0] || p[1] < b[1] || p[2] < b[2] || p[0] > b[3] || p[1] > b[4] || p[2] > b[5])) continue;
     const di = q.f(p); if (ds) ds[i] = di; d = q.k ? smin(d, di, q.k) : Math.min(d, di);
   }
-  return Math.min(d, 0.06);
+  return Math.min(d, 0.5);
 }
 
 // ---------- meshing: a surface net ----------
-function mesh(prims, h) {
-  const X0 = -0.62, X1 = 0.62, Y0 = 0.03, Y1 = 1.67, Z0 = -0.19, Z1 = 0.19;
+// (the field is sampled first on a grid four times coarser; only near the surface is it worked out finely)
+export function mesh(prims, h, bounds = [-0.62, 0.03, -0.19, 0.62, 1.67, 0.19]) {
+  const [X0, Y0, Z0, X1, Y1, Z1] = bounds;
   const nx = Math.ceil((X1 - X0) / h) + 1, ny = Math.ceil((Y1 - Y0) / h) + 1, nz = Math.ceil((Z1 - Z0) / h) + 1;
   const F = new Float32Array(nx * ny * nz), id = (i, j, k) => (k * ny + j) * nx + i, p = [0, 0, 0];
-  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { p[0] = X0 + i * h; p[1] = Y0 + j * h; p[2] = Z0 + k * h; F[id(i, j, k)] = field(prims, p); }
+  const S = 4, cx = Math.ceil((nx - 1) / S) + 1, cy = Math.ceil((ny - 1) / S) + 1, cz = Math.ceil((nz - 1) / S) + 1, C = new Float32Array(cx * cy * cz), band = h * S * 1.8, cds = new Float32Array(prims.length); // (coarse: every shape, no box skipping)
+  for (let k = 0; k < cz; k++) for (let j = 0; j < cy; j++) for (let i = 0; i < cx; i++) { p[0] = X0 + i * S * h; p[1] = Y0 + j * S * h; p[2] = Z0 + k * S * h; C[(k * cy + j) * cx + i] = field(prims, p, cds); }
+  for (let k = 0; k < nz; k++) for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const c = C[(Math.round(k / S) * cy + Math.round(j / S)) * cx + Math.round(i / S)];
+    if (Math.abs(c) > band) { F[id(i, j, k)] = c; continue; }
+    p[0] = X0 + i * h; p[1] = Y0 + j * h; p[2] = Z0 + k * h; F[id(i, j, k)] = field(prims, p);
+  }
   const V = [], cell = new Int32Array((nx - 1) * (ny - 1) * (nz - 1)).fill(-1), cid = (i, j, k) => (k * (ny - 1) + j) * (nx - 1) + i;
   const E = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
   const c = new Float32Array(8);
@@ -192,6 +199,24 @@ function weigh(prims, V, BI, W) {
     reg[v * 4] = aw ? armS / aw : 0; reg[v * 4 + 1] = armness / tot; reg[v * 4 + 2] = lw ? legS / lw : 0; reg[v * 4 + 3] = legness / tot;
   }
   return { wts, reg };
+}
+
+// weights for any set of shapes that each carry their own weight function wf(p, out) (pushing [bone, weight]s):
+// blended softly by how near each shape is, as for the players. Returns per-vertex [skinIndex, skinWeight] arrays.
+export function weighWith(prims, V, sigma = 0.014) {
+  const n = V.length / 3, ds = new Float32Array(prims.length), p = [0, 0, 0], si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+  for (let v = 0; v < n; v++) {
+    p[0] = V[v * 3]; p[1] = V[v * 3 + 1]; p[2] = V[v * 3 + 2]; field(prims, p, ds);
+    let dm = 1e9; for (let i = 0; i < prims.length; i++) dm = Math.min(dm, ds[i]);
+    const acc = new Map(); let tot = 0;
+    for (let i = 0; i < prims.length; i++) {
+      const s = Math.exp(-(ds[i] - dm) / sigma); if (s < 0.01) continue;
+      const o = []; prims[i].wf(p, o); for (const [b, w] of o) if (w > 1e-4) acc.set(b, (acc.get(b) || 0) + w * s); tot += s;
+    }
+    const w = [...acc.entries()].sort((x, y) => y[1] - x[1]).slice(0, 4), t = w.reduce((a, e) => a + e[1], 0) || 1;
+    w.forEach(([b, x], k) => { si[v * 4 + k] = b; sw[v * 4 + k] = x / t; });
+  }
+  return { si, sw };
 }
 
 // ---------- the kit over the body ----------

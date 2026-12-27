@@ -14,6 +14,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { label } from './parts.js';
 import { puffs, blast, lightLevel } from './fx.js';
+import { roundCone, ellipsoid, loft, mesh as meshField, weighWith } from './games/body.js';
 
 function fabricTex() { // a woven outer layer (used as a bump map)
   const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d');
@@ -49,14 +50,13 @@ export function buildAstronaut() {
 
   // ---- pelvis: brief, hip bearings, waist bearing ----
   const pelvis = new THREE.Group(); pelvis.position.y = 0.96; root.add(pelvis);
-  const brief = mesh(lathe([[0.0, -0.14], [0.14, -0.13], [0.185, -0.06], [0.2, 0.04], [0.19, 0.12], [0.0, 0.12]]), fabric, pelvis); brief.scale.z = 0.8;
+  // (the brief, the legs and the arms are one continuous suit: see suitGeometry below)
   ring(0.192, 0.02, metal, pelvis, 0, 0.12, 0).scale.y = 0.8;
   ring(0.196, 0.012, dmetal, pelvis, 0, 0.09, 0).scale.y = 0.8;
   for (const s of [-1, 1]) { const b = ring(0.07, 0.014, metal, pelvis, s * 0.13, -0.06, 0, 'x', 16); b.rotation.z = s * 0.5; }
 
   // ---- torso: fabric lower torso, hard upper-torso shell, chest display and controls, life-support pack ----
   const torso = new THREE.Group(); torso.position.y = 0.12; pelvis.add(torso);
-  const lower = mesh(lathe([[0.0, -0.01], [0.19, -0.01], [0.205, 0.08], [0.225, 0.18], [0.0, 0.18]]), fabric, torso); lower.scale.z = 0.76;
   for (let i = 0; i < 2; i++) ring(0.205 + i * 0.012, 0.012, fabric2, torso, 0, 0.05 + i * 0.06, 0).scale.y = 0.76;
   const hut = mesh(lathe([[0.0, 0.14], [0.215, 0.14], [0.238, 0.2], [0.255, 0.32], [0.262, 0.43], [0.25, 0.52], [0.22, 0.58], [0.16, 0.625], [0.0, 0.63]], 28), shell, torso); hut.scale.z = 0.74;
   ring(0.218, 0.014, dmetal, torso, 0, 0.145, 0).scale.y = 0.74; // shell lower edge
@@ -118,17 +118,14 @@ export function buildAstronaut() {
 
   // ---- limbs: bearing at the root, fabric segments, bellows at the elbow and knee, a joint group at each end ----
   const limb = (parent, x, y, r1, l1, r2, l2, stripe) => {
+    // (the fabric itself is the continuous suit; here only what is rigid: the bearing and the stripe)
     const top = new THREE.Group(); top.position.set(x, y, 0); parent.add(top);
-    mesh(new THREE.SphereGeometry(r1 * 1.12, 14, 10), fabric2, top);
-    mesh(new THREE.CapsuleGeometry(r1, l1 - r1 * 1.6, 4, 14), fabric, top, 0, -l1 / 2 + 0.01, 0);
     ring(r1 * 1.04, 0.009, dmetal, top, 0, -l1 * 0.3, 0); // rotating bearing
-    if (stripe) mesh(new THREE.CylinderGeometry(r1 * 1.05, r1 * 1.05, 0.045, 16, 1, true), accent, top, 0, -l1 * 0.55, 0);
+    if (stripe) mesh(new THREE.CylinderGeometry(r1 * 1.05, r1 * 1.05 * 0.985, 0.045, 18, 1, true), accent, top, 0, -l1 * 0.55, 0);
     const mid = new THREE.Group(); mid.position.y = -l1; top.add(mid);
-    mesh(new THREE.SphereGeometry(r2 * 1.02, 12, 10), fabric2, mid);
-    for (let i = -1; i <= 1; i++) ring(r2 * (1.06 - Math.abs(i) * 0.04), 0.017, fabric2, mid, 0, i * 0.032, 0, 'y', 16); // bellows
-    mesh(new THREE.CapsuleGeometry(r2, l2 - r2 * 1.6, 4, 14), fabric, mid, 0, -l2 / 2, 0);
+    const half = new THREE.Group(); half.position.y = -l1; top.add(half); // turns half as far as the elbow or knee (the bellows share the bend)
     const end = new THREE.Group(); end.position.y = -l2; mid.add(end);
-    return { top, mid, end };
+    return { top, mid, half, end, l1, l2 };
   };
   const boot = (L, s) => {
     const g = L.end;
@@ -168,15 +165,96 @@ export function buildAstronaut() {
   const legL = limb(pelvis, -0.1, -0.06, 0.088, 0.42, 0.076, 0.4, true), legR = limb(pelvis, 0.1, -0.06, 0.088, 0.42, 0.076, 0.4, false);
   boot(legL, -1); boot(legR, 1);
   const armL = limb(torso, -0.285, 0.47, 0.07, 0.29, 0.062, 0.26, true), armR = limb(torso, 0.285, 0.47, 0.07, 0.29, 0.062, 0.26, false);
-  for (const [A, s] of [[armL, -1], [armR, 1]]) { ring(0.085, 0.018, metal, A.top, s * 0.02, 0, 0, 'x', 20); ring(0.075, 0.03, shell, A.top, s * 0.005, 0.02, 0, 'x', 20); } // shoulder bearings
+  for (const A of [armL, armR]) { ring(0.079, 0.019, shell, A.top, 0, -0.035, 0, 'y', 24); ring(0.081, 0.011, metal, A.top, 0, -0.058, 0, 'y', 24); } // shoulder bearings round the top of each sleeve
   glove(armL, -1, accent); glove(armR, 1, amber);
   // lights for the dark: helmet lamps
   const spot = new THREE.SpotLight(0xfff2e0, 0, 40, 0.5, 0.5, 1.5); spot.position.set(0, 0.27, -0.12); spot.target.position.set(0, -0.6, -4); head.add(spot, spot.target);
   mergeStatic(root, new Set(lamps));
-  const a = { root, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, accent, visor, visorC: C.clone(), t: 0 };
+  // the soft suit: brief, legs and arms in one piece, skinned to the joints in an arms-out pose
+  const bones = [pelvis, torso], BI = { pelvis: 0, torso: 1 };
+  for (const [n, L] of [['AL', armL], ['AR', armR], ['LL', legL], ['LR', legR]]) for (const k of ['top', 'half', 'mid', 'end']) { BI[n + k] = bones.length; bones.push(L[k]); }
+  for (const [L, s, q] of [[armL, -1, SUIT_ARM], [armR, 1, SUIT_ARM], [legL, -1, SUIT_LEG], [legR, 1, SUIT_LEG]]) L.top.rotation.z = s * q;
+  root.updateMatrixWorld(true); const inv = bones.map((b) => b.matrixWorld.clone().invert());
+  const J = { BI, arm: { L: armL.top.getWorldPosition(new THREE.Vector3()).toArray(), R: armR.top.getWorldPosition(new THREE.Vector3()).toArray() }, leg: { L: legL.top.getWorldPosition(new THREE.Vector3()).toArray(), R: legR.top.getWorldPosition(new THREE.Vector3()).toArray() } };
+  for (const L of [armL, armR, legL, legR]) L.top.rotation.z = 0;
+  const suit = new THREE.SkinnedMesh(suitGeometry(J), suitMaterial(fabric)); suit.castShadow = suit.receiveShadow = true; suit.frustumCulled = false; root.add(suit);
+  suit.bind(new THREE.Skeleton(bones, inv), new THREE.Matrix4());
+  const a = { root, suit, pelvis, torso, head, legL, legR, armL, armR, lamps, lampM, spot, accent, visor, visorC: C.clone(), t: 0 };
   a.gait = { phase: 0, airT: 0, airK: 0, landT: 0, lead: 1, yawPrev: null, roll: 0, speed: 0, bound: 0, vy0: 1, lastVy: 0, bob: 0, init: false };
   a.P = { cur: {}, g: {}, air: {}, sit: {} };
   return a;
+}
+
+// ---------- the soft suit ----------
+// One continuous surface (made as the players' bodies are, games/body.js): the brief round the hips rising into the
+// hard upper torso, the legs out of it to the boots and the arms from the shoulder bearings to the gloves, the
+// fabric a little fuller at the seat, with ribbed bellows at the elbows and knees that open and close as they bend
+// (they are part of the surface, so they bend with it instead of standing as separate rings). Built once.
+const SUIT_ARM = 0.5, SUIT_LEG = 0.07; // the bind pose: arms out and legs apart (radians)
+let suitGeo = null;
+function suitGeometry(J) {
+  if (suitGeo) return suitGeo;
+  const prims = [], sst = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  const add = (p, v, k) => [p[0] + v[0] * k, p[1] + v[1] * k, p[2] + v[2] * k], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const P = (f, k, box, wf) => prims.push({ f, k, box, wf }), bx = (c, r) => [c[0] - r, c[1] - r, c[2] - r, c[0] + r, c[1] + r, c[2] + r];
+  // ribs round a cone, n of them of the given pitch centred t0 along it
+  // the bellows: the fabric a little fuller over a joint (the ribs themselves are shaded, see suitMaterial: ribs this
+  // fine cut into the mesh would follow its grid and look ragged)
+  const ribbed = (f, a, A, t0, n, pitch, amp) => (p) => { const d = f(p), t = dot([p[0] - a[0], p[1] - a[1], p[2] - a[2]], A) - t0, w = n * pitch / 2;
+    if (Math.abs(t) > w + pitch) return d; return d - amp * (1 - sst(w - pitch * 0.4, w + pitch * 0.6, Math.abs(t))); };
+  const ribs = [];
+  const { BI } = J;
+  // the brief and the waist, up inside the hard shell
+  const trunkW = (p, o) => { const e = sst(1.06, 1.16, p[1]); o.push([BI.pelvis, 1 - e], [BI.torso, e]); };
+  P(loft([[0.8, 0.07, 0.07, 0.07, 0], [0.84, 0.13, 0.11, 0.11, 0], [0.9, 0.178, 0.143, 0.143, 0], [0.96, 0.195, 0.155, 0.155, 0], [1.02, 0.197, 0.156, 0.156, 0],
+    [1.08, 0.184, 0.147, 0.147, 0], [1.14, 0.194, 0.151, 0.151, 0], [1.2, 0.206, 0.154, 0.154, 0], [1.27, 0.208, 0.154, 0.154, 0]]), 0, [-0.25, 0.75, -0.2, 0.25, 1.3, 0.2], trunkW);
+  P(ellipsoid([0, 0.865, 0.01], [0, 1, 0], [1, 0, 0], [0, 0, 1], 0.06, 0.075, 0.1), 0.04, bx([0, 0.865, 0], 0.13), trunkW); // the seat
+  // a limb: two cones through a ribbed joint; weights fade through the joint's half-angle bone, and at the root
+  // (legs only) share with the pelvis
+  const limb = (n, s, root, ang, l1, l2, r0, r1, r2, r3, nr, pitch, amp, k, hip) => {
+    const A = [s * Math.sin(ang), -Math.cos(ang), 0], j = add(root, A, l1), e = add(j, A, l2 - 0.012);
+    ribs.push({ root, A, l1, l2, w: nr * pitch / 2, pitch });
+    const wf = (p, o) => { const t = dot([p[0] - root[0], p[1] - root[1], p[2] - root[2]], A), e1 = sst(l1 - 0.08, l1 - 0.004, t), e2 = sst(l1 + 0.004, l1 + 0.08, t), e3 = sst(l1 + l2 - 0.05, l1 + l2 - 0.01, t);
+      const hp = hip ? 0.45 * (1 - sst(-0.05, 0.12, t)) : 0, r = 1 - hp;
+      o.push([BI.pelvis, hp], [BI[n + 'top'], (1 - e1) * r], [BI[n + 'half'], (e1 - e2) * r], [BI[n + 'mid'], e2 * (1 - e3) * r], [BI[n + 'end'], e2 * e3 * r]); };
+    P(ribbed(roundCone(root, j, r0, r1), root, A, l1, nr, pitch, amp), k, [Math.min(root[0], j[0]) - 0.14, j[1] - 0.14, -0.14, Math.max(root[0], j[0]) + 0.14, root[1] + 0.14, 0.14], wf);
+    P(ribbed(roundCone(j, e, r2, r3), root, A, l1, nr, pitch, amp), 0.03, [Math.min(j[0], e[0]) - 0.12, e[1] - 0.12, -0.12, Math.max(j[0], e[0]) + 0.12, j[1] + 0.12, 0.12], wf);
+  };
+  for (const S of ['L', 'R']) {
+    const s = S === 'L' ? -1 : 1;
+    limb('A' + S, s, J.arm[S], SUIT_ARM, 0.29, 0.26, 0.074, 0.067, 0.066, 0.05, 3, 0.03, 0.005, 0.03, false);
+    limb('L' + S, s, J.leg[S], SUIT_LEG, 0.42, 0.4, 0.095, 0.083, 0.082, 0.07, 4, 0.032, 0.006, 0.05, true);
+  }
+  const { V, I, N } = meshField(prims, 0.014, [-0.66, 0.0, -0.21, 0.66, 1.66, 0.21]), { si, sw } = weighWith(prims, V, 0.012);
+  // per vertex: where it is along the nearest limb's joint (in pitches) and how much rib it carries
+  const rib = new Float32Array(V.length / 3 * 2);
+  for (let v = 0; v < V.length / 3; v++) { const p = [V[v * 3], V[v * 3 + 1], V[v * 3 + 2]]; let best = null, bd = 1e9;
+    for (const R of ribs) { const d = [p[0] - R.root[0], p[1] - R.root[1], p[2] - R.root[2]], t = dot(d, R.A); if (t < -0.06 || t > R.l1 + R.l2) continue;
+      const rr = Math.hypot(d[0] - R.A[0] * t, d[1] - R.A[1] * t, d[2] - R.A[2] * t); if (rr < bd) { bd = rr; best = [R, t]; } }
+    if (best && bd < 0.13) { const [R, t] = best, u = t - R.l1; rib[v * 2] = u / R.pitch; rib[v * 2 + 1] = 1 - sst(R.w - R.pitch * 0.3, R.w + R.pitch * 0.3, Math.abs(u)); } }
+  const uv = new Float32Array(V.length / 3 * 2);
+  for (let v = 0; v < V.length / 3; v++) { uv[v * 2] = (V[v * 3] + V[v * 3 + 2]) * 1.6; uv[v * 2 + 1] = V[v * 3 + 1] * 1.6; } // (for the weave's bump)
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(V, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setAttribute('aRib', new THREE.BufferAttribute(rib, 2));
+  g.setAttribute('skinIndex', new THREE.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(sw, 4)); g.setIndex(I); g.computeBoundingSphere();
+  return (suitGeo = g);
+}
+
+// the suit's fabric: the woven bump, and over each elbow and knee the bellows' ribs, shaded from where each pixel is
+// along the joint (aRib: position in pitches, and how much rib), so they stay crisp at any distance
+function suitMaterial(fabric) {
+  const m = fabric.clone();
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec2 aRib; varying vec2 vRib;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRib = aRib;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vRib;')
+      .replace('normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd(), faceDirection );', `
+float rp = vRib.x * 6.2832, dH = -sin(rp) * 6.2832 * vRib.y * 0.22; // the ribs' slope
+vec2 dRib = vec2(dFdx(vRib.x), dFdy(vRib.x)) * dH;
+normal = perturbNormalArb( - vViewPosition, normal, dHdxy_fwd() + dRib, faceDirection );`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - 0.2 * vRib.y * smoothstep(0.55, 1.0, cos(vRib.x * 6.2832 + 3.1416));'); // the folds a little darker
+  };
+  m.customProgramCacheKey = () => 'viyat-suit';
+  return m;
 }
 
 // The suit is built from many small pieces; drawn one by one (and again for the shadow) they cost a draw call
@@ -218,9 +296,9 @@ for (const l of ['AL', 'AR']) K.push(l + 'tx', l + 'tz', l + 'ty', l + 'mx', l +
 function apply(a, P) {
   a.pelvis.position.x = P.px; a.pelvis.position.y = P.py; a.pelvis.rotation.set(P.prx, P.pry, P.prz);
   a.torso.rotation.set(P.trx, P.try, P.trz); a.head.rotation.set(P.hrx, P.hry, 0);
-  for (const [l, L] of [['L', a.legL], ['R', a.legR]]) { L.top.rotation.set(P[l + 'tx'], 0, P[l + 'tz']); L.mid.rotation.x = P[l + 'mx']; L.end.rotation.x = P[l + 'ex']; L.toe.rotation.x = P[l + 'to']; }
+  for (const [l, L] of [['L', a.legL], ['R', a.legR]]) { L.top.rotation.set(P[l + 'tx'], 0, P[l + 'tz']); L.mid.rotation.x = P[l + 'mx']; L.half.rotation.x = P[l + 'mx'] / 2; L.end.rotation.x = P[l + 'ex']; L.toe.rotation.x = P[l + 'to']; }
   for (const [l, A] of [['AL', a.armL], ['AR', a.armR]]) {
-    A.top.rotation.set(P[l + 'tx'], P[l + 'ty'], P[l + 'tz']); A.mid.rotation.x = P[l + 'mx']; A.end.rotation.set(P[l + 'ex'], P[l + 'ey'], P[l + 'ez']);
+    A.top.rotation.set(P[l + 'tx'], P[l + 'ty'], P[l + 'tz']); A.mid.rotation.x = P[l + 'mx']; A.half.rotation.x = P[l + 'mx'] / 2; A.end.rotation.set(P[l + 'ex'], P[l + 'ey'], P[l + 'ez']);
     const c = P[l + 'cu'], s = A.side; // fingers curl towards the palm (-s x), the thumb closes over them
     for (let i = 0; i < 4; i++) { const k = c * (1 + i * 0.08); A.fingers[i][0].rotation.z = -s * k; A.fingers[i][1].rotation.z = -s * k * 1.25; }
     A.thumb[0].rotation.y = -s * c * 0.4; A.thumb[1].rotation.z = -s * c * 0.6;
