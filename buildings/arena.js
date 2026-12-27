@@ -78,15 +78,6 @@ function pitchTex() {
     }
   }, { wrap: false });
 }
-// white pickets with two rails, 4 pickets per 0.6 m, 1 m tall (alpha cut-out)
-function picketTex() {
-  return tex(256, 256, (x, S) => {
-    x.clearRect(0, 0, S, S);
-    for (let i = 0; i < 4; i++) { const px = i * 64 + 14, w = 36; x.fillStyle = '#f4f2ea'; x.beginPath(); x.moveTo(px, S); x.lineTo(px, 26); x.lineTo(px + w / 2, 4); x.lineTo(px + w, 26); x.lineTo(px + w, S); x.fill();
-      x.fillStyle = 'rgba(0,0,0,0.12)'; x.fillRect(px + w - 6, 26, 6, S - 26); }
-    x.fillStyle = '#eceae2'; x.fillRect(0, 70, S, 16); x.fillRect(0, 196, S, 16); x.fillStyle = 'rgba(0,0,0,0.15)'; x.fillRect(0, 84, S, 2); x.fillRect(0, 210, S, 2);
-  });
-}
 // stadium seats: 8 colour bands (rows of the texture), 16 seats across; each cell a seat back and pan seen from the front
 const SEAT_BANDS = 8;
 function seatTex() {
@@ -262,7 +253,6 @@ function materials(K) {
     atlas: S({ map: atlas, roughness: 0.55, side: THREE.DoubleSide }),
     glowAtlas, ribbon, glaze,
     pitch: S({ map: pitchTex(), alphaTest: 0.5, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2 }),
-    picket: S({ map: picketTex(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.6 }),
     seat: S({ map: seatTex(), alphaTest: 0.5, side: THREE.DoubleSide, roughness: 0.55 }),
     turf: S({ map: stripesTex('#2f7a1c', '#3b8d24', 26), roughness: 0.92, polygonOffset: true, polygonOffsetFactor: -2 }),
     standC: (() => { const m = K.concrete.clone(); m.side = THREE.DoubleSide; m.color.set(0xb4b0a8); return m; })(),
@@ -380,17 +370,49 @@ function ground(ctx, kit, M, K, count) {
   for (const z of [-10.06, 10.06]) { for (const x of [-0.114, 0, 0.114]) B.cyl(0.018, 0.018, 0.71, MAT.white, x, 0.05, z, 8); for (const x of [-0.057, 0.057]) B.box(0.11, 0.02, 0.022, MAT.white, x, 0.76, z); }
   // the boundary rope, following the ground
   { const pts = []; for (let i = 0; i < 320; i++) { const [x, z] = ell(76, i / 320 * PI * 2); pts.push(new THREE.Vector3(x, hy(x, z) + 0.06, z)); }
-    B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 640, 0.05, 5, true), MAT.white); }
-  // a low white picket fence round the boundary, with a gate below the Pavilion
-  { const Q = quads(); const n = 440; let u = 0; let prev = null;
-    for (let i = 0; i <= n; i++) { const t = i / n * PI * 2, [x, z] = ell(78.6, t), y = hy(x, z), p = [x, y, z];
-      if (prev) { const L = Math.hypot(x - prev[0], z - prev[2]); const gap = (Math.abs((x + prev[0]) / 2) < 2.2 && z < 0);
-        if (!gap) Q.quad(M.picket, [prev[0], prev[1] - 0.05, prev[2]], [x, y - 0.05, z], [x, y + 0.95, z], [prev[0], prev[1] + 0.95, prev[2]], u / 0.6, (u + L) / 0.6, 0, 1);
-        u += L; }
-      if (i % 6 === 0 && i < n && !(Math.abs(x) < 2.6 && z < 0)) B.box(0.1, 1.08, 0.1, M.paint, x, y - 0.05, z, -t);
-      prev = p; }
-    Q.flush(B);
-    for (const s of [-1, 1]) { const z = -78.6, y = hy(s * 2.25, z); B.box(0.18, 1.3, 0.18, M.paint, s * 2.25, y, z); B.lathe([[0.06, 0], [0.12, 0.08], [0.0001, 0.24]], M.paint, s * 2.25, y + 1.3, z, 10); } }
+    B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts, true), 640, 0.06, 6, true), MAT.white); }
+  // a white picket fence round the boundary, with a gate below the Pavilion: real pickets (pointed boards, 15 cm
+  // apart) nailed to two rails on the outside, posts every few metres. Built as geometry, not a cut-out picture,
+  // so from across the ground it still reads as a fence and not as a broken row of teeth
+  { const P = [], N = [], U = [];
+    const tri = (a, b, c, n) => { P.push(...a, ...b, ...c); N.push(...n, ...n, ...n); U.push(0, 0, 0, 0, 0, 0); };
+    const quad = (a, b, c, d, n) => { tri(a, b, c, n); tri(a, c, d, n); };
+    const R = 78.6, gate = (x, z) => Math.abs(x) < 1.9 && z < 0;
+    // walk the ellipse in equal steps of arc length
+    const pts = []; { const n = 4000; let acc = 0, prev = ell(R, 0); pts.push([0, 0]);
+      for (let i = 1; i <= n; i++) { const t = i / n * PI * 2, q = ell(R, t); acc += Math.hypot(q[0] - prev[0], q[1] - prev[1]); pts.push([t, acc]); prev = q; } }
+    const total = pts[pts.length - 1][1], tAt = (s) => { let lo = 0, hi = pts.length - 1; while (hi - lo > 1) { const m = (lo + hi) >> 1; if (pts[m][1] < s) lo = m; else hi = m; } const [t0, s0] = pts[lo], [t1, s1] = pts[hi]; return t0 + (t1 - t0) * (s - s0) / Math.max(s1 - s0, 1e-6); };
+    const frame = (t) => { const [x, z] = ell(R, t), [x2, z2] = ell(R, t + 1e-3), tx = x2 - x, tz = z2 - z, l = Math.hypot(tx, tz); const T = [tx / l, tz / l], O = [T[1], -T[0]]; // O: outward
+      return { x, z, y: hy(x, z), T, O: (O[0] * x + O[1] * z) < 0 ? [-O[0], -O[1]] : O }; };
+    // pickets: 7.5 cm boards, 2.2 cm thick, 1.05 m to the shoulder and a point above, standing just inside the rails
+    const nP = Math.round(total / 0.15), w = 0.0375, d = 0.011, h0 = -0.06, h1 = 1.02, h2 = 1.1;
+    for (let i = 0; i < nP; i++) { const f = frame(tAt(i / nP * total)); if (gate(f.x, f.z)) continue;
+      const at = (u, v, y) => [f.x + f.T[0] * u + f.O[0] * v, f.y + y, f.z + f.T[1] * u + f.O[1] * v];
+      const In = [-f.O[0], 0, -f.O[1]], Ou = [f.O[0], 0, f.O[1]], Tp = [f.T[0], 0, f.T[1]], Tm = [-f.T[0], 0, -f.T[1]];
+      const fi = -d - 0.006, bk = d - 0.006; // the board's inner (field) and outer faces
+      // faces: inner, outer, two edges, two slopes of the point
+      quad(at(-w, fi, h0), at(w, fi, h0), at(w, fi, h1), at(-w, fi, h1), In); tri(at(-w, fi, h1), at(w, fi, h1), at(0, fi, h2), In);
+      quad(at(w, bk, h0), at(-w, bk, h0), at(-w, bk, h1), at(w, bk, h1), Ou); tri(at(w, bk, h1), at(-w, bk, h1), at(0, bk, h2), Ou);
+      quad(at(w, fi, h0), at(w, bk, h0), at(w, bk, h1), at(w, fi, h1), Tp); quad(at(-w, bk, h0), at(-w, fi, h0), at(-w, fi, h1), at(-w, bk, h1), Tm);
+      const sl = Math.hypot(w, h2 - h1), nA = [f.T[0] * (h2 - h1) / sl, w / sl, f.T[1] * (h2 - h1) / sl], nB = [-f.T[0] * (h2 - h1) / sl, w / sl, -f.T[1] * (h2 - h1) / sl];
+      quad(at(w, fi, h1), at(w, bk, h1), at(0, bk, h2), at(0, fi, h2), nA); quad(at(-w, bk, h1), at(-w, fi, h1), at(0, fi, h2), at(0, bk, h2), nB);
+    }
+    // two rails behind the pickets (8 cm by 3.5 cm), broken at the gate
+    const nR = Math.round(total / 0.6);
+    for (const [ya, yb] of [[0.22, 0.3], [0.76, 0.84]]) for (let i = 0; i < nR; i++) {
+      const a = frame(tAt(i / nR * total)), b = frame(tAt((i + 1) / nR * total)); if (gate(a.x, a.z) || gate(b.x, b.z)) continue;
+      const p = (f, v, y) => [f.x + f.O[0] * v, f.y + y, f.z + f.O[1] * v], v0 = 0.006, v1 = 0.041;
+      const on = [(a.O[0] + b.O[0]) / 2, 0, (a.O[1] + b.O[1]) / 2];
+      quad(p(a, v1, ya), p(b, v1, ya), p(b, v1, yb), p(a, v1, yb), on); quad(p(b, v0, yb), p(b, v1, yb), p(a, v1, yb), p(a, v0, yb), [0, 1, 0]);
+      quad(p(a, v0, ya), p(a, v1, ya), p(b, v1, ya), p(b, v0, ya), [0, -1, 0]);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    B.addM(g, M.paint, new THREE.Matrix4());
+    // posts every 2.4 m behind the rails, capped
+    const nPo = Math.round(total / 2.4);
+    for (let i = 0; i < nPo; i++) { const f = frame(tAt(i / nPo * total)); if (gate(f.x, f.z)) continue; const px = f.x + f.O[0] * 0.085, pz = f.z + f.O[1] * 0.085, ry = Math.atan2(f.T[0], f.T[1]);
+      B.box(0.09, 1.1, 0.09, M.paint, px, f.y - 0.05, pz, ry); B.box(0.12, 0.03, 0.12, M.paint, px, f.y + 1.05, pz, ry); }
+    for (const s of [-1, 1]) { const z = -R, y = hy(s * 2.0, z); B.box(0.18, 1.3, 0.18, M.paint, s * 2.0, y, z); B.lathe([[0.06, 0], [0.12, 0.08], [0.0001, 0.24]], M.paint, s * 2.0, y + 1.3, z, 10); } }
   // sightscreens: slatted white screens on wheeled frames, behind each end
   for (const s of [-1, 1]) {
     const z = s * 81.5, y = hy(0, z), W = 14;
@@ -424,7 +446,7 @@ function ground(ctx, kit, M, K, count) {
     if (skip) continue;
     const [x, z] = ell(82.5, t); bench(B, M, x, hy(x, z), z, Math.atan2(-x, -z), 2.2);
   }
-  const g = B.done(); noShadow(g, [M.picket, M.pitch, M.flood]); count(g);
+  const g = B.done(); noShadow(g, [M.pitch, M.flood]); count(g);
   // the scoreboard (an old timber board on a brick base) and an electronic board, on the bank opposite the Pavilion
   for (const sx of [-1, 1]) sideStand(ctx, kit, M, K, count, gx + sx * 97, gz - 8);
   scoreboard(ctx, kit, M, K, count, gx - 72, gz + 60);
