@@ -73,7 +73,7 @@ function build(W) {
     [1.31, 0.162, 0.115, 0.1, 0.004], [1.365, 0.164, 0.106, 0.1, 0.001], [1.41, 0.158, 0.09, 0.093, -0.004], [1.45, 0.14, 0.076, 0.084, -0.009], [1.48, 0.106, 0.064, 0.071, -0.012], [1.505, 0.075, 0.057, 0.063, -0.013], [1.525, 0.056, 0.046, 0.052, -0.014]];
   P(loft(T), 0, [-0.2, 0.78, -0.16, 0.2, 1.55, 0.15], 'trunk');
   // the crotch, filled so the inner thighs don't pinch into a crease
-  P(ellipsoid(v3(0, 0.855, -0.02), [0, 1, 0], [1, 0, 0], [0, 0, 1], 0.045, 0.04, 0.05), 0.03, bx(v3(0, 0.85, 0), 0.1), 'trunk');
+  P(ellipsoid(v3(0, 0.84, -0.018), [0, 1, 0], [1, 0, 0], [0, 0, 1], 0.05, 0.05, 0.068), 0.035, bx(v3(0, 0.84, -0.018), 0.11), 'trunk'); // front to back: the trousers' seam bridges the legs
   // the neck, from the trapezius into the skull
   const n0 = v3(0, 1.465, -0.016), n1 = v3(0, 1.648, 0.006);
   P(roundCone(n0, n1, 0.059, 0.047), 0.03, bseg(n0, n1, 0.08), 'neck');
@@ -93,6 +93,8 @@ function build(W) {
     const th = W['th' + S], L = [s * Math.sin(APOSE.leg), -Math.cos(APOSE.leg), 0], LU = [s * Math.cos(APOSE.leg), Math.sin(APOSE.leg), 0];
     const lt = (t, u = 0, f = 0) => add(add(add(th, L, t), LU, u), F, f), leg = { side: S, th, A: L };
     P(ellipsoid(add(th, [s * -0.022, -0.02, -0.062]), [0, 1, 0], [1, 0, 0], F, 0.07, 0.062, 0.042), 0.045, bx(th, 0.18), 'glute', leg);
+    // under the seat: the trousers bridge the fold where the glute meets the back of the thigh, so no dark crease
+    P(ellipsoid(add(th, [s * -0.018, -0.078, -0.04]), [0, 1, 0], [1, 0, 0], F, 0.058, 0.04, 0.038), 0.04, bx(add(th, [0, -0.07, -0.04]), 0.12), 'glute', leg);
     P(roundCone(lt(0), lt(0.44), 0.074, 0.043), 0.035, bseg(lt(0), lt(0.44), 0.1), 'leg', leg);
     P(ellipsoid(lt(0.215, 0.006, 0.02), L, LU, F, 0.215, 0.055, 0.052), 0.045, bx(lt(0.2), 0.22), 'leg', leg); // quadriceps
     P(ellipsoid(lt(0.21, 0, -0.019), L, LU, F, 0.21, 0.054, 0.05), 0.035, bx(lt(0.21), 0.22), 'leg', leg); // hamstrings

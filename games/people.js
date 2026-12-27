@@ -202,7 +202,7 @@ function bodyGeometry(kit, hairStyle) {
 
   // --- the head
   const HC = at('head').add(V3(0, 0.072, 0.01)), wH = W1('head');
-  { const rows = [], nu = 20, nv = 13;
+  { const rows = [], nu = 44, nv = 28; // fine enough that the jaw, cheeks and brow read as curves, not facets
     rows.push([B.v(headPt(0, 1, 0).add(HC), wH)]);
     for (let j = 1; j < nv; j++) { const a = j / nv * Math.PI, row = []; for (let i = 0; i < nu; i++) { const b = i / nu * Math.PI * 2; row.push(B.v(headPt(Math.sin(a) * Math.sin(b), Math.cos(a), Math.sin(a) * Math.cos(b)).add(HC), wH)); } rows.push(row); }
     rows.push([B.v(headPt(0, -1, 0).add(HC), wH)]);
@@ -235,18 +235,18 @@ function bodyGeometry(kit, hairStyle) {
     B.band(top, SL.hat, Y, false); B.band(bot, SL.hat, D, false); B.band([top[3], bot[3]], SL.hat, (x, y, z) => V3(x - HC.x, 0, z - HC.z), false); };
   if (kit.hat === 'hair' || kit.hat === 'cap') {
     const style = kit.hat === 'cap' ? 'buzz' : hairStyle, vol = { crop: 0.009, top: 0.016, buzz: 0.0045 }[style];
-    shell(hairline, (v, x, z) => 0.0028 + vol * sst(0, 0.45, v) * (1 + (style === 'top' ? 0.4 * sst(0.2, 1, z) : 0)), SL.hair, 20, 6, 1);
+    shell(hairline, (v, x, z) => 0.0028 + vol * sst(0, 0.45, v) * (1 + (style === 'top' ? 0.4 * sst(0.2, 1, z) : 0)), SL.hair, 40, 9, 1);
   }
   if (kit.hat === 'cap') {
     const yl = (x, z) => 0.04 + 0.3 * sst(-0.7, 1, z);
-    shell(yl, (v) => 0.0105 + 0.002 * v, SL.hat, 20, 5, 1);
-    peak(yl, 0.0105, 0.075, 0.014, 0.98, 12, 0.0025);
+    shell(yl, (v) => 0.0105 + 0.002 * v, SL.hat, 40, 8, 1);
+    peak(yl, 0.0105, 0.075, 0.014, 0.98, 20, 0.0025);
     blob(B, onHead(0, 1, 0, 0.0125), 0.008, 0.004, 0.008, SL.hat, wH, 6, 3);
   }
   if (kit.hat === 'helmet') {
     const yl = (x, z) => -0.36 + 0.66 * sst(-0.5, 1, z) - 0.06 * gau(Math.abs(x) - 1, 0.3);
-    shell(yl, (v) => 0.02 + 0.006 * v, SL.hat, 20, 5, 1);
-    peak(yl, 0.02, 0.05, 0.022, 1.05, 10, 0.003);
+    shell(yl, (v) => 0.02 + 0.006 * v, SL.hat, 40, 8, 1);
+    peak(yl, 0.02, 0.05, 0.022, 1.05, 18, 0.003);
     // the grille: two bars round the face and three uprights, on side mounts
     const arc = (y, R, a0, a1, n = 9) => Array.from({ length: n }, (_, i) => { const a = a0 + (a1 - a0) * i / (n - 1); return HC.clone().add(V3(Math.sin(a) * R * 0.86, y, Math.cos(a) * R)); });
     sweep(B, arc(-0.012, 0.132, -1.25, 1.25), 0.0036, 5, SL.steel, wH); sweep(B, arc(-0.062, 0.128, -1.1, 1.1), 0.0036, 5, SL.steel, wH);
