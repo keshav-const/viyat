@@ -182,10 +182,10 @@ export const SKIN = [0x8d5a3b, 0xc58c64, 0x6b4128, 0xe0ad86, 0xa66c45, 0x4f2f1d]
 const HAIR = [0x1d1610, 0x2a1c12, 0x120d09, 0x3b2616];
 export const KITS = {
   // whites, the batter's helmet, gloves and pads in green
-  batter: { shirt: 0xf3f0e6, pants: 0xeeeadf, sleeves: 'long', collar: true, hat: 'helmet', hatCol: 0x1f5a36, gloves: 0x1f5a36, gloveSize: 1.4, glove: 'bat', pads: 0xf6f4ee, shoe: 0xf2f2f2, sole: 0xcfcfcf, trim: 0x1f5a36 },
+  batter: { shirt: 0xf3f0e6, pants: 0xeeeadf, sleeves: 'long', collar: true, hat: 'helmet', hatCol: 0x1f5a36, gloves: 0x1f5a36, gloveSize: 1.4, glove: 'bat', pads: 0xf3eedf, shoe: 0xf2f2f2, sole: 0xcfcfcf, trim: 0x1f5a36 },
   fielder: { shirt: 0xf3f0e6, pants: 0xeeeadf, sleeves: 'short', collar: true, hat: 'cap', hatCol: 0x23324a, shoe: 0xf2f2f2, sole: 0xcfcfcf, trim: 0x23324a },
   bowler: { shirt: 0xf3f0e6, pants: 0xeeeadf, sleeves: 'short', collar: true, hat: 'hair', shoe: 0xf2f2f2, sole: 0xcfcfcf, trim: 0x23324a },
-  keeper: { shirt: 0xf3f0e6, pants: 0xeeeadf, sleeves: 'long', collar: true, hat: 'cap', hatCol: 0x7a1a1c, gloves: 0x7a1a1c, gloveSize: 1.75, glove: 'keep', pads: 0xf6f4ee, shoe: 0xf2f2f2, sole: 0xcfcfcf, trim: 0x7a1a1c },
+  keeper: { shirt: 0xf3f0e6, pants: 0xeeeadf, sleeves: 'long', collar: true, hat: 'cap', hatCol: 0x7a1a1c, gloves: 0x7a1a1c, gloveSize: 1.75, glove: 'keep', pads: 0xf3eedf, shoe: 0xf2f2f2, sole: 0xcfcfcf, trim: 0x7a1a1c },
   // a goalkeeper in a bright kit with big gloves
   goalie: { shirt: 0xff8a1f, pants: 0x161616, sleeves: 'long', shorts: true, socks: 0xff8a1f, hat: 'hair', gloves: 0x9be04a, gloveSize: 1.9, glove: 'keep', shoe: 0x1a1a1a, sole: 0x9be04a, studs: true, trim: 0x161616 },
   // the penalty taker: an outfield kit, white shirt, navy shorts, white socks, black boots
@@ -213,6 +213,7 @@ function bodyGeometry(kit, hairStyle) {
     const e = onHead(s * 0.355, 0.12, 0.92, -0.0022); blob(B, e, 0.0138, 0.0064, 0.0052, SL.eyeW, wH, 8, 4, [0, s * 0.35, 0]);
     blob(B, e.clone().add(V3(-s * 0.0008, 0, 0.0046)), 0.0048, 0.0052, 0.0022, SL.iris, wH, 6, 3, [0, s * 0.35, 0]);
     blob(B, onHead(s * 0.37, 0.3, 0.9, 0.001), 0.019, 0.0035, 0.005, SL.hair, wH, 6, 4, [0, s * 0.35, s * -0.12]);
+    blob(B, e.clone().add(V3(0, 0.0047, 0.0012)), 0.0148, 0.0016, 0.0042, SL.hair, wH, 7, 3, [0, s * 0.35, s * -0.06]); // the upper lid's lashes
     // ears: a flattened shell, its rim turned out behind, tilted back
     blob(B, onHead(s, 0.02, -0.1, -0.004), 0.009, 0.03, 0.019, SL.skin, wH, 7, 5, [0.12, 0, s * 0.08], (p, x, y, z) => { p.x += s * 0.006 * (1 - Math.abs(y)) * (z < 0 ? 1 : 0.2); });
   }
@@ -295,10 +296,13 @@ function bodyGeometry(kit, hairStyle) {
     // pads: a front shell over the shin and knee, with a knee roll and upright bolsters, its flap over the thigh, straps
     if (kit.pads) {
       const K = at('kn' + S), wv = (a) => { const c = Math.cos(a); return c > 0.1 ? 0.08 * Math.abs(Math.cos(a * 3.2)) * sst(0.1, 0.6, c) : 0; };
-      const top = kit.glove === 'keep' ? [[-0.09, 0.058, 0.04, 0.06, W1(th), 0.01]] : [[-0.215, 0.05, 0.03, 0.06, W1(th), 0.01], [-0.19, 0.066, 0.046, 0.058, W1(th)]]; // (a keeper's pads stop at the knee)
+      const keepP = kit.glove === 'keep';
+      const top = keepP ? [[-0.09, 0.058, 0.04, 0.06, Wm(kh, kn, 0.5), 0.01]] : [[-0.215, 0.05, 0.03, 0.06, W1(th), 0.01], [-0.19, 0.066, 0.046, 0.058, W1(th)]]; // (a keeper's pads stop at the knee)
       const rings = [...top, [-0.07, 0.071, 0.056, 0.06, Wm(th, kh, 0.3)], [-0.025, 0.074, 0.076, 0.066, Wm(th, kh, 0.85)],
         [0.035, 0.072, 0.072, 0.066, Wm(kh, kn, 0.6)], [0.1, 0.069, 0.064, 0.058, W1(kn)], [0.25, 0.067, 0.06, 0.054, W1(kn)], [0.37, 0.063, 0.057, 0.054, W1(kn)], [0.41, 0.059, 0.052, 0.062, Wm(kn, ft, 0.25)], [0.43, 0.04, 0.03, 0.066, Wm(kn, ft, 0.3), 0.01]]
-        .map(([t, rx, rf, z, w, cap]) => { const k = kit.glove === 'keep' ? 0.86 : 1; return { t, rx: rx * k, rf: rf * k, rb: 0.022, z: z * (0.5 + 0.5 * k), w, cap, sq: 0.35 }; });
+        .map(([t, rx, rf, z, w, cap]) => { const k = keepP ? 0.86 : 1; // (a keeper's pads ride on the shin, so a deep squat can't fold them open across the knee)
+          if (keepP) w = t < 0 ? Wm(kh, kn, 0.5 + 0.5 * sst(-0.09, 0, t)) : W1(kn);
+          return { t, rx: rx * k, rf: rf * k, rb: keepP ? 0.03 : 0.022, z: z * (0.5 + 0.5 * k), w, cap, sq: 0.35 }; });
       tubeC(B, { O: K, A: D, U, F: Z, n: 12, rings, slot: SL.pad, wave: wv });
       for (const y of [0.2]) sweep(B, Array.from({ length: 7 }, (_, i) => { const a = -1.9 + 3.8 * i / 6; return K.clone().add(V3(Math.sin(a) * 0.075 * sx, -y, 0.048 + Math.cos(a) * 0.07)); }), 0.006, 4, SL.trim, W1(kn));
     }
