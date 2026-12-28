@@ -119,6 +119,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
     if (goal) { st.goals++; st.run++; st.streak = Math.max(st.streak, st.run); sound('cheer'); } else { st.run = 0; sound(res === 'post' || res === 'bar' ? 'post' : 'groan'); }
     st.dots.push(goal ? '●' : '✕');
     flash({ goal: 'Goal!', saved: 'Saved!', post: 'Off the post', bar: 'Off the bar', over: 'Over the bar', wide: 'Wide' }[res], goal ? 'big' : 'out');
+    dispatchEvent(new CustomEvent('viyat-cheer', { detail: { k: goal ? 1 : res === 'saved' ? 0.55 : 0 } })); // the stands rise
     if (goal && st.goals === 5) onTask('pens5');
     if (st.taken >= KICKS && !st.sudden) { st.sudden = true; if (goal) toast('Sudden death · every goal counts until you miss', { ms: 2800 }); }
     publish(goal ? 'GOAL' : res.toUpperCase());

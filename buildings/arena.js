@@ -1,6 +1,7 @@
 // The buildings of The Arena: the Ground (a cricket ground with its floodlights, scoreboards and benches), the
 // Pavilion (red brick and white stone, with a walk-in Long Room) and the Grand Arena (a modern stadium bowl).
 // Everything is procedural: textures are drawn on canvases here, geometry is merged per material by the kit.
+import { crowd } from './crowd.js';
 import * as THREE from 'three';
 import { subscribe, picture, cover } from '../content.js';
 import { records } from '../games/records.js';
@@ -296,7 +297,8 @@ function bench(B, M, px, py, pz, ry, len = 2.0) {
   if (B.seatRow) { const [x0, z0] = P(-len / 2 + 0.25, 0.02), [x1, z1] = P(len / 2 - 0.25, 0.02); B.seatRow(x0, z0, x1, z1, py + 0.455, ry, 0.55, 'bench'); } // places to sit
 }
 // a long row of pavilion seating along x (facing +z): slats on iron frames every 1.8 m
-function seatRow(B, M, x0, x1, y, z) {
+function seatRow(B, M, x0, x1, y, z, fans) {
+  if (fans) { const n = Math.floor((x1 - x0 - 0.3) / 0.55); for (let k = 0; k < n; k++) fans.push([x0 + 0.15 + (k + 0.5) * (x1 - x0 - 0.3) / n, y, z + 0.06, 0]); } // spectators' places along it
   const len = x1 - x0, cx = (x0 + x1) / 2;
   for (const oz of [-0.12, 0, 0.12]) B.box(len, 0.035, 0.1, M.green, cx, y + 0.42, z + oz);
   for (const oy of [0.62, 0.78]) B.box(len, 0.09, 0.03, M.green, cx, y + oy, z - 0.25 - (oy - 0.6) * 0.15);
@@ -458,10 +460,11 @@ function sideStand(ctx, kit, M, K, count, x, z) {
   const ry = Math.atan2(GROUND[0] - x, GROUND[1] - z);
   const B = kit.building(x, z, ry, ctx.at(x, z) - 0.2);
   const W = 30, rows = 8, run = 0.9, rise = 0.42, z0 = 3.6; // front row at z0, rows climb towards -z
+  const fans = [];
   // each row in two blocks either side of a middle aisle, in line with the canopy's middle column, so no column stands
   // behind the middle of a bench (seatRow registers the places to sit along each block)
   for (let i = 0; i < rows; i++) { const top = 0.5 + rise * i, zc = z0 - i * run; B.slab(W, run, top + 0.3, K.concrete, 0, top, zc);
-    for (const sx of [-1, 1]) seatRow(B, M, sx > 0 ? 0.7 : -W / 2 + 0.4, sx > 0 ? W / 2 - 0.4 : -0.7, top, zc + 0.05); }
+    for (const sx of [-1, 1]) seatRow(B, M, sx > 0 ? 0.7 : -W / 2 + 0.4, sx > 0 ? W / 2 - 0.4 : -0.7, top, zc + 0.05, fans); }
   const back = z0 - rows * run + run / 2, hT = 0.5 + rise * rows;
   B.box(W + 0.8, hT + 3.4, 0.5, M.brick, 0, 0, back - 0.25); B.box(W + 1.0, 0.3, 0.7, M.stone, 0, hT + 3.4, back - 0.25);
   for (const s of [-1, 1]) { B.box(0.5, hT + 1.0, rows * run + 0.9, M.brick, s * (W / 2 + 0.15), 0, (z0 + back) / 2 + 0.2); B.box(0.7, 0.25, rows * run + 1.1, M.stone, s * (W / 2 + 0.15), hT + 1.0, (z0 + back) / 2 + 0.2); }
@@ -470,6 +473,7 @@ function sideStand(ctx, kit, M, K, count, x, z) {
   boxR(B, W + 1.4, 0.2, 10.0, M.membrane, 0, hT + 4.9, back + 4.0, 0, -0.12); B.box(W + 1.4, 0.5, 0.12, M.paint, 0, hT + 5.25, back + 9.05);
   B.solid(0, back - 0.25, W + 0.8, 0.6, 0, hT + 3.4); for (const s of [-1, 1]) B.solid(s * (W / 2 + 0.15), (z0 + back) / 2 + 0.2, 0.5, rows * run + 0.9, 0, hT + 1);
   B.vehicleCircle(16, hT + 6);
+  B.plain(crowd(fans, { fill: 0.55, seed: Math.round(x) })); // a good crowd in, with gaps to sit in
   count(B.done());
 }
 
@@ -794,15 +798,16 @@ function pavilion(ctx, kit, M, K, count) {
 
   // ---- the members' seating: stepped tiers falling to the lawn, parted by three stone flights: the grand flight on the
   // axis up to the Long Room's door, and a flight up to each wing's terrace and garden door ----
-  const rows = 4, rise = 0.48, run = 1.0, segs = [[-24.6, -20.4], [-18.0, -2.0], [2.0, 18.0], [20.4, 24.6]];
+  const rows = 4, rise = 0.48, run = 1.0, segs = [[-24.6, -20.4], [-18.0, -2.0], [2.0, 18.0], [20.4, 24.6]]; const members = [];
   for (let i = 0; i < rows; i++) {
     const top = L0 - rise * (i + 1), z = 9.0 + i * run + run / 2;
     for (const [a, b] of segs) { B.slab(b - a, run, top, M.stone, (a + b) / 2, top, z);
       // a bench in each bay of the verandah, parted on the line of every column, so from the ground no column stands behind
       // the middle of a bench
       const cuts = [-14, -10, -6, 6, 10, 14].filter((x) => x > a + 1 && x < b - 1), ends = [a, ...cuts, b];
-      for (let k = 0; k + 1 < ends.length; k++) seatRow(B, M, ends[k] + (k ? 0.3 : 0.15), ends[k + 1] - (k + 2 < ends.length ? 0.3 : 0.15), top, z + 0.05); }
+      for (let k = 0; k + 1 < ends.length; k++) seatRow(B, M, ends[k] + (k ? 0.3 : 0.15), ends[k + 1] - (k + 2 < ends.length ? 0.3 : 0.15), top, z + 0.05, members); }
   }
+  B.plain(crowd(members, { fill: 0.3, seed: 11 })); // members dotted along the benches
   for (const [a, b] of [[-24.9, -20.4], [-18.0, -2.0], [2.0, 18.0], [20.4, 24.9]]) { B.box(b - a, 0.55, 0.3, M.stone, (a + b) / 2, 0, 13.15); B.solid((a + b) / 2, 13.15, b - a, 0.3, 0, 0.55); }
   for (const s of [-1, 1]) for (let i = 0; i < rows; i++) { const top = L0 - rise * (i + 1); B.box(0.4, top + 0.9, run, M.stone, s * 24.9, 0, 9.5 + i * run); B.solid(s * 24.9, 9.5 + i * run, 0.4, run, 0, top + 0.9); }
   { const stone = { style: 'grand', mat: M.stone, trim: M.stone, rail: M.stone, y0: 0, y1: L0, ry: PI, sides: ['rail', 'rail'] }, zf = 9.0 + 13 * 0.29;
@@ -1305,14 +1310,15 @@ function grand(ctx, kit, M, K, count) {
     B.zone(t[0] * am + n[0] * bm, t[1] * am + n[1] * bm, a1 - a0, b1 - b0, ceil, Math.atan2(n[0], n[1]), 'The Concourse', cam, base);
   }
 
-  // ---- seats to sit on: rows either side of three aisles of the main (north) stand ----
+  // ---- seats to sit on: rows either side of three aisles of the main (north) stand (the crowd leaves them free) ----
+  const sitFree = new Set();
   {
     const N = cells.filter((c) => c.name === 'N');
     for (const i of [2, 5, 8]) for (const [ti, rows] of [[0, [1, 4, 7, 14, 17, 20]], [1, [1, 4, 9]], [2, [1, 4, 7, 12, 17, 21]]]) {
       const T = TI[ti];
       // the three seats either side of the aisle, taken from the seats as laid, so a sitter lands on a seat
       for (const j of rows) { const ra = seatsAt.get(ti + '|' + j + '|' + N[i].ci) || [], rb = seatsAt.get(ti + '|' + j + '|' + N[i - 1].ci) || [];
-        for (const [x, z, y] of [...ra.slice(0, 3), ...rb.slice(-3)]) B.seat(x, z, y + 0.44, N[i].face, 'chair'); }
+        for (const [x, z, y] of [...ra.slice(0, 3), ...rb.slice(-3)]) { B.seat(x, z, y + 0.44, N[i].face, 'chair'); sitFree.add(x.toFixed(2) + ',' + z.toFixed(2)); } }
     }
   }
 
@@ -1328,6 +1334,10 @@ function grand(ctx, kit, M, K, count) {
       B.plain(m); total += list.length;
     }
     console.log('[arena] stadium seats', total, 'in', seatInst.size, 'instanced meshes');
+    // the crowd: about two thirds full, in the stands' own groups so each is culled on its own
+    let fans = 0;
+    for (const [, list] of seatInst) { const m = crowd(list.filter(([x, , z]) => !sitFree.has(x.toFixed(2) + ',' + z.toFixed(2))).map(([x, y, z, ry]) => [x, y, z, ry]), { fill: 0.66, seed: 3 }); B.plain(m); fans += m.count; }
+    console.log('[arena] crowd', fans);
   }
   // the rover and the lander keep out of the bowl
   for (const x of [-60, 0, 60]) { const [wx, wz] = B.toWorld(x, 0); ctx.colliders.push({ x: wx, z: wz, r: 126, top: A_BY + 60, walk: false }); }
