@@ -278,6 +278,11 @@ lp.xz += uWind * wv * aT * aT * sc;
 lp.y *= 1.0 - 0.25 * wv * aT;
 // far off a blade would be thinner than a pixel and flicker: widen it with distance so it never goes much below one
 lp += vec3(-bn.z, 0.0, bn.x) * aS * min(0.06, dcam * 0.0011) * (1.0 - aT * 0.7) * step(0.5, keep) * (aH > 0.5 ? 0.0 : 1.0);
+// a camera down in the grass parts it: blades within a metre or two of the lens bow away and lie low, so no single
+// blade fills the screen (only when the camera is low enough to be among them)
+{ vec2 cdv = wp - cameraPosition.xz; float cdl = length(cdv);
+  float pk = (1.0 - smoothstep(0.7, 2.2, cdl)) * (1.0 - smoothstep(0.5, 1.8, cameraPosition.y - hm.x));
+  lp.y *= 1.0 - 0.85 * pk; lp.xz += (cdv / max(cdl, 1e-3)) * aT * 0.45 * pk; }
 vec3 transformed = vec3(wp.x, hm.x - 0.04, wp.y) + lp;
 // colour: patches across the field (hm.w), each blade a little different, dark at the root where little light gets in
 vec3 tint = mix(vec3(0.78), vec3(1.18), hm.w) * (0.82 + 0.36 * fract(aR * 7.31 + r1));

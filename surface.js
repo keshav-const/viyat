@@ -1027,7 +1027,9 @@ export function createSurface(renderer, key, opts = {}) {
         rv.place(rx, rz, sim.s.yaw); rover.visible = true; roverOut = true;
       }
       const off = new THREE.Vector3(-1.6, 0, -4.2).applyAxisAngle(new THREE.Vector3(0, 1, 0), sim.s.yaw);
-      st.pos.copy(sim.s.pos).add(off); st.pos.y = groundAt(st.pos.x, st.pos.z); st.vel.set(0, 0, 0); st.yaw = sim.s.yaw; st.camDist = 7; st.camYaw = sim.s.yaw + 0.5; return true;
+      st.pos.copy(sim.s.pos).add(off); st.pos.y = groundAt(st.pos.x, st.pos.z); st.vel.set(0, 0, 0); st.yaw = sim.s.yaw; st.camDist = 7;
+      st.camYaw = Math.atan2(off.x, off.z) + 0.55; camD = null; // the camera out on the open side, the lander standing behind you in the shot
+      return true;
     },
     ready,
     get loading() { return !isReady ? 1 : terrain.busy + scatter.busy; },
@@ -1314,6 +1316,11 @@ export function createSurface(renderer, key, opts = {}) {
         // a wall, pillar or roof between you and the camera brings it in front of it: quickly in, gently back out
         let want = dist;
         if (!room && camSolids.length) { camRay.set(focus, off); camRay.far = dist + 0.4; const hit = camRay.intersectObjects(camSolids, false)[0]; if (hit) want = Math.max(0.3, hit.distance - 0.25); }
+        // the parked lander and the rover are solid to the camera too (upright cylinders round each, up to its height)
+        if (!room) for (const [o2, r2, h2, on] of [[sim.s.pos, 4.6, 6.5, st.phase !== 'pilot'], [rv.s.pos, 2.6, 2.6, st.phase === 'walk']]) {
+          if (!on) continue; const fx = focus.x - o2.x, fz = focus.z - o2.z, a = off.x * off.x + off.z * off.z, b = 2 * (fx * off.x + fz * off.z), c = fx * fx + fz * fz - r2 * r2;
+          if (c < 0 || a < 1e-6) continue; const disc = b * b - 4 * a * c; if (disc < 0) continue; const t = (-b - Math.sqrt(disc)) / (2 * a);
+          if (t > 0 && t < want && focus.y + off.y * t < o2.y + h2) want = Math.max(0.6, t - 0.3); }
         camD = camD === null || Math.abs(camD - dist) > 40 ? want : camD + (want - camD) * (1 - Math.exp(-dt * (want < camD ? 28 : 3.5)));
         if (room) camD = dist;
         // the camera follows a softly sprung point (not the body itself), so steps, stairs and landings glide

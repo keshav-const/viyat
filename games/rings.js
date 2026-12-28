@@ -37,8 +37,11 @@ export function createRings({ toast, onTask = () => {}, blocked = () => false })
     ] });
 
   // ---------- the course ----------
-  const ringGeo = new THREE.TorusGeometry(RR + 0.14, 0.14, 10, 48), discGeo = new THREE.CircleGeometry(RR, 40);
+  // a ring: a dark metal hoop, its lamp a thin strip round the inside edge, four marker lugs at the quarters
+  const frameGeo = new THREE.TorusGeometry(RR + 0.2, 0.15, 12, 64), ringGeo = new THREE.TorusGeometry(RR + 0.035, 0.05, 8, 64), discGeo = new THREE.CircleGeometry(RR, 40);
+  const lugGeo = new THREE.BoxGeometry(0.22, 0.34, 0.42);
   const metal = new THREE.MeshStandardMaterial({ color: 0x2b2d30, metalness: 0.55, roughness: 0.45 });
+  const frameM = new THREE.MeshStandardMaterial({ color: 0x3a3d42, metalness: 0.7, roughness: 0.35 });
   function build(s) {
     if (C) C.root.removeFromParent();
     const D = COURSES[s.key]; if (!D) { C = null; return; }
@@ -49,6 +52,8 @@ export function createRings({ toast, onTask = () => {}, blocked = () => false })
       const c = pts[i + 1], a = pts[i], b = pts[Math.min(pts.length - 1, i + 2)], n = b.clone().sub(a); if (i === D.rings.length - 1) n.copy(c).sub(a); n.normalize();
       const g = new THREE.Group(); g.position.copy(c); g.lookAt(c.clone().add(n)); // the torus lies across its z axis: lookAt points z along the way
       const lamp = new THREE.MeshBasicMaterial({ color: LAMP.later.clone(), toneMapped: false }), ring = new THREE.Mesh(ringGeo, lamp); g.add(ring);
+      g.add(new THREE.Mesh(frameGeo, frameM));
+      for (let q = 0; q < 4; q++) { const a = q * Math.PI / 2 + Math.PI / 4, lug = new THREE.Mesh(lugGeo, frameM); lug.position.set(Math.cos(a) * (RR + 0.36), Math.sin(a) * (RR + 0.36), 0); lug.rotation.z = a; g.add(lug); }
       const disc = new THREE.Mesh(discGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(0xffa52e), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, toneMapped: false })); g.add(disc);
       root.add(g); return { c, n, g, lamp, disc, i };
     });
