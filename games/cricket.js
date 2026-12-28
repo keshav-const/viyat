@@ -433,13 +433,14 @@ export function createCricket({ toast, onTask = () => {} }) {
     hud.hidden = false; $('.ck-end').hidden = true; document.body.classList.add('playing');
     publish(''); B.phase = 'dead'; B.done = true; B.catcher = null; B.thrown = null; B.t = 0.6; ball.visible = false;
     if (window.__dbg) window.__dbg.cricket = { B, bt, bowler, tut, get fielders() { return fielders; }, get st() { return st; }, get hand() { return hand; } }; // screenshot tests only
+    sound('bed'); // the crowd's murmur
     tut.maybe();
     toast('Cricket at the Ground · two overs, three wickets', { ms: 2600 });
   }
   function stop() {
     if (!st) return;
     if (!st.over_ && st.balls > 0) records.finish(inn()); else records.setLive(null);
-    st = null; hud.hidden = true; document.body.classList.remove('playing'); if (root) root.visible = false;
+    st = null; hud.hidden = true; document.body.classList.remove('playing'); if (root) root.visible = false; sound('bed-off');
     if (tut.isOpen) tut.close();
     if (S && saved) { S.st.pos.copy(saved.pos); S.st.vel.set(0, 0, 0); } saved = null;
     if (S && S.astro) S.astro.visible = true;

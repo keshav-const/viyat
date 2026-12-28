@@ -730,6 +730,7 @@ function updateLuna(dt) {
 // ---------- sound (Web Audio, synthesised; starts on boarding) ----------
 const SOUND = ['Vacuum', 'Ambience', 'Music', 'Off'];
 const audio = { ctx: null, mode: 1 };
+document.body.dataset.sound = 'Ambience';
 function initAudio() {
   if (audio.ctx) return;
   const ctx = new AudioContext(); audio.ctx = ctx;
@@ -748,7 +749,8 @@ function initAudio() {
   for (const g of [audio.cabin, audio.hum, audio.engine, audio.warp, audio.wind]) g.gain.value = 0;
   music.m = createMusic(ctx, audio.master);
 }
-function cycleSound() { audio.mode = (audio.mode + 1) % 4; document.getElementById('btn-sound').textContent = `Sound: ${SOUND[audio.mode]} · N`; if (audio.mode === 2 && luna.state !== 1) { luna.state = 1; applyLuna(); } }
+function cycleSound() { audio.mode = (audio.mode + 1) % 4; document.body.dataset.sound = SOUND[audio.mode]; // (the games' own sounds keep quiet when it is Off)
+  document.getElementById('btn-sound').textContent = `Sound: ${SOUND[audio.mode]} · N`; if (audio.mode === 2 && luna.state !== 1) { luna.state = 1; applyLuna(); } }
 let audioLast = 0, audioDt = 0;
 function updateAudio() {
   if (!audio.ctx) return; const t = audio.ctx.currentTime, k = 0.15; audioDt = Math.min(0.5, Math.max(0, t - audioLast)); audioLast = t;

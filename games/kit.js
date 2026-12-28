@@ -72,10 +72,34 @@ export function tutorial(hud, { flag, title, steps, onClose = () => {} }) {
 
 // short sounds on their own small audio context (made on first use, which is always after a key or a click)
 export function makeSound() {
-  let ac = null;
+  let ac = null, bed = null;
+  // a crowd's voice: noise through a few vowel-like bands, each wavering on its own (thousands of voices never rise and
+  // fall together), swelling in and dying away; dur seconds, at gain, with a scatter of whistles over a big one
+  const crowd = (t, dur, gain, whistles = 0) => {
+    const len = Math.ceil(ac.sampleRate * (dur + 0.2)), b = ac.createBuffer(2, len, ac.sampleRate);
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let p = 0; for (let i = 0; i < len; i++) { p = p * 0.6 + (Math.random() * 2 - 1) * 0.4; d[i] = p; } }
+    const src = ac.createBufferSource(); src.buffer = b; const out = ac.createGain();
+    out.gain.setValueAtTime(0.0001, t); out.gain.exponentialRampToValueAtTime(gain, t + Math.min(0.45, dur * 0.2)); out.gain.setValueAtTime(gain, t + dur * 0.35); out.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    for (const [f, q, k] of [[420, 1.6, 1], [880, 1.8, 0.9], [1650, 2.2, 0.6], [2900, 3, 0.3]]) {
+      const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const g = ac.createGain(); g.gain.value = k;
+      const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 2.5 + Math.random() * 4; lg.gain.value = k * 0.35; lfo.connect(lg).connect(g.gain); lfo.start(t); lfo.stop(t + dur + 0.2);
+      src.connect(bp).connect(g).connect(out);
+    }
+    out.connect(ac.destination); src.start(t); src.stop(t + dur + 0.2);
+    for (let i = 0; i < whistles; i++) { const o = ac.createOscillator(), g = ac.createGain(), t0 = t + 0.2 + Math.random() * dur * 0.5, f = 1900 + Math.random() * 1300;
+      o.frequency.setValueAtTime(f, t0); o.frequency.linearRampToValueAtTime(f * (1.05 + Math.random() * 0.2), t0 + 0.35); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain * 0.12, t0 + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.5);
+      o.connect(g).connect(ac.destination); o.start(t0); o.stop(t0 + 0.55); }
+  };
   return (kind) => {
     try {
+      if (kind === 'bed-off') { if (bed) { const b = bed; bed = null; b.g.gain.setTargetAtTime(0.0001, ac.currentTime, 0.4); setTimeout(() => b.src.stop(), 2500); } return; }
+      if (document.body.dataset.sound === 'Off') return;
       ac = ac || new AudioContext(); if (ac.state === 'suspended') ac.resume(); const t = ac.currentTime;
+      // the crowd's murmur under a game: a long loop of soft, low babble, faded in (stopped by 'bed-off')
+      if (kind === 'bed') { if (bed) return; const len = ac.sampleRate * 6, b = ac.createBuffer(2, len, ac.sampleRate);
+        for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); let p = 0; for (let i = 0; i < len; i++) { p = p * 0.7 + (Math.random() * 2 - 1) * 0.3; d[i] = p * (0.75 + 0.25 * Math.sin(i / ac.sampleRate * (1.3 + c) * 6.283)); } }
+        const src = ac.createBufferSource(); src.buffer = b; src.loop = true; const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 600; bp.Q.value = 0.8; const g = ac.createGain();
+        g.gain.setValueAtTime(0.0001, t); g.gain.setTargetAtTime(0.05, t, 0.8); src.connect(bp).connect(g).connect(ac.destination); src.start(t); bed = { src, g }; return; }
       const noise = (dur, f, q, gain, attack = 0.002) => { const b = ac.createBuffer(1, ac.sampleRate * dur, ac.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
         const s = ac.createBufferSource(); s.buffer = b; const bp = ac.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q; const g = ac.createGain();
         g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.001, t + dur); s.connect(bp).connect(g).connect(ac.destination); s.start(t); };
@@ -85,10 +109,12 @@ export function makeSound() {
       if (kind === 'bowl') noise(0.25, 300, 0.8, 0.12, 0.05);
       if (kind === 'wicket') { noise(0.3, 2600, 3, 0.4); noise(1.4, 500, 0.5, 0.18, 0.2); }
       if (kind === 'post') { tone(1250, 0.5, 0.25); tone(1870, 0.35, 0.12); }
-      if (kind === 'groan') noise(1.2, 380, 0.6, 0.18, 0.15);
-      if (kind === 'cheer') noise(2.2, 900, 0.4, 0.22, 0.35);
+      if (kind === 'groan') crowd(t, 1.6, 0.09);
+      if (kind === 'cheer') crowd(t, 3.6, 0.2, 5);
+      if (kind === 'ooh') crowd(t, 1.8, 0.11);
       if (kind === 'right') { tone(660, 0.15, 0.2); setTimeout(() => tone(990, 0.2, 0.2), 0); }
       if (kind === 'wrong') tone(180, 0.3, 0.25);
+      if (kind === 'done') { tone(660, 0.18, 0.18); setTimeout(() => tone(880, 0.18, 0.18), 120); setTimeout(() => tone(1320, 0.4, 0.16), 240); } // a job finished, no crowd about
     } catch {}
   };
 }

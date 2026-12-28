@@ -116,7 +116,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
   function settle(res) {
     if (K.done) return; K.done = true; K.result = res; K.phase = 'after'; K.t = 0; st.taken++;
     const goal = res === 'goal';
-    if (goal) { st.goals++; st.run++; st.streak = Math.max(st.streak, st.run); sound('cheer'); } else { st.run = 0; sound(res === 'post' || res === 'bar' ? 'post' : 'groan'); }
+    if (goal) { st.goals++; st.run++; st.streak = Math.max(st.streak, st.run); sound('cheer'); } else { st.run = 0; sound(res === 'post' || res === 'bar' ? 'post' : 'groan'); if (res === 'post' || res === 'bar') sound('ooh'); }
     st.dots.push(goal ? '●' : '✕');
     flash({ goal: 'Goal!', saved: 'Saved!', post: 'Off the post', bar: 'Off the bar', over: 'Over the bar', wide: 'Wide' }[res], goal ? 'big' : 'out');
     dispatchEvent(new CustomEvent('viyat-cheer', { detail: { k: goal ? 1 : res === 'saved' ? 0.55 : 0 } })); // the stands rise
@@ -339,12 +339,13 @@ export function createPenalties({ toast, onTask = () => {} }) {
     root.updateMatrixWorld(); world(SPOT - CB, TURF + CH, 0, camPos); world(GOAL_X, 0.55, 0, camLook);
     hud.hidden = false; $('.ck-end').hidden = true; document.body.classList.add('playing'); publish('');
     if (window.__dbg) window.__dbg.pens = { K, keeper, plan, shoot, kick: launch, taker, tk, tut, bodyParts: () => bodyParts().map(([a, b, r]) => [a.toArray().map((v) => +v.toFixed(2)), b.toArray().map((v) => +v.toFixed(2)), r]), get st() { return st; } }; // tests only
+    sound('bed'); // the stands' murmur
     tut.maybe();
     toast('Penalties in the Grand Arena · five, then sudden death', { ms: 2600 });
   }
   function stop() {
     if (!st) return; if (!st.over && st.taken) records.finishPens({ goals: st.goals, taken: st.taken, streak: st.streak }); else records.setPens(null);
-    st = null; hud.hidden = true; document.body.classList.remove('playing'); if (root) root.visible = false;
+    st = null; hud.hidden = true; document.body.classList.remove('playing'); if (root) root.visible = false; sound('bed-off');
     if (tut.isOpen) tut.close();
     if (S && saved) { S.st.pos.copy(saved); S.st.vel.set(0, 0, 0); } saved = null; if (S && S.astro) S.astro.visible = true;
   }

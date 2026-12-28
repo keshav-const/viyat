@@ -181,7 +181,7 @@ export function createParts({ toast, onTask = () => {} }) {
   }
   function turn(dir = 1) { const p = held || hover; if (!p || p.placed) return; p.rot = (p.rot + dir + 4) % 4; if (ptr && held) move(ptr); }
   function done() {
-    const t = st.t - st.times.reduce((a, b) => a + b, 0); st.times.push(t); onTask('parts1'); sound('cheer'); flash(`${B.def.name} built · ${t.toFixed(1)} s`, 'big'); list();
+    const t = st.t - st.times.reduce((a, b) => a + b, 0); st.times.push(t); onTask('parts1'); sound('done'); flash(`${B.def.name} built · ${t.toFixed(1)} s`, 'big'); list();
     st.pause = 2.4; st.n++;
   }
   function finish() {
