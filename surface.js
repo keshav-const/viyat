@@ -1,6 +1,6 @@
 // Planet surfaces: the lander comes down, flies and hops across the land, and you step out and walk.
 // Each world has its own gravity, air, wind and day length; the sun's place in the sky comes from where you
-// landed and how far the planet has turned. Units are metres. Throwaway sketch code.
+// landed and how far the planet has turned. Units are metres.
 import * as THREE from 'three';
 import { MAT, makeMaterials, label } from './parts.js';
 import { NOISE } from './shaders.js';

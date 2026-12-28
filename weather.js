@@ -2,7 +2,7 @@
 // scattered cloud, a grey overcast, rain moving in, mist lying in the valleys at dawn, dust storms on the plain.
 // Each kind is a handful of numbers (how much of the sky is cloud, how grey it is, how thick the air, ...);
 // moving from one kind to the next blends them slowly, so a change of weather comes over you as it would
-// outside. surface.js reads the blended numbers every frame. Throwaway sketch code.
+// outside. surface.js reads the blended numbers every frame.
 import * as THREE from 'three';
 
 // cover: share of the sky under cloud · overcast: how grey and dim (the sun hidden) · fog: thickness of the air

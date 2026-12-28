@@ -50,7 +50,7 @@ function decal(B, text, x, y, z, ry, w = 0.32) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(w, w / 4), label(text)); m.position.set(x, y, z); m.rotation.y = ry; B.group.add(m);
 }
 
-// ---------- A · Survey: the general arrangement on the canvas, built properly ----------
+// ---------- A · Survey: open truss, two tanks, a dish and solar wings ----------
 function survey() {
   makeMaterials(); const B = new Builder();
   B.add(new THREE.TorusGeometry(0.13, 0.018, 10, 40), MAT.alu, 0, 0, -1.92);

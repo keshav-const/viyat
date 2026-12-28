@@ -1,5 +1,5 @@
 // The lander: the small craft that leaves the vessel, lands, and hops and flies across a surface.
-// Model and flight physics. Units are metres. Throwaway sketch code.
+// Model and flight physics. Units are metres.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MAT, makeMaterials, Builder, flame, label } from './parts.js';

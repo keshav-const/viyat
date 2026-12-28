@@ -1,7 +1,7 @@
 // The sound of each surface, synthesised with Web Audio (no recordings, nothing to download). Each world has a
 // handful of continuous layers (wind, water, crowds, machines) whose loudness follows where you are, and occasional
 // events (calls, clanks, cheers, ice singing) scheduled at random. Audio runs off the main thread; the game only
-// sets a few levels ten times a second, so this costs next to nothing per frame. Throwaway sketch code.
+// sets a few levels ten times a second, so this costs next to nothing per frame.
 //
 //   Technova  thin air over bare basalt: a dry, high wind in gusts with its low weight under it, grit skating over
 //             the rock, gravel slipping on slopes; near the installations the rumble of plant and its venting

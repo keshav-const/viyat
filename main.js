@@ -1,4 +1,4 @@
-// Flight sketch: a throwaway prototype for judging flight feel. Not production code.
+// Viyat: the station, the vessel, the flight between the worlds and the game's HUD; each world's surface is surface.js.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';

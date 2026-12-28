@@ -9,7 +9,7 @@
 //
 // You walk on a staircase as on a slope (a ramp floor under the treads), not by hopping each tread, so climbing
 // is smooth; balustrades and the stair's sides are collision walls that follow the slope, so you can still walk
-// under an open stair where there is headroom. Throwaway sketch code.
+// under an open stair where there is headroom.
 import * as THREE from 'three';
 
 const RISE = 0.18, GOING = 0.29;

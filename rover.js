@@ -1,4 +1,4 @@
-// The surface rover and its driving model. Throwaway sketch code.
+// The surface rover and its driving model.
 // Six metal wheels on rocker-bogie suspension (each wheel follows the ground under it), a roll cage over two seats,
 // a camera mast, a cargo deck. The physics: grip and braking follow gravity; wind pushes on it; small rocks are
 // driven over, big ones and trees are hit; in water it wades, and in deep water it floats and drifts with the current.

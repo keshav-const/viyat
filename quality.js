@@ -1,5 +1,5 @@
 // Graphics levels. "Auto" picks one from the device and steps down if frames run long; the resolution also
-// adapts continuously inside each level's range. Throwaway sketch code.
+// adapts continuously inside each level's range.
 export const TIERS = {
   low: {
     name: 'Low', prMax: 1, prMin: 0.6, samples: 0, bloom: false, bloomScale: 0.5, shadows: false, shadowMap: 1024, softShadows: false,

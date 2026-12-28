@@ -1,6 +1,6 @@
 // Water for the surfaces: one plane, shaded per pixel. Ripples flow with the river, colour deepens with depth
 // (read from the terrain's height map), the sky, the banks (marched through the height map) and the sun reflect at grazing angles, ripple octaves too small for a pixel turn into roughness, shallows lap with foam, and
-// the rover leaves a wake. Cheap: a single draw with a handful of noise lookups. Throwaway sketch code.
+// the rover leaves a wake. Cheap: a single draw with a handful of noise lookups.
 import * as THREE from 'three';
 import { CELL } from './terrain.js';
 

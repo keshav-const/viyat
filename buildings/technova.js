@@ -1,7 +1,6 @@
 // The buildings of technova, the engineering world: a landing pad with its service tower and blast deflector,
 // the Workshop (an engineering hangar you can walk into: project bays, a gantry crane, a mezzanine and catwalks),
 // the habitat, tank farm, solar field and antenna mast round the pad, and the Foundry, a launch complex 2.9 km out.
-// Throwaway sketch code.
 import * as THREE from 'three';
 import { subscribe, picture, cover, wrap, lead } from '../content.js';
 import { HANGAR, MAST, FOUNDRY, T_FY } from '../fields.js';

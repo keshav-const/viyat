@@ -1,5 +1,5 @@
 // The buildings of Ekatva: a golden-sandstone Rajput hill fort (with a pillared audience hall you can walk into)
-// and an open-air stone amphitheatre. Built with the kit (buildings/kit.js). Throwaway sketch code.
+// and an open-air stone amphitheatre. Built with the kit (buildings/kit.js).
 import * as THREE from 'three';
 import { FORT, AMPHI, RIVER, FORDS, E_AY } from '../fields.js';
 import { archPoints } from './kit.js';

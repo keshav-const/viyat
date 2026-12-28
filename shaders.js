@@ -1,4 +1,4 @@
-// GLSL for the planets, atmospheres, clouds and aurora. Throwaway sketch code.
+// GLSL for the planets, atmospheres, clouds and aurora.
 
 export const NOISE = /* glsl */`
 vec3 mod289(vec3 x){return x-floor(x*(1.0/289.0))*289.0;}

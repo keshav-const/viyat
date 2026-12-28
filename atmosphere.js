@@ -6,7 +6,7 @@
 // - looking toward the sun the haze glows with the sun's colour (forward scattering), away from it the haze
 //   takes the sky's horizon colour;
 // - distant colours lose contrast and shift toward the air's colour (extinction), as in real air.
-// Only scenes with a fog are affected (space has none). Throwaway sketch code.
+// Only scenes with a fog are affected (space has none).
 import * as THREE from 'three';
 
 // Plain {x,y,z} objects, not Vector3: three copies Vector3 uniforms per material, but shares plain objects, so

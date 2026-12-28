@@ -1,6 +1,6 @@
 // Streamed terrain for the planet surfaces: detailed chunks around you, a coarse skirt out to the horizon,
 // GPU grass and flowers, and scattered trees and rocks. Heights and placement are computed in a worker
-// (terrain-worker.js), so streaming never stalls a frame. Throwaway sketch code.
+// (terrain-worker.js), so streaming never stalls a frame.
 import * as THREE from 'three';
 import { mergeVertices, mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { vnoise } from './noise.js';

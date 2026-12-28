@@ -1,4 +1,4 @@
-// Pure-JS noise, shared by the main thread and the terrain worker (no three.js here). Throwaway sketch code.
+// Pure-JS noise, shared by the main thread and the terrain worker (no three.js here).
 export function hash(i, j, s) { let h = (i * 374761393 + j * 668265263 + s * 974711) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h & 0xffffff) / 0xffffff; }
 export function vnoise(x, y, s) {
   const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);

@@ -1,4 +1,4 @@
-// A kit for the buildings on the planet surfaces. Throwaway sketch code.
+// A kit for the buildings on the planet surfaces.
 //
 // Each building is a group placed on the ground (kit.building). Its parts are added in the building's own frame
 // (metres; y up from its base; x right, z toward its front) and merged per material when it is finished, so a

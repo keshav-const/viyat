@@ -1,4 +1,4 @@
-// Shared parts, procedural textures and materials for the vessels and the station. Throwaway sketch code.
+// Shared parts, procedural textures and materials for the vessels and the station.
 import * as THREE from 'three';
 import { plume } from './fx.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';

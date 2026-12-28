@@ -1,5 +1,5 @@
 // The shape of each world's land: heights, ground masks, plant cover and where trees and rocks grow.
-// Pure JS (no three.js) so the terrain worker can run it off the main thread. Throwaway sketch code.
+// Pure JS (no three.js) so the terrain worker can run it off the main thread.
 import { fbm, ss, lerp, ridge, craters } from './noise.js';
 
 // ---------- landmarks ----------
