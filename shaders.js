@@ -211,25 +211,50 @@ void main(){
   #include <colorspace_fragment>
 }`;
 
+// The air round a planet seen from space: single scattering through a spherical shell (in the planet's own frame,
+// so a squashed planet has squashed air), marched along the view ray with a short march toward the sun at each
+// step. Rayleigh scattering takes its colour from the world's air (uAtmo: the colour the sky scatters), so the light
+// that gets through a long path, at the terminator, comes out in the opposite hue: blue air, orange sunsets; Mie
+// scattering from dust and haze adds a bright forward glow round the sun. The night side stays dark.
 export const ATMO_FRAG = /* glsl */`
 #include <common>
 #include <logdepthbuf_pars_fragment>
 uniform vec3 uSun; uniform vec3 uCenter; uniform vec3 uAtmo; uniform float uR; uniform float uRs; uniform float uK; uniform mat4 uInvM;
 varying vec3 vP; varying vec3 vWP; varying vec3 vWN;
+vec2 sph(vec3 o, vec3 d, float r){ float b = dot(o, d), c = dot(o, o) - r*r, h = b*b - c; if (h < 0.0) return vec2(1e9, -1e9); h = sqrt(h); return vec2(-b - h, -b + h); }
 void main(){
   #include <logdepthbuf_fragment>
-  vec3 dir = normalize(vWP - cameraPosition);
   vec3 c = (uInvM*vec4(cameraPosition,1.0)).xyz, f = (uInvM*vec4(vWP,1.0)).xyz;
-  vec3 ld = normalize(f - c);
-  float tc = dot(-c, ld);
-  vec3 pc = c + ld*tc;
-  float b = length(pc);
-  float t = clamp((b-uR)/(uRs-uR),0.0,1.0);
-  float inten = exp(-t*4.5)*(1.0-t);
-  vec3 Ls = normalize(uSun-uCenter);
-  float lit = smoothstep(-0.35,0.45,dot(normalize(pc),Ls));
-  float fwd = pow(max(dot(dir,normalize(uSun-cameraPosition)),0.0),6.0);
-  gl_FragColor = vec4(uAtmo*inten*uK*(lit+fwd*0.8),1.0);
+  vec3 d = normalize(f - c);
+  vec3 L = normalize((uInvM*vec4(uSun,1.0)).xyz);
+  float H = uRs - uR, Hr = H*0.22, Hm = H*0.07;
+  // scattering per unit length at the surface: Rayleigh tinted by the air (strongest channel gives a vertical depth of
+  // about 0.35), Mie grey and thinner
+  vec3 tint = uAtmo / max(max(uAtmo.r, uAtmo.g), uAtmo.b);
+  vec3 bR = (0.1 + 0.9*tint*tint) * (0.09/Hr) * (0.6 + uK*0.8);
+  float bM = (0.03/Hm) * (0.4 + uK);
+  vec2 ta = sph(c, d, uRs); if (ta.y < 0.0) discard;
+  vec2 tp = sph(c, d, uR*0.999);
+  float t0 = max(ta.x, 0.0), t1 = tp.x > 0.0 ? min(ta.y, tp.x) : ta.y;
+  if (t1 <= t0) discard;
+  const int N = 14; float ds = (t1 - t0)/float(N);
+  vec3 sumR = vec3(0.0), sumM = vec3(0.0); float odR = 0.0, odM = 0.0;
+  for (int i = 0; i < N; i++) {
+    vec3 p = c + d*(t0 + ds*(float(i) + 0.5));
+    float h = max(length(p) - uR, 0.0), rR = exp(-h/Hr)*ds, rM = exp(-h/Hm)*ds;
+    odR += rR; odM += rM;
+    // toward the sun: blocked by the planet, else a short march out of the air
+    vec2 ls = sph(p, L, uR*0.999); if (ls.x > 0.0) continue;
+    float tl = sph(p, L, uRs).y, dl = tl/4.0, lR = 0.0, lM = 0.0;
+    for (int j = 0; j < 4; j++) { float hl = max(length(p + L*dl*(float(j) + 0.5)) - uR, 0.0); lR += exp(-hl/Hr)*dl; lM += exp(-hl/Hm)*dl; }
+    vec3 tr = exp(-(bR*(odR + lR) + bM*1.1*(odM + lM)));
+    sumR += tr*rR; sumM += tr*rM;
+  }
+  float mu = dot(d, L), g = 0.76;
+  float pR = 0.0597*(1.0 + mu*mu), pM = 0.1194*((1.0 - g*g)*(1.0 + mu*mu))/((2.0 + g*g)*pow(1.0 + g*g - 2.0*g*mu, 1.5));
+  vec3 col = (sumR*bR*pR + sumM*bM*pM) * 30.0;
+  col = 1.0 - exp(-col); // soft knee: a bright limb never clips to white
+  gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
