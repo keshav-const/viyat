@@ -103,6 +103,7 @@ const REG = {
   hon: [0, 0, 512, 704], pic1: [512, 0, 512, 384], pic2: [512, 384, 320, 384], clock: [1024, 0, 512, 512], flag: [1536, 0, 512, 320],
   signP: [1024, 512, 1024, 128], signG: [1024, 640, 1024, 128], carpet: [1024, 768, 1024, 256], score: [0, 768, 1024, 512],
   ebrd: [0, 1280, 1024, 384], escr: [1024, 1024, 1024, 576],
+  signC: [0, 1664, 1024, 128], tad: [0, 1792, 1024, 128], ts1: [1024, 1600, 340, 220], ts2: [1364, 1600, 340, 220], ts3: [1704, 1600, 340, 220],
 };
 const SERIF = 'Georgia, "Times New Roman", serif';
 function atlasTex() {
@@ -132,6 +133,18 @@ function atlasTex() {
     { const [X, Y, W, H] = REG.flag; x.fillStyle = '#1f5a36'; x.fillRect(X, Y, W, H); x.fillStyle = '#efe6cc'; x.fillRect(X, Y + H * 0.4, W, H * 0.2); x.fillStyle = '#b0302a'; x.fillRect(X, Y + H * 0.46, W, H * 0.08); }
     // signs
     { const [X, Y, W, H] = REG.signP; x.fillStyle = '#ece4cf'; x.fillRect(X, Y, W, H); x.fillStyle = '#1d3a28'; x.font = `bold 76px ${SERIF}`; x.fillText('T H E   P A V I L I O N', X + W / 2, Y + H / 2 + 4); }
+    // the Courts: the clubhouse's sign, the windscreens' boards, and a scoreboard for each court (sets, games, points)
+    { const [X, Y, W, H] = REG.signC; x.fillStyle = '#1f4d34'; x.fillRect(X, Y, W, H); x.strokeStyle = '#d9c78f'; x.lineWidth = 5; x.strokeRect(X + 10, Y + 10, W - 20, H - 20);
+      x.fillStyle = '#f1e9d2'; x.font = `bold 74px ${SERIF}`; x.fillText('T H E   C O U R T S', X + W / 2, Y + H / 2 + 4); }
+    { const [X, Y, W, H] = REG.tad; x.fillStyle = '#1d3b2b'; x.fillRect(X, Y, W, H); x.fillStyle = '#e9e3cf'; x.font = `bold 64px ${SERIF}`; x.fillText('THE COURTS', X + W * 0.3, Y + H / 2 + 3);
+      x.font = '600 44px "Helvetica Neue", Arial, sans-serif'; x.fillStyle = '#c9b77a'; x.fillText('ARENA  ·  III', X + W * 0.76, Y + H / 2 + 3); x.fillRect(X + W * 0.55, Y + 30, 3, H - 60); }
+    [['ts1', 1, [2, 5, '30'], [1, 4, '15']], ['ts2', 2, [0, 2, '40'], [1, 3, 'AD']], ['ts3', 3, [1, 1, '0'], [0, 2, '15']]].forEach(([key, n, a, b]) => {
+      const [X, Y, W, H] = REG[key]; x.fillStyle = '#183a28'; x.fillRect(X, Y, W, H); x.strokeStyle = '#e9e3cf'; x.lineWidth = 3; x.strokeRect(X + 6, Y + 6, W - 12, H - 12);
+      x.fillStyle = '#e9e3cf'; x.font = `bold 34px ${SERIF}`; x.fillText(`COURT ${n}`, X + W / 2, Y + 32);
+      x.font = '600 17px "Helvetica Neue", Arial, sans-serif'; x.fillStyle = '#c9b77a'; ['SETS', 'GAMES', 'POINTS'].forEach((t, i) => x.fillText(t, X + 130 + i * 72, Y + 66));
+      [a, b].forEach((row, r) => { const yy = Y + 108 + r * 62; x.fillStyle = '#e9e3cf'; x.fillRect(X + 22, yy - 20, 64, 40); x.fillStyle = '#183a28'; x.font = `bold 24px ${SERIF}`; x.fillText(r ? 'B' : 'A', X + 54, yy + 2);
+        row.forEach((v, i) => { x.fillStyle = '#0b0c0c'; x.fillRect(X + 104 + i * 72, yy - 24, 54, 48); x.fillStyle = '#f4f1e8'; x.font = `bold 30px "Helvetica Neue", Arial, sans-serif`; x.fillText(String(v), X + 131 + i * 72, yy + 2); }); });
+    });
     { const [X, Y, W, H] = REG.signG; x.fillStyle = '#16181b'; x.fillRect(X, Y, W, H); x.fillStyle = '#f4efe6'; x.font = 'bold 84px "Helvetica Neue", Arial, sans-serif'; x.fillText('THE GRAND ARENA', X + W / 2, Y + H / 2 + 4); }
     // carpet runner: crimson with a gold and navy border
     { const [X, Y, W, H] = REG.carpet; x.fillStyle = '#7a1a1c'; x.fillRect(X, Y, W, H); x.fillStyle = '#1d2440'; x.fillRect(X, Y, W, 30); x.fillRect(X, Y + H - 30, W, 30); x.fillRect(X, Y, 30, H); x.fillRect(X + W - 30, Y, 30, H);
@@ -274,6 +287,13 @@ function materials(K) {
 // ---------- helpers ----------
 // a box rotated about all axes, centred at (px, py, pz)
 const boxR = (B, w, h, d, mat, px, py, pz, ry = 0, rx = 0, rz = 0) => B.add(new THREE.BoxGeometry(w, h, d), mat, px, py, pz, ry, rx, rz);
+// a square bar between two points a and b ([x, y, z]), w across
+const _za = new THREE.Vector3(0, 0, 1);
+function strut(B, mat, a, b, w) {
+  const A = new THREE.Vector3(...a), D = new THREE.Vector3(...b).sub(A), L = D.length();
+  const m = new THREE.Matrix4().compose(A.addScaledVector(D, 0.5), new THREE.Quaternion().setFromUnitVectors(_za, D.normalize()), new THREE.Vector3(1, 1, 1));
+  B.addM(new THREE.BoxGeometry(w, w, L), mat, m);
+}
 // rotate a local offset by ry (three's rotation.y convention)
 const rot = (ox, oz, ry) => [ox * Math.cos(ry) + oz * Math.sin(ry), -ox * Math.sin(ry) + oz * Math.cos(ry)];
 // a flat picture from the atlas, facing +z of ry, centred at (px, py, pz)
@@ -375,6 +395,14 @@ function courtTex() {
     x.fillStyle = '#3f7a55'; x.fillRect(0, 0, W, H); // the surround
     x.fillStyle = '#356f9a'; x.fillRect(cx - 5.485 * k, cy - 11.885 * k, 10.97 * k, 23.77 * k); // inside the lines
     speckle(x, W, H, 30000, 0.08); speckle(x, W, H, 12000, 0.06, true); blotch(x, W, H, 14, '20,30,30', 0.06, 60, 220);
+    // wear: the paint scuffed pale where players stand most (behind the baselines' middle, about the service boxes),
+    // and short dark rubber marks from shoes turning
+    const worn = (px, py, rx, ry, a) => { const g = x.createRadialGradient(0, 0, 0, 0, 0, 1); g.addColorStop(0, `rgba(205,222,228,${a})`); g.addColorStop(1, 'rgba(205,222,228,0)');
+      x.save(); x.translate(cx + px * k, cy + py * k); x.scale(rx * k, ry * k); x.fillStyle = g; x.beginPath(); x.arc(0, 0, 1, 0, PI * 2); x.fill(); x.restore(); };
+    for (const s of [-1, 1]) { worn(0, s * 12.6, 3.2, 1.6, 0.2); worn(0, s * 11.6, 1.6, 0.9, 0.16); worn(-1.8, s * 6.9, 1.4, 1.1, 0.08); worn(1.8, s * 6.9, 1.4, 1.1, 0.08); worn(0, s * 1.6, 3.5, 1.0, 0.06); }
+    for (let i = 0; i < 160; i++) { const s = rnd() < 0.5 ? -1 : 1, px = (rnd() - 0.5) * 9, py = s * (11 + rnd() * 3.2) + (rnd() < 0.25 ? -s * 5 : 0);
+      x.strokeStyle = `rgba(25,28,30,${0.05 + rnd() * 0.1})`; x.lineWidth = 2 + rnd() * 3; x.beginPath(); const a = rnd() * PI, l = (0.2 + rnd() * 0.5) * k;
+      x.moveTo(cx + px * k, cy + py * k); x.quadraticCurveTo(cx + px * k + Math.cos(a) * l * 0.6, cy + py * k + Math.sin(a + 0.6) * l * 0.6, cx + px * k + Math.cos(a) * l, cy + py * k + Math.sin(a) * l); x.stroke(); }
     x.fillStyle = 'rgba(248,248,244,0.96)'; const l = 3, bl = 4;
     const v = (px, y0, y1, w = l) => x.fillRect(cx + px * k - w / 2, cy + y0 * k, w, (y1 - y0) * k), h = (py, x0, x1, w = l) => x.fillRect(cx + x0 * k, cy + py * k - w / 2, (x1 - x0) * k, w);
     for (const s of [-1, 1]) { v(s * 5.485, -11.885, 11.885); v(s * 4.115, -11.885, 11.885); h(s * 11.885, -5.485, 5.485, bl); h(s * 6.4, -4.115, 4.115); v(0, s > 0 ? 11.885 - 0.1 : -11.885, s > 0 ? 11.885 : -11.885 + 0.1); }
@@ -383,12 +411,13 @@ function courtTex() {
 }
 // a mesh of thin lines on a clear ground: the net (square) and chain-link (diamonds)
 function meshTex(diamond) {
-  return tex(128, 128, (x, S) => {
-    x.clearRect(0, 0, S, S); x.strokeStyle = diamond ? '#a7adb0' : '#101010'; x.lineWidth = diamond ? 5 : 10;
-    const n = 4; x.beginPath();
-    for (let i = -n; i <= n * 2; i++) { const o = i * S / n;
-      if (diamond) { x.moveTo(o, 0); x.lineTo(o + S, S); x.moveTo(o, S); x.lineTo(o + S, 0); } else { x.moveTo(o, 0); x.lineTo(o, S); x.moveTo(0, o); x.lineTo(S, o); } }
-    x.stroke();
+  return tex(256, 256, (x, S) => {
+    x.clearRect(0, 0, S, S);
+    const n = 4, path = () => { x.beginPath(); for (let i = -n; i <= n * 2; i++) { const o = i * S / n;
+      if (diamond) { x.moveTo(o, 0); x.lineTo(o + S, S); x.moveTo(o, S); x.lineTo(o + S, 0); } else { x.moveTo(o, 0); x.lineTo(o, S); x.moveTo(0, o); x.lineTo(S, o); } } };
+    if (diamond) { x.lineCap = 'round'; path(); x.strokeStyle = '#596064'; x.lineWidth = 9; x.stroke(); path(); x.strokeStyle = '#b9c0c3'; x.lineWidth = 5; x.stroke(); path(); x.strokeStyle = '#e4e8e9'; x.lineWidth = 1.6; x.stroke();
+      x.fillStyle = '#7d8588'; for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { x.beginPath(); x.arc(i * S / n, j * S / n, 6, 0, PI * 2); x.fill(); x.beginPath(); x.arc((i + 0.5) * S / n, (j + 0.5) * S / n, 6, 0, PI * 2); x.fill(); } } // where the wires twist round each other
+    else { path(); x.strokeStyle = '#101010'; x.lineWidth = 18; x.stroke(); }
   });
 }
 // scale a geometry's uvs so a texture repeats every `tile` metres over a w x h panel
@@ -400,6 +429,8 @@ function courts(ctx, kit, M, K, count) {
     net: new THREE.MeshStandardMaterial({ map: meshTex(false), transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9 }),
     chain: new THREE.MeshStandardMaterial({ map: meshTex(true), transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.5 }),
     screen: new THREE.MeshStandardMaterial({ color: 0x1d3b2b, roughness: 0.95, side: THREE.DoubleSide }),
+    ball: new THREE.MeshStandardMaterial({ color: 0xd8ec3a, roughness: 0.95 }),
+    bottle: new THREE.MeshStandardMaterial({ color: 0x5d9bd6, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.75 }),
   });
   const B = kit.building(cx, cz, 0, Y);
   const HX = CW * 1.5, HZ = CL / 2, FH = 3.6; // the enclosure's half sizes and the fence's height
@@ -426,6 +457,25 @@ function courts(ctx, kit, M, K, count) {
       for (const s of [-1, 1]) B.box(0.5, 0.05, 0.05, M.green, ux, 2.65, s * 0.25);
       B.solid(ux, 0, 0.8, 0.8, 0, 2.5); }
     for (const s of [-1, 1]) bench(B, M, ox - 7.6, 0.08, s * 2.4, PI / 2, 1.8);
+    // by the benches: a wire basket of balls, a water cooler and a bin; under the chair, a towel rail
+    { const bx = ox - 7.4, bz = 4.3;
+      B.cyl(0.21, 0.21, 0.5, M.chain, bx, 0.36, bz, 12, true); B.cyl(0.215, 0.215, 0.03, MAT.alu, bx, 0.84, bz, 12); B.cyl(0.215, 0.215, 0.03, MAT.alu, bx, 0.36, bz, 12);
+      for (const [dx, dz] of [[-0.17, -0.17], [0.17, -0.17], [-0.17, 0.17], [0.17, 0.17]]) B.box(0.025, 0.3, 0.025, MAT.alu, bx + dx, 0.08, bz + dz);
+      for (let i = 0; i < 14; i++) { const a = i * 2.4, r = i < 7 ? 0.14 : 0.06, y = i < 7 ? 0.8 : 0.85; B.add(new THREE.IcosahedronGeometry(0.034, 1), M.ball, bx + Math.cos(a) * r, y, bz + Math.sin(a) * r); }
+      for (let i = 0; i < 3; i++) B.add(new THREE.IcosahedronGeometry(0.034, 1), M.ball, ox + (i - 1) * 2.3 + 0.7, 0.115, 11.2 + i * 0.6); // a few strays behind the baseline
+      const wx = ox - 7.5, wz = -4.2;
+      B.box(0.36, 0.95, 0.36, M.paint, wx, 0.08, wz); B.box(0.08, 0.05, 0.06, MAT.darkAlu, wx, 0.75, wz + 0.2);
+      B.cyl(0.15, 0.15, 0.4, M.bottle, wx, 1.03, wz, 14); B.cyl(0.05, 0.15, 0.1, M.bottle, wx, 1.43, wz, 14);
+      B.cyl(0.2, 0.18, 0.75, M.green, ox - 8.6, 0.08, 6.0, 12); B.cyl(0.22, 0.22, 0.05, MAT.darkAlu, ox - 8.6, 0.83, 6.0, 12);
+      B.solid(bx, bz, 0.5, 0.5, 0, 0.9); B.solid(wx, wz, 0.4, 0.4, 0, 1.5);
+      for (const y of [0.7, 1.1]) B.box(0.035, 0.035, 0.7, MAT.alu, ox + 7.62, y, 0); }
+    // a scoreboard in the corner behind each court's south baseline, facing the court
+    { const k = Math.round(ox / CW) + 1, sx = ox - 6.6, sz = HZ - 0.7;
+      for (const dx of [-0.7, 0.7]) B.box(0.08, 2.1, 0.08, M.green, sx + dx, 0.08, sz);
+      B.box(1.84, 1.24, 0.1, M.green, sx, 1.2, sz); B.box(1.9, 0.06, 0.18, M.green, sx, 2.44, sz);
+      pic(B, M, 'ts' + (k + 1), 1.7, 1.1, sx, 1.82, sz - 0.056, PI); B.solid(sx, sz, 1.9, 0.2, 0, 2.5); }
+    // the windscreens' boards, one behind each baseline
+    pic(B, M, 'tad', 6.4, 0.8, ox, 1.75, -HZ + 0.07, 0); pic(B, M, 'tad', 6.4, 0.8, ox, 1.75, HZ - 0.07, PI);
   }
   // the fence: galvanised posts every 3 m and a top rail; chain-link all round, green windscreens behind the baselines,
   // a gate on the east side, and on the west (the stand's side) only a low wall, with a gap at the stand's aisle
@@ -447,16 +497,86 @@ function courts(ctx, kit, M, K, count) {
   const o = new THREE.Object3D(), PH = 14;
   for (const ox of [-CW, 0, CW]) for (const s of [-1, 1]) {
     const px = ox, pz = s * (HZ + 1.2);
-    B.box(0.9, 0.5, 0.9, K.concrete, px, -0.2, pz); B.cyl(0.22, 0.13, PH, MAT.alu, px, 0.3, pz, 10);
-    o.position.set(px, PH + 0.5, pz); o.lookAt(ox, 0, s * 4); o.updateMatrix();
+    B.box(0.9, 0.5, 0.9, K.concrete, px, -0.2, pz); B.cyl(0.24, 0.13, PH, MAT.alu, px, 0.3, pz, 12);
+    for (let i = 1; i < 4; i++) B.cyl(0.26 - i * 0.03, 0.26 - i * 0.03, 0.12, MAT.darkAlu, px, 0.3 + i * 3.4, pz, 12); // the mast's joints
+    B.box(0.06, 0.06, 0.5, MAT.darkAlu, px, 1.2, pz + s * 0.22); // a door for the cables at the foot
+    B.cyl(0.36, 0.36, 0.12, MAT.darkAlu, px, PH + 0.25, pz, 12);
+    o.position.set(px, PH + 0.6, pz); o.lookAt(ox, 0, s * 4); o.updateMatrix();
     const put = (g, mat, x, y, z) => { g.translate(x, y, z); B.addM(g, mat, o.matrix); };
-    put(new THREE.BoxGeometry(2.8, 0.12, 0.12), MAT.darkAlu, 0, 0.5, -0.1);
-    for (const x of [-1.0, 0, 1.0]) { put(new THREE.BoxGeometry(0.8, 0.6, 0.4), MAT.darkAlu, x, 0, -0.15); put(new THREE.CircleGeometry(0.27, 16), M.flood, x, 0, 0.06); }
+    for (const y of [-0.62, 0.62]) put(new THREE.BoxGeometry(3.0, 0.1, 0.1), MAT.darkAlu, 0, y, -0.05);
+    for (const x of [-1.45, 1.45]) put(new THREE.BoxGeometry(0.1, 1.34, 0.1), MAT.darkAlu, x, 0, -0.05);
+    put(new THREE.BoxGeometry(3.0, 0.05, 0.7), K.steel, 0, -0.85, -0.3); // the service platform
+    for (const x of [-1.45, 1.45]) put(new THREE.BoxGeometry(0.03, 0.5, 0.03), K.steel, x, -0.6, -0.62);
+    put(new THREE.BoxGeometry(3.0, 0.03, 0.03), K.steel, 0, -0.35, -0.62);
+    for (const x of [-0.95, 0, 0.95]) for (const y of [-0.3, 0.3]) { put(new THREE.BoxGeometry(0.8, 0.52, 0.42), MAT.darkAlu, x, y, -0.18); put(new THREE.CircleGeometry(0.22, 16), M.flood, x, y, 0.035);
+      put(new THREE.BoxGeometry(0.84, 0.04, 0.16), MAT.darkAlu, x, y + 0.27, 0.06); } // each lamp with a glare visor
     ctx.colliders.push({ x: cx + px, z: cz + pz, r: 0.6, top: Y + PH + 1 }); B.solid(px, pz, 0.9, 0.9, 0, PH);
   }
-  const sp = new THREE.SpotLight(0xfff2dc, 900, 90, 0.95, 0.6, 2); sp.position.set(0, 34, 0); sp.target.position.set(0, 0, 0); B.group.add(sp, sp.target); ctx.lamps.push({ light: sp, day: 200, night: 900 });
+  const sp = new THREE.SpotLight(0xfff2dc, 3200, 110, 0.95, 0.5, 2); sp.position.set(0, 34, 0); sp.target.position.set(0, 0, 0); B.group.add(sp, sp.target); ctx.lamps.push({ light: sp, day: 600, night: 3200 });
   const g = B.done(); noShadow(g, [M.court, M.net, M.chain, M.flood]); count(g);
   courtStand(ctx, kit, M, K, count, cx - HX - 2.2, cz);
+  clubhouse(ctx, kit, M, K, count, cx, cz - HZ - 11.8);
+}
+// the clubhouse north of the courts, facing them: brick on a stone plinth under a tiled roof with a louvred turret,
+// a white verandah of posts and brackets with a rail and benches, the club's name on its beam, tall sash windows
+// lit warm at night, chimneys, and a flagpole at the east end
+function clubhouse(ctx, kit, M, K, count, x, z) {
+  const B = kit.building(x, z, 0, A_CY);
+  const W = 20, D = 7, F = 0.6, WT = F + 4.0, VZ = D / 2 + 3.0; // width, depth, floor, wall top, the verandah's front
+  // plinth and steps; the plinth's edges are walls, so the verandah is reached by the steps
+  B.box(W + 0.8, 1.4, D + 3.9, M.stone, 0, -0.8, 1.45); B.floor(0, 1.45, W + 0.8, D + 3.9, 0, F);
+  B.box(W + 1.0, 0.12, D + 4.1, M.stone, 0, F - 0.12, 1.45);
+  B.stairs(3.2, 0.3, 0.15, 4, M.stone, 0, 0, VZ + 0.4 + 1.2, PI);
+  for (const sx of [-1, 1]) { B.box(0.5, 0.9, 1.3, M.stone, sx * 1.85, 0, VZ + 0.4 + 0.6); B.solid(sx * 1.85, VZ + 1.0, 0.5, 1.3, 0, 0.9); // the steps' cheeks
+    B.solid(sx * (W / 2 + 0.4), 1.45, 0.3, D + 3.9, 0, F); B.solid(sx * (W / 4 + 1.0), VZ + 0.4, W / 2 - 2.0, 0.3, 0, F); }
+  B.solid(0, 1.45 - (D + 3.9) / 2, W + 0.8, 0.3, 0, F);
+  // the walls: brick, a stone band at the floor and a cornice at the eaves; one solid block (not entered)
+  B.box(W, WT - F, D, M.brick, 0, F, 0); B.box(W + 0.12, 0.22, D + 0.12, M.stone, 0, F, 0); B.box(W + 0.4, 0.3, D + 0.4, M.stone, 0, WT, 0);
+  B.solid(0, 0, W, D, 0, WT + 3);
+  // a sash window: warm glass, a white frame and glazing bars, a stone sill and lintel; (px, pz) on a face turned ry
+  const win = (px, pz, ry, w = 1.4, h = 2.1, y0 = F + 0.9) => {
+    const [ox, oz] = rot(0, 0.03, ry), X = px + ox, Z = pz + oz;
+    B.box(w, h, 0.04, M.glaze, X, y0, Z, ry);
+    for (const s of [-1, 1]) { const [a, b] = rot(s * (w / 2 - 0.04), 0.05, ry); B.box(0.08, h, 0.06, M.paint, px + a, y0, pz + b, ry); }
+    for (const yy of [0, h / 2 - 0.03, h - 0.08]) { const [a, b] = rot(0, 0.05, ry); B.box(w, 0.08, 0.06, M.paint, px + a, y0 + yy, pz + b, ry); }
+    { const [a, b] = rot(0, 0.06, ry); B.box(0.035, h, 0.04, M.paint, px + a, y0, pz + b, ry); B.box(w, 0.035, 0.04, M.paint, px + a, y0 + h * 0.25, pz + b, ry); B.box(w, 0.035, 0.04, M.paint, px + a, y0 + h * 0.75, pz + b, ry); }
+    { const [a, b] = rot(0, 0.1, ry); B.box(w + 0.3, 0.1, 0.22, M.stone, px + a, y0 - 0.1, pz + b, ry); B.box(w + 0.36, 0.26, 0.12, M.stone, px + a, y0 + h, pz + b - 0 , ry); }
+  };
+  for (const wx of [-8.2, -5.4, -2.6, 2.6, 5.4, 8.2]) win(wx, D / 2, 0);
+  for (const wx of [-7, -2.4, 2.4, 7]) win(wx, -D / 2, PI, 1.2, 1.6, F + 1.3);
+  for (const sx of [-1, 1]) for (const wz of [-1.6, 1.6]) win(sx * W / 2, wz, sx * PI / 2, 1.2, 1.8);
+  // the door: double leaves with panels, a fanlight and a stone surround
+  { const dz = D / 2; B.box(1.9, 2.7, 0.06, M.green, 0, F, dz + 0.02); for (const s of [-1, 1]) { for (const yy of [0.35, 1.45]) B.box(0.6, 0.85, 0.04, M.green, s * 0.45, F + yy, dz + 0.06); B.box(0.05, 0.05, 0.08, M.brass, s * 0.1, F + 1.15, dz + 0.08); }
+    B.box(0.03, 2.7, 0.07, M.iron, 0, F, dz + 0.05); B.box(1.9, 0.6, 0.04, M.glaze, 0, F + 2.75, dz + 0.03);
+    for (const s of [-1, 1]) B.box(0.3, 3.5, 0.16, M.stone, s * 1.1, F, dz + 0.06); B.box(2.6, 0.35, 0.2, M.stone, 0, F + 3.45, dz + 0.08); }
+  // the verandah: timber boards, eight posts with brackets, a beam with the sign, a lean-to roof back to the wall
+  B.box(W + 0.4, 0.04, 3.0, K.wood, 0, F, D / 2 + 1.5);
+  const VH = 3.1;
+  for (let i = 0; i < 8; i++) { const px = -W / 2 + 0.3 + i * (W - 0.6) / 7;
+    B.box(0.32, 0.2, 0.32, M.stone, px, F, VZ - 0.2); B.box(0.18, VH - 0.25, 0.18, M.paint, px, F + 0.2, VZ - 0.2); B.box(0.28, 0.14, 0.28, M.paint, px, F + VH - 0.1, VZ - 0.2);
+    for (const s of [-1, 1]) if ((s < 0 && i > 0) || (s > 0 && i < 7)) strut(B, M.paint, [px, F + VH - 0.75, VZ - 0.2], [px + s * 0.6, F + VH, VZ - 0.2], 0.08);
+    B.solid(px, VZ - 0.2, 0.3, 0.3, 0, F + VH); }
+  B.box(W + 0.6, 0.55, 0.26, M.paint, 0, F + VH, VZ - 0.2); pic(B, M, 'signC', 4.4, 0.55, 0, F + VH + 0.275, VZ - 0.06);
+  boxR(B, W + 0.9, 0.12, 3.6, K.tile, 0, F + VH + 0.78, D / 2 + 1.55, 0, 0.17);
+  B.box(W + 0.9, 0.14, 0.16, MAT.darkAlu, 0, F + VH + 0.42, VZ + 0.12); // the gutter
+  for (const sx of [-1, 1]) B.cyl(0.05, 0.05, F + VH + 0.4, MAT.darkAlu, sx * (W / 2 + 0.35), 0, VZ + 0.12, 8);
+  for (const sx of [-1, 1]) { railing(B, M.paint, sx * 1.7, VZ - 0.2, sx * (W / 2 - 0.2), VZ - 0.2, F, 0.9, 0.16); B.solid(sx * (W / 4 + 0.75), VZ - 0.2, W / 2 - 1.9, 0.15, 0, F + 0.9); }
+  for (const sx of [-1, 1]) bench(B, M, sx * 5.6, F, D / 2 + 0.75, 0, 2.2);
+  for (const lx of [-6.7, 0, 6.7]) { B.cyl(0.012, 0.012, 0.35, M.iron, lx, F + VH - 0.4, D / 2 + 1.6, 6); B.add(new THREE.SphereGeometry(0.11, 10, 8), MAT.white, lx, F + VH - 0.45, D / 2 + 1.6); B.cyl(0.16, 0.05, 0.1, M.iron, lx, F + VH - 0.4, D / 2 + 1.6, 10); } // lamps under the roof (white globes; the windows do the glowing)
+  // the main roof, with brick gable ends and a round vent in each
+  const RH = 2.5; B.gable(W, D, RH, K.tile, 0, WT + 0.3, 0, 0, 0.45);
+  for (const sx of [-1, 1]) { const g = new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-D / 2, 0), new THREE.Vector2(D / 2, 0), new THREE.Vector2(0, RH)]));
+    B.add(g, M.brick, sx * (W / 2 + 0.01), WT + 0.3, 0, sx * PI / 2); B.add(new THREE.CircleGeometry(0.4, 16), M.paint, sx * (W / 2 + 0.03), WT + 1.2, 0, sx * PI / 2); }
+  // the turret on the ridge: louvres, a copper cap and a weather vane; two chimneys with pots
+  { const ty = WT + 0.3 + RH - 0.4; B.box(1.7, 1.5, 1.7, M.paint, 0, ty, 0); for (let k = 0; k < 4; k++) B.box(1.8, 0.07, 1.8, M.green, 0, ty + 0.3 + k * 0.28, 0);
+    B.add(new THREE.LatheGeometry([[1.35, 0], [1.1, 0.3], [0.45, 1.2], [0.0001, 1.5]].map(([r, y]) => new THREE.Vector2(r, y)), 4), M.copper, 0, ty + 1.5, 0, PI / 4);
+    B.cyl(0.03, 0.03, 1.5, M.iron, 0, ty + 2.9, 0, 6); B.box(1.1, 0.05, 0.03, M.iron, 0, ty + 3.8, 0); B.box(0.45, 0.22, 0.02, M.iron, 0.5, ty + 3.7, 0);
+    for (const sx of [-1, 1]) { B.box(0.9, 2.2, 0.7, M.brick, sx * 6.6, WT + 1.2, -1.6); B.box(1.05, 0.15, 0.85, M.stone, sx * 6.6, WT + 3.4, -1.6); for (const dx of [-0.2, 0.2]) B.cyl(0.11, 0.13, 0.4, M.pot, sx * 6.6 + dx, WT + 3.55, -1.6, 10); } }
+  // the flagpole at the east end, with the club's flag
+  { const fx = W / 2 + 2.5, fz = D / 2 + 2.6; B.box(0.8, 0.3, 0.8, M.stone, fx, -0.1, fz); B.cyl(0.08, 0.05, 9, M.paint, fx, 0.2, fz, 10); B.add(new THREE.SphereGeometry(0.1, 10, 8), M.brass, fx, 9.25, fz);
+    pic(B, M, 'flag', 1.8, 1.15, fx + 0.92, 8.5, fz, 0); B.solid(fx, fz, 0.8, 0.8, 0, 9); }
+  B.vehicleCircle(13, WT + RH + 2);
+  count(B.done());
 }
 // the stand along the west fence: six stepped rows under a cantilevered canopy, brick ends and back, facing east
 function courtStand(ctx, kit, M, K, count, x, z) {
@@ -471,6 +591,16 @@ function courtStand(ctx, kit, M, K, count, x, z) {
   B.box(W, 0.5, 0.25, M.paint, 0, 0, z0 + 0.55);
   for (const s of [-1, 0, 1]) { const cx = s * (W / 2 - 1.5); if (!s) continue; B.box(0.3, hT + 4.0, 0.3, MAT.darkAlu, cx, 0, back - 0.6); boxR(B, 0.26, 0.4, 7.6, MAT.darkAlu, cx, hT + 3.9, back + 3.0, 0, -0.1); }
   boxR(B, W + 1.2, 0.18, 7.8, M.membrane, 0, hT + 4.25, back + 3.1, 0, -0.1); B.box(W + 1.2, 0.4, 0.1, M.paint, 0, hT + 4.5, back + 7.0);
+  // under the canopy: rafters across it, purlins along it, and struts from the columns to the arms
+  const zc = back + 3.1, under = (z) => hT + 4.16 + 0.1 * (z - zc); // the canopy's underside at z
+  for (let k = 0; k <= 10; k++) { const xx = -W / 2 + k * W / 10; boxR(B, 0.1, 0.2, 7.6, MAT.darkAlu, xx, under(zc) - 0.1, zc - 0.05, 0, -0.1); }
+  for (const z of [back + 0.6, back + 3.0, back + 5.4]) B.box(W + 0.6, 0.12, 0.12, MAT.darkAlu, 0, under(z) - 0.32, z);
+  for (const sx of [-1, 1]) { const cx = sx * (W / 2 - 1.5); strut(B, MAT.darkAlu, [cx, hT + 1.6, back - 0.45], [cx, under(back + 4.4) - 0.3, back + 4.4], 0.14); }
+  pic(B, M, 'signC', 3.2, 0.4, 0, hT + 4.7, back + 7.06); // the club's name on the fascia
+  // a rail along the front wall (open at the aisle) and handrails up both sides of the aisle
+  for (const sx of [-1, 1]) railing(B, MAT.alu, sx * 0.75, z0 + 0.55, sx * (W / 2 - 0.1), z0 + 0.55, 0.5, 0.75, 0.6);
+  for (const sx of [-1, 1]) { const x0 = sx * 0.66; strut(B, MAT.alu, [x0, 1.15, z0 + 0.3], [x0, 0.25 + rise * (rows - 1) + 0.9, back + run * 0.6], 0.05);
+    for (let i = 0; i < rows; i += 2) B.cyl(0.025, 0.025, 0.9, MAT.alu, x0, 0.25 + rise * i, z0 - i * run, 6); }
   B.solid(0, back - 0.22, W + 0.8, 0.5, 0, hT + 3.2); for (const s of [-1, 1]) B.solid(s * (W / 2 + 0.15), (z0 + back) / 2 + 0.2, 0.45, rows * run + 0.8, 0, hT + 0.8);
   B.vehicleCircle(13, hT + 5);
   B.plain(crowd(fans, { fill: 0.3, seed: 21 })); // a thin crowd: a club match, not a final

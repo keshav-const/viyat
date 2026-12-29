@@ -33,7 +33,7 @@ const A_raw = (x, z) => {
 };
 export const A_GY = A_raw(...GROUND), A_BY = A_raw(...GRAND), A_0 = A_raw(0, 0), A_CY = A_raw(...COURTS) + 0.3;
 // the Courts' level pad: the courts and the stand to their west (0 inside, metres outside)
-const courtsD = (x, z) => Math.hypot(Math.max(Math.abs(x - COURTS[0] + 4) - 35, 0), Math.max(Math.abs(z - COURTS[1]) - 22, 0));
+const courtsD = (x, z) => Math.hypot(Math.max(Math.abs(x - COURTS[0] + 4) - 35, 0), Math.max(Math.abs(z - COURTS[1] + 6) - 28, 0)); // the pad, and the clubhouse north of it
 const K_raw = (x, z) => {
   let h = (fbm(x * 0.003, z * 0.003, 5, 41) - 0.5) * 9 + (fbm(x * 0.03, z * 0.03, 2, 42) - 0.5) * 0.6 + (fbm(x * 0.0009, z * 0.0009, 3, 47) - 0.5) * 40;
   h += craters(x, z, 520, 41, 0.5, 190);
