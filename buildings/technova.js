@@ -1,9 +1,10 @@
 // The buildings of technova, the engineering world: a landing pad with its service tower and blast deflector,
 // the Workshop (an engineering hangar you can walk into: project bays, a gantry crane, a mezzanine and catwalks),
-// the habitat, tank farm, solar field and antenna mast round the pad, and the Foundry, a launch complex 2.9 km out.
+// the habitat, tank farm, solar field and antenna mast round the pad, the Launch Tower 325 m west (a rocket on its
+// table over a flame trench, a climbable deck, a lattice service tower), and the Foundry, a launch complex 2.9 km out.
 import * as THREE from 'three';
 import { subscribe, picture, cover, wrap, lead } from '../content.js';
-import { HANGAR, MAST, FOUNDRY, T_FY } from '../fields.js';
+import { HANGAR, MAST, FOUNDRY, T_FY, LAUNCH, T_LY } from '../fields.js';
 import { MAT } from '../parts.js';
 
 const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -1331,6 +1332,73 @@ function foundry(ctx, kit, X) {
   B.done();
 }
 
+// =====================================================================================================
+// THE LAUNCH TOWER: a rocket standing on its launch table over a flame trench, a lattice service tower beside it
+// with swing arms reaching across, a stair up to the table deck. Local frame: +z faces the landing pad
+// =====================================================================================================
+function launchTower(ctx, kit, X) {
+  const { M } = kit; const [lx, lz] = LAUNCH, B = kit.building(lx, lz, Math.atan2(-lx, -lz), T_LY);
+  const G = 0.25, AR = 32, RZ = -4, TX = 10, TZ = RZ, TS = 6; // apron top; the rocket at (0, RZ); the tower at (TX, TZ)
+  const TY = G + 7.2, R = 1.9, RY0 = TY; // the deck (table) level; the rocket's radius and base
+  // the apron: an octagon of concrete with a painted ring and a lead-in line toward the pad
+  B.add(new THREE.CylinderGeometry(AR, AR, 0.5, 8), M.concrete, 0, 0, 0, Math.PI / 8);
+  B.add(new THREE.LatheGeometry([new THREE.Vector2(AR + 1.4, -0.3), new THREE.Vector2(AR, G - 0.02), new THREE.Vector2(AR - 0.01, G - 0.02)], 8), M.concrete, 0, 0, 0, Math.PI / 8);
+  { const as = 2 * AR * Math.cos(Math.PI / 8); B.floor(0, 0, as, as, 0, G); B.floor(0, 0, as, as, Math.PI / 4, G); }
+  B.add(new THREE.RingGeometry(26.5, 27.2, 64), X.markY, 0, G + 0.02, 0, 0, -Math.PI / 2);
+  B.box(0.4, 0.012, 14, X.markW, 0, G, 23);
+  // ---- the launch mount: two concrete piers, the flame trench between them, a steel table on top ----
+  for (const sx of [-1, 1]) { B.box(4, TY - 1.2 - G, 12, M.concrete, sx * 4.5, G, RZ); B.solid(sx * 4.5, RZ, 4, 12, 0, TY - 1.2); }
+  B.box(5, 0.05, 12, MAT.black, 0, G, RZ); // the trench floor, scorched
+  B.add(new THREE.BoxGeometry(5, 0.6, 6.5), M.steel, 0, G + 2.0, RZ + 0.6, 0, -0.62); // the deflector: a steel wedge that turns the flame away from the pad
+  B.solid(0, RZ + 0.6, 5, 5.5, 0, G + 3.6);
+  { // the trench runs out under the -z side: a dark channel between low walls
+    const z0 = RZ - 6, z1 = RZ - 30; B.box(5, 0.03, z0 - z1, MAT.black, 0, G, (z0 + z1) / 2);
+    for (const sx of [-1, 1]) { B.box(0.5, 1.1, z0 - z1, X.concrete2, sx * 2.75, G, (z0 + z1) / 2); B.solid(sx * 2.75, (z0 + z1) / 2, 0.5, z0 - z1, 0, G + 1.1); } }
+  // the table and the deck: steel plate round the rocket (a hole for the engine bell), grating out to the tower
+  const H = 2.2; // half the hole
+  const plate = (w, d, x, z, mat) => { B.slab(w, d, 1.2, mat, x, TY, z); B.box(w, 0.04, d, X.hazard, x, TY - 0.03, z); };
+  plate(6 - H, 12, -(H + 6) / 2, RZ, M.darkAlu); plate(6 - H, 12, (H + 6) / 2, RZ, M.darkAlu);
+  plate(2 * H, 6 - H, 0, RZ - (H + 6) / 2, M.darkAlu); plate(2 * H, 6 - H, 0, RZ + (H + 6) / 2, M.darkAlu);
+  B.slab(TX - TS / 2 - 6, 12, 0.2, X.grate, (6 + TX - TS / 2) / 2, TY, RZ); // the bridge to the tower
+  for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4; B.box(0.6, 1.0, 0.6, M.steel, Math.cos(a) * 2.6, TY, RZ + Math.sin(a) * 2.6); B.box(0.7, 0.25, 0.7, X.orange, Math.cos(a) * 2.6, TY + 1.0, RZ + Math.sin(a) * 2.6); } // hold-down clamps
+  // rails round the deck, open where the stair arrives (+z side, x 3.6 to 5.4)
+  const S = steel(M, X), DX1 = TX - TS / 2;
+  rails(B, S, [[3.6, RZ + 6], [-6, RZ + 6], [-6, RZ - 6], [DX1, RZ - 6], [DX1, RZ + 6], [5.4, RZ + 6]], TY);
+  inLine(B, S, { x: 4.5, z: RZ + 6, ry: Math.PI, y0: G, y1: TY, w: 1.4 });
+  // ---- the rocket: a slim two-stage vehicle, white with black bands, finned, a wide payload fairing ----
+  B.lathe([[0.5, -2.6], [1.45, -2.4], [1.0, -0.6], [0.7, 0]], M.darkAlu, 0, RY0, RZ, 24); // the engine bell, down in the hole
+  B.lathe([[0.01, 0], [R, 0], [R, 24]], M.white, 0, RY0, RZ, 32);
+  for (const y of [9, 23]) B.cyl(R + 0.02, R + 0.02, 0.6, MAT.black, 0, RY0 + y, RZ, 32);
+  B.cyl(R, R, 2.5, M.darkAlu, 0, RY0 + 24, RZ, 32); // the interstage
+  B.lathe([[R, 0], [R, 10.5], [2.3, 11.8], [2.3, 18.5], ...Array.from({ length: 10 }, (_, i) => { const t = (i + 1) / 10; return [Math.max(0.02, 2.3 * Math.pow(1 - t * t, 0.6)), 18.5 + t * 6.5]; })], M.white, 0, RY0 + 26.5, RZ, 32);
+  B.cyl(2.32, 2.32, 0.5, X.orange, 0, RY0 + 38.6, RZ, 32);
+  { const sh = new THREE.Shape([[R - 0.05, 0.3], [3.7, 0.3], [3.7, 1.6], [R - 0.05, 6.0]].map(([a, b]) => new THREE.Vector2(a, b)));
+    const fin = new THREE.ExtrudeGeometry(sh, { depth: 0.18, bevelEnabled: false }); fin.translate(0, 0, -0.09);
+    for (let k = 0; k < 4; k++) B.add(fin, MAT.black, 0, RY0, RZ, k * Math.PI / 2 + Math.PI / 4); }
+  B.solid(0, RZ, 2 * R + 0.2, 2 * R + 0.2, 0, RY0 + 52);
+  // ---- the service tower: a lattice beside the rocket, swing arms across, a lightning mast and lights ----
+  const TH = 57.6; B.box(TS + 1, 0.6, TS + 1, M.concrete, TX, G - 0.3, TZ);
+  lattice(B, M.steel, TX, TZ, G, TH, TS, TS - 1, 7.2, 0.4, 0.16);
+  for (let y = TY + 14.4; y < TH; y += 14.4) B.box(TS + 0.6, 0.2, TS + 0.6, X.grate, TX, y, TZ); // platforms
+  B.box(TS - 0.6, 0.3, TS - 0.6, M.darkAlu, TX, G + TH, TZ); B.box(2.6, 3, 2.6, M.white, TX, G + TH + 0.3, TZ); B.box(3, 0.25, 3, X.copper, TX, G + TH + 3.3, TZ);
+  rod(B, M.alu, [TX, G + TH + 3.5, TZ], [TX, G + TH + 12, TZ], 0.08); beacon(ctx, B, TX, G + TH + 12.2, TZ, 0.1, 0.35);
+  for (const [k, y] of [[0, TY + 14.4], [1, TY + 28.8], [2, TY + 43.2]]) for (const sz of [-1, 1]) beacon(ctx, B, TX + TS / 2 + 0.2, y + 0.4, TZ + sz * (TS / 2 + 0.2), 0.3 + k * 0.25 + (sz > 0 ? 0.5 : 0), 0.22);
+  const arm = (y, x1, h = 1.6, wd = 0.7, crew = false) => { // a box truss from the tower's face toward the rocket
+    const x0 = TX - TS / 2;
+    for (const [dy, dz] of [[0, -wd], [0, wd], [h, -wd], [h, wd]]) beam(B, X.copper, [x0, y + dy, TZ + dz], [x1, y + dy, TZ + dz], 0.14);
+    const n = Math.max(2, Math.round((x0 - x1) / 0.9));
+    for (let i = 0; i <= n; i++) { const x = x0 + (x1 - x0) * i / n; for (const dz of [-wd, wd]) { beam(B, X.copper, [x, y, TZ + dz], [x, y + h, TZ + dz], 0.08); if (i < n) beam(B, X.copper, [x, y, TZ + dz], [x0 + (x1 - x0) * (i + 1) / n, y + h, TZ + dz], 0.06); } }
+    pipe(B, M.alu, [[x0, y + 0.4, TZ], [x1 + 0.3, y + 0.4, TZ]], 0.12);
+    if (crew) { B.box(2.4, 2.6, 2.4, M.white, x1 + 1.2, y - 0.3, TZ); B.box(2.5, 0.2, 2.5, X.orange, x1 + 1.2, y + 2.3, TZ); }
+  };
+  arm(TY + 14.4, R + 0.3); arm(TY + 28.8, R + 0.1, 2.2, 1.0, true); arm(TY + 36.6, 2.3 + 0.3, 1.2, 0.5);
+  pipe(B, M.alu, [[TX - TS / 2 + 0.4, G + 0.6, TZ + 2.4], [TX - TS / 2 + 0.4, TY + 14.4, TZ + 2.4]], 0.18); // the propellant line up the tower
+  B.solid(TX, TZ, TS, TS, 0); circle(ctx, B, TX, TZ, TS * 0.6, G + TH + 12); circle(ctx, B, 0, RZ, 6.5, RY0 + 51);
+  // a sign at the tower's foot, facing the pad
+  { const m = B.plain(new THREE.Mesh(new THREE.PlaneGeometry(6, 0.75), textMat('LAUNCH TOWER', { bg: '#1c1f24', rule: '#d0874a', glow: [0.2, 0.9] }))); m.position.set(TX, G + 2.2, TZ + TS / 2 + 0.36); B.box(6.3, 1.0, 0.2, M.darkAlu, TX, G + 1.7, TZ + TS / 2 + 0.2); }
+  B.done();
+}
+
 // tick: lets the page draw a frame between the big pieces, so building the world never freezes the view for long
 export default async function build(ctx, kit, tick = async () => {}) {
   const X = mats(kit.M);
@@ -1347,8 +1415,11 @@ export default async function build(ctx, kit, tick = async () => {}) {
   antennaMast(ctx, kit, X);
   await tick();
   foundry(ctx, kit, X);
+  await tick();
+  launchTower(ctx, kit, X);
   const [hx, hz] = HANGAR, [mx, mz] = MAST, [fx, fz] = FOUNDRY;
   return [{ name: 'The Workshop', x: hx, z: hz, r: 40, text: 'Engineering and software: a great piece of engineering in each bay of this hangar.' },
     { name: 'Antenna mast', x: mx, z: mz, r: 20, text: 'Live activity from GitHub is received here.' },
-    { name: 'The Foundry', x: fx, z: fz, r: 140, text: 'Larger work: systems, infrastructure and what is being shipped to orbit.' }];
+    { name: 'The Foundry', x: fx, z: fz, r: 140, text: 'Larger work: systems, infrastructure and what is being shipped to orbit.' },
+    { name: 'The Launch Tower', x: LAUNCH[0], z: LAUNCH[1], r: 34, text: 'A rocket on its launch table over the flame trench, the service tower beside it. A stair climbs to the deck at the rocket\'s foot.' }];
 }

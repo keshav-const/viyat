@@ -1,7 +1,7 @@
 // The buildings of Ekatva: a golden-sandstone Rajput hill fort (with a pillared audience hall you can walk into)
 // and an open-air stone amphitheatre. Built with the kit (buildings/kit.js).
 import * as THREE from 'three';
-import { FORT, AMPHI, RIVER, FORDS, E_AY } from '../fields.js';
+import { FORT, AMPHI, RIVER, FORDS, E_AY, STEPWELL, SW_Y } from '../fields.js';
 import { archPoints } from './kit.js';
 import { subscribe, picture, cover, wrap, lead } from '../content.js';
 
@@ -899,15 +899,103 @@ function buildAmphi(kit, lightsLeft) {
   return { x: ax, z: az };
 }
 
+// ---------- the stepwell ----------
+// A deep stone well (a baori) dug down to the water: on three sides terraces go down in seven drops, and against
+// each drop pairs of flights meet at the top in a Λ, the pairs of one terrace set between those of the next, so the
+// walls read as a criss-cross of stairs. The fourth side is a pavilion wall: three storeys of arcaded galleries
+// opening onto the pit, each at the level of a terrace (you can walk in from the treads), a plaza round the rim
+// with a low parapet (gaps where the top flights start), and chhatris on the pavilion's roof. The water is the
+// world's own (the pit is dug below its level in fields.js).
+function buildStepwell(kit) {
+  const ST = stoneMats(kit.M), M = { ...kit.M, sand: ST.wall };
+  const [sx, sz] = STEPWELL; const B = kit.building(sx, sz, -PI / 2, SW_Y); // local -z (the stepped south side) faces the landing site
+  const F = frame(B, 0, 0, 0, 0);
+  const AX = 20, ZS = -20, ZN = 10, N = 7, WT = 1.9, RING = 4, BACK = 8, TOP = 0.15;
+  const YW = -12 - SW_Y, H = -(YW + 0.5) / N, BOT = YW - 4.6; // the water's level, the drop of a terrace, the masonry's foot
+  const yk = (k) => (k ? -k * H : TOP), xi = (k) => AX - k * WT, zi = (k) => ZS + k * WT; // level k: its tread top, and the pit inside it (|x| < xi, z > zi)
+  const mass = (x0, x1, z0, z1, y, mat = ST.pave) => { const w = x1 - x0, d = z1 - z0; B.box(w, y - BOT, d, mat, (x0 + x1) / 2, BOT, (z0 + z1) / 2); B.floor((x0 + x1) / 2, (z0 + z1) / 2, w, d, 0, y); };
+  const edge = (x0, z0, x1, z1, y) => { const len = Math.hypot(x1 - x0, z1 - z0), a = Math.atan2(x1 - x0, z1 - z0); B.box(0.16, 0.14, len + 0.16, M.sandFine, (x0 + x1) / 2, y - 0.1, (z0 + z1) / 2, a); };
+
+  // ---- the rim: a paved plaza right round (the pavilion's roof makes its north side)
+  for (const s of [-1, 1]) mass(s < 0 ? -AX - RING : AX, s < 0 ? -AX : AX + RING, ZS - RING, ZN, TOP);
+  mass(-AX, AX, ZS - RING, ZS, TOP);
+  // ---- the terraces: three-sided bands, each a drop lower and a tread further in
+  for (let k = 1; k <= N; k++) {
+    const y = yk(k), x0 = xi(k - 1), x1 = xi(k), z0 = zi(k - 1), z1 = zi(k);
+    mass(-x0, -x1, z0, ZN, y); mass(x1, x0, z0, ZN, y); mass(-x1, x1, z0, z1, y);
+  }
+  for (let k = 0; k <= N; k++) { const y = yk(k), x = xi(k), z = zi(k); edge(-x, z, -x, ZN, y); edge(x, z, x, ZN, y); edge(-x, z, x, z, y); } // dressed nosings
+  // ---- the flights: Λ pairs against each drop, lying on the tread below it
+  const FW = 0.95, NS = 10, GO = 0.3, LAND = 1.0, SPAN = LAND + 2 * NS * GO, PERIOD = SPAN + 1.2;
+  // one riser: from p along unit u (its face looking along n, into the pit), usable from u0 to u1; top y1, foot y0
+  const riser = (px, pz, ux, uz, nx, nz, u0, u1, y1, y0, odd) => {
+    let m = Math.max(1, Math.floor((u1 - u0 + 1.2) / PERIOD)); if (odd && m % 2 === 0) m--; if (!odd && m % 2 && m > 1) m--;
+    const r = (y1 - y0) / NS, ang = Math.atan2(ux, uz), at = (u, w) => [px + ux * u + nx * w, pz + uz * u + nz * w];
+    for (let j = 0; j < m; j++) {
+      const uc = (u0 + u1) / 2 + (j - (m - 1) / 2) * PERIOD;
+      { const [x, z] = at(uc, FW / 2); B.box(FW, y1 - y0, LAND, ST.pave, x, y0, z, ang); B.floor(x, z, FW, LAND + 0.1, ang, y1); }
+      for (const s of [-1, 1]) {
+        for (let i = 1; i < NS; i++) { const [x, z] = at(uc + s * (LAND / 2 + (i - 0.5) * GO), FW / 2); B.box(FW, r * (NS - i), GO, ST.pave, x, y0, z, ang); }
+        const [x, z] = at(uc + s * (LAND / 2 + NS * GO / 2), FW / 2); // the flight's slope, rising toward the landing
+        B.ramp(x, z, FW, NS * GO, ang + (s > 0 ? PI : 0), y0, y1);
+      }
+    }
+  };
+  for (let k = 1; k <= N; k++) {
+    const x = xi(k - 1), z = zi(k - 1), y1 = yk(k - 1), y0 = yk(k), odd = k % 2 === 1;
+    riser(-x, 0, 0, 1, 1, 0, z + 1.3, ZN - 1.3, y1, y0, odd); // west
+    riser(x, 0, 0, 1, -1, 0, z + 1.3, ZN - 1.3, y1, y0, odd); // east
+    riser(0, z, 1, 0, 0, 1, -x + 1.3, x - 1.3, y1, y0, odd); // south
+  }
+  // ---- the parapet round the rim, open where the top flights start (the middle of each stepped side)
+  const midW = (zi(0) + ZN) / 2;
+  for (const s of [-1, 1]) { rail(B, M.sandFine, s * AX + s * 0.15, ZS, s * AX + s * 0.15, midW - 2.4, TOP); rail(B, M.sandFine, s * AX + s * 0.15, midW + 2.4, s * AX + s * 0.15, ZN, TOP); }
+  rail(B, M.sandFine, -AX, ZS - 0.15, -2.4, ZS - 0.15, TOP); rail(B, M.sandFine, 2.4, ZS - 0.15, AX, ZS - 0.15, TOP);
+  rail(B, M.sandFine, -AX, ZN + 0.15, AX, ZN + 0.15, TOP);
+  for (const [x, z] of [[-AX, ZS], [AX, ZS], [-AX, ZN], [AX, ZN]]) { B.box(0.7, 1.2, 0.7, M.sandFine, x, TOP, z); B.dome(0.28, M.sandFine, x, TOP + 1.2, z, { seg: 10 }); B.solid(x, z, 0.7, 0.7, 0, TOP + 1.4); }
+
+  // ---- the pavilion wall: three storeys of galleries, at the levels of terraces 6, 4 and 2
+  const GD = 3.5, AH = 3.6, PIER = 0.25;
+  mass(-AX - RING, AX + RING, ZN, ZN + BACK, yk(6)); // under the lowest gallery: a plain wall down into the water
+  for (const k of [6, 4, 2]) {
+    const y = yk(k), yt = yk(k - 2), half = xi(k - 1), slabT = 0.45;
+    B.box(2 * (AX + RING), yt - y, BACK - GD, M.sand, 0, y, ZN + GD + (BACK - GD) / 2); B.solid(0, ZN + GD + (BACK - GD) / 2, 2 * (AX + RING), BACK - GD, 0, yt); // the back wall
+    if (k === 2) B.floor(0, ZN + GD + (BACK - GD) / 2, 2 * (AX + RING), BACK - GD, 0, yt);
+    for (const s of [-1, 1]) { const w = AX + RING - half; B.box(w, yt - y, GD, M.sand, s * (half + w / 2), y, ZN + GD / 2); B.floor(s * (half + w / 2), ZN + GD / 2, w, GD, 0, yt); } // its ends
+    const wSlab = k === 2 ? 2 * (AX + RING) : 2 * half; // the gallery's ceiling (the floor of the one above, or the plaza)
+    B.box(wSlab, slabT, GD, ST.pave, 0, yt - slabT, ZN + GD / 2); B.floor(0, ZN + GD / 2, wSlab, GD, 0, yt, slabT);
+    // the arcade: cusped arches on columns
+    const n = Math.max(2, Math.round(2 * half / 2.7)), bay = 2 * half / n, aw = bay - 2 * PIER, sp = AH - aw / 2 * 1.25;
+    for (let i = 0; i < n; i++) spandrel(B, aw, AH, PIER, 0.5, M.sandFine, -half + (i + 0.5) * bay, y, ZN + 0.25);
+    B.box(2 * half, yt - slabT - (y + AH + PIER), 0.5, M.sandFine, 0, y + AH + PIER, ZN + 0.25);
+    for (let i = 0; i <= n; i++) { const x = -half + i * bay; B.column(0.17, sp - 0.3, M.sandFine, x, y, ZN + 0.25, { seg: 10 }); B.solid(x, ZN + 0.25, 0.4, 0.4, 0, y + AH); }
+    B.add(new THREE.BoxGeometry(2 * half + 0.6, 0.14, 1.0), M.sandFine, 0, yt - slabT - 0.05, ZN - 0.3, 0, 0.16); // a chhajja over it
+    for (let i = 0; i < n; i += 2) lantern(F, M, -half + (i + 0.5) * bay, yt - slabT, ZN + GD / 2, 0.6);
+    for (let i = 0; i < n; i++) B.arch(1.3, 2.4, 0.18, 0.12, M.sandFine, -half + (i + 0.5) * bay, y, ZN + GD - 0.06, 0, 'cusped'); // blind niches in the back wall
+  }
+  // ---- on the pavilion's roof: a central chhatri and two smaller ones at the corners
+  for (const [x, r] of [[0, 2.6], [-AX + 2, 1.6], [AX - 2, 1.6]]) {
+    const z = ZN + BACK / 2, pr = r * 1.3;
+    B.box(pr * 2, 0.5, pr * 2, M.sandFine, x, TOP, z); B.floor(x, z, pr * 2, pr * 2, 0, TOP + 0.5, 1);
+    B.chhatri(r, r * 1.4, M.sandFine, x, TOP + 0.5, z, { cols: 8 });
+  }
+  B.vehicleCircle(36, 3, true); // the rover keeps out
+  B.done();
+  return { x: sx + 4, z: sz };
+}
+
 // tick: lets the page draw a frame between the big pieces, so building the world never freezes the view for long
 export default async function build(ctx, kit, tick = async () => {}) {
   const lightsLeft = { n: 4 }; // the whole world's point lights
   const f = buildFort(kit, lightsLeft);
   await tick();
   const a = buildAmphi(kit, lightsLeft);
+  await tick();
+  const sw = buildStepwell(kit);
   return [{ name: 'The Fort', x: f.x, z: f.z, r: 75, text: 'History, heritage, and the forts and architecture of Rajasthan.' },
     { name: 'The river', x: RIVER(-60), z: -60, r: 40, text: 'Books, read and reading, along the slow water.' },
     ...[['The ford', FORDS[0]], ['The upper ford', FORDS[1]], ['The lower ford', FORDS[2]]].map(([name, z]) => ({ name, x: RIVER(z), z, r: 35, text: 'A shallow crossing: the rover can drive through here. Elsewhere the river is deep enough to float in, the current carries you downstream, and the banks are too steep to climb out.' })),
     { name: 'Russet forest', x: 60, z: 140, r: 60, text: 'Mythology and philosophy.' },
-    { name: 'The Amphitheatre', x: a.x, z: a.z, r: 110, text: 'Cinema and music.' }];
+    { name: 'The Amphitheatre', x: a.x, z: a.z, r: 110, text: 'Cinema and music.' },
+    { name: 'The Stepwell', x: sw.x, z: sw.z, r: 34, text: 'A deep stone well: flights of steps go down in terraces to cool, still water, with arcaded galleries on the far side.' }];
 }

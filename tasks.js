@@ -6,18 +6,18 @@ import { ach, add } from './achievements.js';
 
 const TASKS = [
   ['technova', 'Technova', [
-    ['visit:The Workshop', 'Walk into the Workshop'], ['visit:Antenna mast', 'Find the antenna mast'], ['visit:The Foundry', 'Visit the Foundry'],
+    ['visit:The Workshop', 'Walk into the Workshop'], ['visit:Antenna mast', 'Find the antenna mast'], ['visit:The Foundry', 'Visit the Foundry'], ['visit:The Launch Tower', 'Walk out to the Launch Tower'],
     ['quiz:The Workshop', 'Get 4 of 5 in the Workshop picture quiz'], ['quiz:Antenna mast', 'Get 4 of 5 in the computers quiz at the mast'],
     ['parts1', 'Build a model at the Workshop parts bench'], ['parts3', 'Build all three models at the parts bench']]],
   ['ekatva', 'Ekatva', [
-    ['visit:The Fort', 'Climb up to the Fort'], ['visit:The river', 'Walk down to the river'], ['ford', 'Cross the river at a ford'], ['visit:Russet forest', 'Wander into the Russet forest'], ['visit:The Amphitheatre', 'Stand in the Amphitheatre'],
+    ['visit:The Fort', 'Climb up to the Fort'], ['visit:The river', 'Walk down to the river'], ['ford', 'Cross the river at a ford'], ['visit:Russet forest', 'Wander into the Russet forest'], ['visit:The Amphitheatre', 'Stand in the Amphitheatre'], ['visit:The Stepwell', 'Find the Stepwell'],
     ['quiz:The Fort', 'Get 4 of 5 in the Fort picture quiz'], ['quiz:The Amphitheatre', 'Get 4 of 5 in the film quiz at the Amphitheatre'],
     ['archery1', 'Shoot an end on the Fort\'s archery range'], ['archery10', 'Hit the middle of the gold (a ten)'], ['archery50', 'Score 50 or more at archery']]],
   ['arena', 'The Arena', [
-    ['bat', 'Bat an innings at the Ground'], ['six', 'Hit a six'], ['thirty', 'Score 30 in an innings'], ['hof', 'Get lettered on the Hall of Fame'],
+    ['bat', 'Bat an innings at the Ground'], ['visit:The Courts', 'Walk onto the tennis Courts'], ['six', 'Hit a six'], ['thirty', 'Score 30 in an innings'], ['hof', 'Get lettered on the Hall of Fame'],
     ['pens5', 'Score all five penalties in the Grand Arena'], ['pens8', 'Score 8 in one shootout'], ['quiz:The Pavilion', 'Get 4 of 5 in the Pavilion cricket quiz']]],
   ['cosmos', 'Cosmos', [
-    ['visit:The Observatory', 'Go inside the Observatory'], ['visit:The Great Telescope', 'Reach the Great Telescope'], ['visit:The Array', 'Walk among the Array'],
+    ['visit:The Observatory', 'Go inside the Observatory'], ['visit:The Great Telescope', 'Reach the Great Telescope'], ['visit:The Array', 'Walk among the Array'], ['visit:The Sundial', 'Find the great Sundial'],
     ['quiz:The Observatory', 'Get 4 of 5 in the Observatory sky quiz'], ['quiz:The Great Telescope', 'Get 4 of 5 in the deep-sky quiz'],
     ['gaze1', 'Find a constellation through the telescope'], ['gaze350', 'Score 350 or more in a night of stargazing']]],
   [null, 'Between the worlds', [

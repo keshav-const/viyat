@@ -5,7 +5,7 @@ import { crowd } from './crowd.js';
 import * as THREE from 'three';
 import { subscribe, picture, cover } from '../content.js';
 import { records } from '../games/records.js';
-import { GROUND, GRAND, A_GY, A_BY } from '../fields.js';
+import { GROUND, GRAND, COURTS, A_GY, A_BY, A_CY } from '../fields.js';
 import { MAT } from '../parts.js';
 import { archPoints } from './kit.js';
 
@@ -352,12 +352,129 @@ export default async function build(ctx, kit, tick = async () => {}) {
   festoons(ctx, kit, M, count);
   await tick();
   grand(ctx, kit, M, K, count);
+  await tick();
+  courts(ctx, kit, M, K, count);
   let n = 0, calls = 0; for (const g of groups) g.traverse((o) => { if (o.isMesh) { calls++; const gg = o.geometry; n += (gg.index ? gg.index.count : gg.attributes.position.count) / 3; } });
   console.log('[arena] triangles added', Math.round(n), 'meshes', calls);
   const [gx, gz] = GROUND, [bx, bz] = GRAND;
   return [{ name: 'The Ground', x: gx, z: gz, r: 90, text: 'Cricket: matches, teams and players, under lights that never go off. The great grounds of the game:' },
     { name: 'The Pavilion', x: gx, z: gz - 104, r: 25, text: 'The records room: scores, tournaments and statistics.' },
-    { name: 'The Grand Arena', x: bx, z: bz, r: 320, text: 'The big occasions: tournaments and the sport you follow beyond cricket.' }];
+    { name: 'The Grand Arena', x: bx, z: bz, r: 320, text: 'The big occasions: tournaments and the sport you follow beyond cricket.' },
+    { name: 'The Courts', x: COURTS[0] - 3, z: COURTS[1], r: 40, text: 'Tennis: three hard courts under floodlights, with a small covered stand along one side.' }];
+}
+
+// ---------- The Courts ----------
+// three hard courts side by side (long axis north–south), chain-link round them with windscreens behind the
+// baselines, nets that sag to the centre strap, an umpire's chair and players' benches at each net, floodlight
+// poles along both ends, and a small covered stand along the west side
+const CW = 19.2, CL = 38.4; // one court with its run-off (m)
+function courtTex() {
+  const k = 40, W = CW * k, H = CL * k; // px per metre
+  return tex(W, H, (x) => {
+    const cx = W / 2, cy = H / 2;
+    x.fillStyle = '#3f7a55'; x.fillRect(0, 0, W, H); // the surround
+    x.fillStyle = '#356f9a'; x.fillRect(cx - 5.485 * k, cy - 11.885 * k, 10.97 * k, 23.77 * k); // inside the lines
+    speckle(x, W, H, 30000, 0.08); speckle(x, W, H, 12000, 0.06, true); blotch(x, W, H, 14, '20,30,30', 0.06, 60, 220);
+    x.fillStyle = 'rgba(248,248,244,0.96)'; const l = 3, bl = 4;
+    const v = (px, y0, y1, w = l) => x.fillRect(cx + px * k - w / 2, cy + y0 * k, w, (y1 - y0) * k), h = (py, x0, x1, w = l) => x.fillRect(cx + x0 * k, cy + py * k - w / 2, (x1 - x0) * k, w);
+    for (const s of [-1, 1]) { v(s * 5.485, -11.885, 11.885); v(s * 4.115, -11.885, 11.885); h(s * 11.885, -5.485, 5.485, bl); h(s * 6.4, -4.115, 4.115); v(0, s > 0 ? 11.885 - 0.1 : -11.885, s > 0 ? 11.885 : -11.885 + 0.1); }
+    v(0, -6.4, 6.4); // the centre service line
+  }, { wrap: false });
+}
+// a mesh of thin lines on a clear ground: the net (square) and chain-link (diamonds)
+function meshTex(diamond) {
+  return tex(128, 128, (x, S) => {
+    x.clearRect(0, 0, S, S); x.strokeStyle = diamond ? '#a7adb0' : '#101010'; x.lineWidth = diamond ? 5 : 10;
+    const n = 4; x.beginPath();
+    for (let i = -n; i <= n * 2; i++) { const o = i * S / n;
+      if (diamond) { x.moveTo(o, 0); x.lineTo(o + S, S); x.moveTo(o, S); x.lineTo(o + S, 0); } else { x.moveTo(o, 0); x.lineTo(o, S); x.moveTo(0, o); x.lineTo(S, o); } }
+    x.stroke();
+  });
+}
+// scale a geometry's uvs so a texture repeats every `tile` metres over a w x h panel
+const tileUV = (g, w, h, tile) => { const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / tile, uv.getY(i) * h / tile); return g; };
+function courts(ctx, kit, M, K, count) {
+  const [cx, cz] = COURTS, Y = A_CY;
+  if (!M.court) Object.assign(M, {
+    court: new THREE.MeshStandardMaterial({ map: courtTex(), roughness: 0.82, polygonOffset: true, polygonOffsetFactor: -2 }),
+    net: new THREE.MeshStandardMaterial({ map: meshTex(false), transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.9 }),
+    chain: new THREE.MeshStandardMaterial({ map: meshTex(true), transparent: true, depthWrite: false, side: THREE.DoubleSide, roughness: 0.5, metalness: 0.5 }),
+    screen: new THREE.MeshStandardMaterial({ color: 0x1d3b2b, roughness: 0.95, side: THREE.DoubleSide }),
+  });
+  const B = kit.building(cx, cz, 0, Y);
+  const HX = CW * 1.5, HZ = CL / 2, FH = 3.6; // the enclosure's half sizes and the fence's height
+  // the hard surface: a slab, and the three courts painted on it
+  B.box(HX * 2 + 0.4, 0.4, HZ * 2 + 0.4, K.concrete, 0, -0.32, 0); B.floor(0, 0, HX * 2 + 0.4, HZ * 2 + 0.4, 0, 0.08, 0.5);
+  for (const ox of [-CW, 0, CW]) {
+    B.add(new THREE.PlaneGeometry(CW, CL), M.court, ox, 0.085, 0, 0, -PI / 2);
+    // the net: posts 0.914 m outside the doubles lines, 1.07 m high, sagging to 0.914 m at the strap
+    const P = [], U = [], I = [], N = 24, sag = (t) => 0.914 + 0.156 * t * t;
+    for (let i = 0; i <= N; i++) { const t = i / N * 2 - 1, xx = t * 6.4; P.push(xx, 0.1, 0, xx, 0.08 + sag(t), 0); U.push((xx + 6.4) / 0.18, 0.1 / 0.18, (xx + 6.4) / 0.18, (0.08 + sag(t)) / 0.18);
+      if (i < N) { const a = i * 2; I.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals();
+    B.add(g, M.net, ox, 0, 0);
+    const tape = []; for (let i = 0; i <= N; i++) { const t = i / N * 2 - 1; tape.push(new THREE.Vector3(ox + t * 6.4, 0.08 + sag(t) - 0.02, 0)); }
+    B.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(tape), 24, 0.03, 5), MAT.white); // the headband
+    B.box(0.05, 0.9, 0.012, MAT.white, ox, 0.09, 0); // the centre strap
+    for (const s of [-1, 1]) { B.cyl(0.045, 0.045, 1.07, M.green, ox + s * 6.4, 0.08, 0, 10); B.box(0.04, 0.04, 0.16, M.iron, ox + s * 6.4, 0.85, 0.08); }
+    B.solid(ox, 0, 12.8, 0.1, 0, 1.15);
+    // the umpire's chair (east of the net) and the players' benches (west of it)
+    { const ux = ox + 7.3;
+      for (const [dx, dz] of [[-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3], [0.3, 0.3]]) B.box(0.05, 1.9, 0.05, M.green, ux + dx, 0.08, dz);
+      for (const y of [0.5, 1.0, 1.45]) B.box(0.05, 0.04, 0.62, M.green, ux + 0.32, 0.08 + y, 0); // the ladder's rungs
+      B.box(0.75, 0.06, 0.75, M.green, ux, 1.98, 0); B.box(0.5, 0.06, 0.5, M.paint, ux, 2.4, 0); B.box(0.06, 0.6, 0.5, M.paint, ux + 0.24, 2.46, 0);
+      for (const s of [-1, 1]) B.box(0.5, 0.05, 0.05, M.green, ux, 2.65, s * 0.25);
+      B.solid(ux, 0, 0.8, 0.8, 0, 2.5); }
+    for (const s of [-1, 1]) bench(B, M, ox - 7.6, 0.08, s * 2.4, PI / 2, 1.8);
+  }
+  // the fence: galvanised posts every 3 m and a top rail; chain-link all round, green windscreens behind the baselines,
+  // a gate on the east side, and on the west (the stand's side) only a low wall, with a gap at the stand's aisle
+  const side = (x0, z0, x1, z1, gaps, screen, low) => {
+    const L = Math.hypot(x1 - x0, z1 - z0), ang = Math.atan2(-(z1 - z0), x1 - x0), dx = (x1 - x0) / L, dz = (z1 - z0) / L;
+    const cuts = [[0, 0]].concat(gaps.map(([u, w]) => [u - w / 2, u + w / 2]), [[L, L]]);
+    for (let i = 0; i < cuts.length - 1; i++) { const a = cuts[i][1], b = cuts[i + 1][0], l = b - a; if (l < 0.2) continue; const m = (a + b) / 2, px = x0 + dx * m, pz = z0 + dz * m;
+      if (low) { B.box(l, 1.0, 0.12, M.green, px, 0.08, pz, ang); B.box(l + 0.04, 0.06, 0.2, M.paint, px, 1.08, pz, ang); B.solid(px, pz, l, 0.2, ang, 1.1); continue; }
+      B.add(tileUV(new THREE.PlaneGeometry(l, FH - 0.1), l, FH - 0.1, 0.24), M.chain, px, 0.13 + (FH - 0.1) / 2, pz, ang);
+      if (screen) B.add(new THREE.PlaneGeometry(l, 2.2), M.screen, px + Math.sin(ang) * 0.03, 0.15 + 1.1, pz + Math.cos(ang) * 0.03, ang);
+      B.box(l, 0.05, 0.05, MAT.alu, px, FH, pz, ang); B.box(l, 0.04, 0.04, MAT.alu, px, 0.12, pz, ang);
+      const n = Math.max(1, Math.round(l / 3)); for (let k = 0; k <= n; k++) { const u = a + l * k / n; B.cyl(0.04, 0.04, FH + 0.05, MAT.alu, x0 + dx * u, 0.08, z0 + dz * u, 8); }
+      B.solid(px, pz, l, 0.15, ang, FH); }
+    for (const [u, w] of gaps) if (!low) for (const s of [-1, 1]) { const uu = u + s * w / 2; B.cyl(0.05, 0.05, FH + 0.4, MAT.alu, x0 + dx * uu, 0.08, z0 + dz * uu, 8); }
+  };
+  side(-HX, -HZ, HX, -HZ, [], true); side(-HX, HZ, HX, HZ, [], true);
+  side(HX, -HZ, HX, HZ, [[HZ, 2.6]], false); side(-HX, -HZ, -HX, HZ, [[HZ, 2.0]], false, true);
+  // floodlight poles along both ends, each head of three lamps turned down onto the courts
+  const o = new THREE.Object3D(), PH = 14;
+  for (const ox of [-CW, 0, CW]) for (const s of [-1, 1]) {
+    const px = ox, pz = s * (HZ + 1.2);
+    B.box(0.9, 0.5, 0.9, K.concrete, px, -0.2, pz); B.cyl(0.22, 0.13, PH, MAT.alu, px, 0.3, pz, 10);
+    o.position.set(px, PH + 0.5, pz); o.lookAt(ox, 0, s * 4); o.updateMatrix();
+    const put = (g, mat, x, y, z) => { g.translate(x, y, z); B.addM(g, mat, o.matrix); };
+    put(new THREE.BoxGeometry(2.8, 0.12, 0.12), MAT.darkAlu, 0, 0.5, -0.1);
+    for (const x of [-1.0, 0, 1.0]) { put(new THREE.BoxGeometry(0.8, 0.6, 0.4), MAT.darkAlu, x, 0, -0.15); put(new THREE.CircleGeometry(0.27, 16), M.flood, x, 0, 0.06); }
+    ctx.colliders.push({ x: cx + px, z: cz + pz, r: 0.6, top: Y + PH + 1 }); B.solid(px, pz, 0.9, 0.9, 0, PH);
+  }
+  const sp = new THREE.SpotLight(0xfff2dc, 900, 90, 0.95, 0.6, 2); sp.position.set(0, 34, 0); sp.target.position.set(0, 0, 0); B.group.add(sp, sp.target); ctx.lamps.push({ light: sp, day: 200, night: 900 });
+  const g = B.done(); noShadow(g, [M.court, M.net, M.chain, M.flood]); count(g);
+  courtStand(ctx, kit, M, K, count, cx - HX - 2.2, cz);
+}
+// the stand along the west fence: six stepped rows under a cantilevered canopy, brick ends and back, facing east
+function courtStand(ctx, kit, M, K, count, x, z) {
+  const B = kit.building(x, z, PI / 2, A_CY);
+  const W = 26, rows = 6, run = 0.85, rise = 0.4, z0 = 1.0, fans = [];
+  for (let i = 0; i < rows; i++) { const top = 0.5 + rise * i, zc = z0 - i * run; B.slab(W, run, top + 0.3, K.concrete, 0, top, zc);
+    for (const sx of [-1, 1]) seatRow(B, M, sx > 0 ? 0.8 : -W / 2 + 0.4, sx > 0 ? W / 2 - 0.4 : -0.8, top, zc + 0.05, fans); }
+  for (let i = 0; i < rows; i++) B.slab(1.2, run, 0.25 + rise * i, K.concrete, 0, 0.25 + rise * i, z0 - i * run); // the aisle's steps
+  const back = z0 - rows * run + run / 2, hT = 0.5 + rise * rows;
+  B.box(W + 0.8, hT + 3.2, 0.45, M.brick, 0, 0, back - 0.22); B.box(W + 1.0, 0.25, 0.65, M.stone, 0, hT + 3.2, back - 0.22);
+  for (const s of [-1, 1]) { B.box(0.45, hT + 0.8, rows * run + 0.8, M.brick, s * (W / 2 + 0.15), 0, (z0 + back) / 2 + 0.2); B.box(0.65, 0.22, rows * run + 1.0, M.stone, s * (W / 2 + 0.15), hT + 0.8, (z0 + back) / 2 + 0.2); }
+  B.box(W, 0.5, 0.25, M.paint, 0, 0, z0 + 0.55);
+  for (const s of [-1, 0, 1]) { const cx = s * (W / 2 - 1.5); if (!s) continue; B.box(0.3, hT + 4.0, 0.3, MAT.darkAlu, cx, 0, back - 0.6); boxR(B, 0.26, 0.4, 7.6, MAT.darkAlu, cx, hT + 3.9, back + 3.0, 0, -0.1); }
+  boxR(B, W + 1.2, 0.18, 7.8, M.membrane, 0, hT + 4.25, back + 3.1, 0, -0.1); B.box(W + 1.2, 0.4, 0.1, M.paint, 0, hT + 4.5, back + 7.0);
+  B.solid(0, back - 0.22, W + 0.8, 0.5, 0, hT + 3.2); for (const s of [-1, 1]) B.solid(s * (W / 2 + 0.15), (z0 + back) / 2 + 0.2, 0.45, rows * run + 0.8, 0, hT + 0.8);
+  B.vehicleCircle(13, hT + 5);
+  B.plain(crowd(fans, { fill: 0.3, seed: 21 })); // a thin crowd: a club match, not a final
+  count(B.done());
 }
 
 // ---------- The Ground ----------
