@@ -163,7 +163,7 @@ export default async function build(ctx, kit, tick = async () => {}) {
   return [{ name: 'The Observatory', x: ox, z: oz, r: 35, text: 'Astronomy: celestial objects, catalogues and images.' },
     { name: 'The Array', x: 124, z: -178, r: 60, text: 'Space missions and live feeds arrive here.' },
     { name: 'The Great Telescope', x: sx, z: sz, r: 320, text: 'Deep-sky observing: the objects you follow and the images you make.' },
-    { name: 'The Sundial', x: DIAL[0], z: DIAL[1] - 14, r: 34, text: 'A stone sundial big enough to climb: the stair is its gnomon, and its shadow falls across the hour marks on the two great arcs.' }];
+    { name: 'The Sundial', x: DIAL[0], z: DIAL[1] - 14, r: 34, text: 'A stone sundial big enough to climb: the stair is its gnomon, set for latitude 38° north, and its shadow crosses the hour marks on the two great arcs.' }];
 }
 
 // =====================================================================================================
@@ -171,28 +171,110 @@ export default async function build(ctx, kit, tick = async () => {}) {
 // gnomon wall whose sloping top is a stair rising toward the pole; two quadrant arcs in the equatorial plane, one each
 // side, their marble faces graduated in hours, quarters and five-minute marks, catch the shadow of the gnomon's edge.
 // Beside it on the plinth: a hemispherical bowl with cross-wires, and a ring of pillars round a central pole.
+// The gnomon is set for latitude DIAL_LAT north: at a site there the shadow's edge reads local solar time on the arcs
+// (west arc VI to XII in the morning, east arc XII to VI after noon); the arcs are centred on the parapet's top edge,
+// which is what casts the shadow. Detail: veined marble with carved numerals, nosed treads, iron handrails, blind
+// niches and a bracketed cornice, a chhatri with a brass finial, bronze plaques on lecterns, lanterns, a paved way.
 // =====================================================================================================
 const DIAL = [-170, -40];
+const DIAL_LAT = 38; // the gnomon's angle: it points at the pole for a site 38 degrees north
+// the sundial's own materials, drawn once: veined marble, the two graduated hour faces (one canvas, a row each),
+// the bowl's sky grid, bronze plaques, and wrought iron
+let DMATS = null;
+function veins(x, w, h, n, a) { // soft grey veins wandering across the stone
+  for (let i = 0; i < n; i++) { x.strokeStyle = `rgba(105,96,90,${a * (0.4 + rnd() * 0.6)})`; x.lineWidth = 0.6 + rnd() * 2.2; x.beginPath();
+    let px = rnd() * w, py = rnd() * h; x.moveTo(px, py); const ang = rnd() * Math.PI;
+    for (let k = 0; k < 9; k++) { const q = ang + (rnd() - 0.5) * 1.4, L = (0.05 + rnd() * 0.1) * w; const cx = px + Math.cos(q) * L * 0.5 + (rnd() - 0.5) * L * 0.4, cy = py + Math.sin(q) * L * 0.5 + (rnd() - 0.5) * L * 0.4;
+      px += Math.cos(q) * L; py += Math.sin(q) * L; x.quadraticCurveTo(cx, cy, px, py); }
+    x.stroke(); }
+}
+function clouding(x, w, h, n) { for (let i = 0; i < n; i++) { const r = 20 + rnd() * 90, gx = rnd() * w, gy = rnd() * h, g = x.createRadialGradient(gx, gy, 0, gx, gy, r);
+  const warm = rnd() < 0.5; g.addColorStop(0, warm ? 'rgba(190,170,140,0.10)' : 'rgba(255,255,255,0.14)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(gx - r, gy - r, r * 2, r * 2); } }
+const ROMAN = ['XII', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI'];
+function dialMats() {
+  if (DMATS) return DMATS;
+  const S = (o, worldUV) => { const m = new THREE.MeshStandardMaterial(o); if (worldUV) m.userData.worldUV = worldUV; return m; };
+  const veined = canvas(512, 512, (x, w, h) => { x.fillStyle = '#ece7dd'; x.fillRect(0, 0, w, h); clouding(x, w, h, 50); veins(x, w, h, 16, 0.32);
+    x.strokeStyle = 'rgba(120,108,96,0.35)'; x.lineWidth = 2; x.strokeRect(1, 1, w - 2, h - 2); }); // a slab joint at the tile's edge
+  // the hour faces: u along the arc (outer end to the foot of the gnomon), v across it; the west face (morning,
+  // VI to XII) is the top half of the canvas, the east face (afternoon, XII to VI) the bottom half
+  const W = 4096, H = 512, face = canvas(W, H, (x) => {
+    x.fillStyle = '#efeae0'; x.fillRect(0, 0, W, H); clouding(x, W, H, 260); veins(x, W, H, 70, 0.28);
+    for (let row = 0; row < 2; row++) {
+      const y0 = row * H / 2, hh = H / 2, west = row === 0;
+      x.strokeStyle = 'rgba(118,106,94,0.35)'; x.lineWidth = 2; // slab joints: one every half hour, and down the middle
+      for (let m = 0; m <= 72; m += 6) { const u = m / 72 * W; x.beginPath(); x.moveTo(u, y0); x.lineTo(u, y0 + hh); x.stroke(); }
+      x.beginPath(); x.moveTo(0, y0 + hh / 2); x.lineTo(W, y0 + hh / 2); x.stroke();
+      x.fillStyle = '#1f1a16';
+      for (let m = 0; m <= 72; m++) { // hours across the whole face, quarters and five-minute ticks in from each rim
+        const u = m / 72 * W, hour = m % 12 === 0, qtr = m % 3 === 0;
+        if (hour) { x.fillRect(u - 4, y0 + 6, 8, hh * 0.30); x.fillRect(u - 4, y0 + hh * 0.70, 8, hh * 0.30 - 6); }
+        else { const L = (qtr ? 0.30 : 0.15) * hh, wd = qtr ? 4 : 2.5; x.fillRect(u - wd / 2, y0 + 6, wd, L); x.fillRect(u - wd / 2, y0 + hh - 6 - L, wd, L); }
+      }
+      // the numerals, carved into the middle band (a pale highlight under the dark cut reads as depth)
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.font = `600 ${Math.round(hh * 0.26)}px Georgia, "Times New Roman", serif`;
+      for (let k = 0; k <= 6; k++) { const u = k / 6 * W, hr = west ? 6 + k : 18 - k, t = ROMAN[hr % 12];
+        const ux = Math.min(W - 70, Math.max(70, u));
+        x.fillStyle = 'rgba(255,255,255,0.7)'; x.fillText(t, ux + 2, y0 + hh / 2 + 2); x.fillStyle = '#2a211b'; x.fillText(t, ux, y0 + hh / 2); }
+      // the rims: a dark inlaid fillet each side
+      x.fillStyle = '#5a4636'; x.fillRect(0, y0 + 1, W, 4); x.fillRect(0, y0 + hh - 5, W, 4);
+    }
+  });
+  face.wrapS = face.wrapT = THREE.ClampToEdgeWrapping; face.anisotropy = 16;
+  // the bowl: azimuth lines every 15 degrees (heavier at the cardinal points) and altitude rings every 10, rim to middle
+  const bowl = canvas(1024, 512, (x, w, h) => { x.fillStyle = '#ede8de'; x.fillRect(0, 0, w, h); clouding(x, w, h, 60); veins(x, w, h, 18, 0.25);
+    x.fillStyle = '#2a221c'; for (let k = 0; k < 24; k++) { const u = k / 24 * w, big = k % 6 === 0; x.fillRect(u - (big ? 3 : 1.5), 0, big ? 6 : 3, h * (big ? 1 : 0.88)); }
+    for (let k = 1; k < 9; k++) { const v = k / 9 * h; x.fillRect(0, v - 1.2, w, 2.4); }
+    x.fillStyle = '#5a4636'; x.fillRect(0, 0, w, 10); // the rim's fillet
+    x.font = '600 26px Georgia, serif'; x.textAlign = 'center'; x.fillStyle = '#2a221c'; for (let k = 0; k < 12; k++) x.fillText(String(k * 30), (k / 12 + 1 / 48) * w, 40); });
+  const plaque = (title, l1, l2) => canvas(512, 256, (x, w, h) => {
+    const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, '#7a5428'); g.addColorStop(1, '#4e3418'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    x.strokeStyle = '#c9a463'; x.lineWidth = 6; x.strokeRect(10, 10, w - 20, h - 20); x.lineWidth = 1.5; x.strokeRect(20, 20, w - 40, h - 40);
+    x.textAlign = 'center'; x.fillStyle = '#f0d9a2'; x.font = '600 40px Georgia, serif'; x.fillText(title, w / 2, 82);
+    x.font = 'italic 22px Georgia, serif'; x.fillText(l1, w / 2, 134); x.font = '20px Georgia, serif'; x.fillText(l2, w / 2, 178);
+    for (let i = 0; i < 900; i++) { x.fillStyle = `rgba(30,18,6,${rnd() * 0.18})`; x.fillRect(rnd() * w, rnd() * h, 2, 2); } });
+  // paving: big square sandstone flags, each a slightly different tone, with worn joints (two flags a tile)
+  const paving = canvas(512, 512, (x, w, h) => { x.fillStyle = '#7d6446'; x.fillRect(0, 0, w, h);
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const k = 0.88 + rnd() * 0.2, g = x.createLinearGradient(0, j * h / 2, w / 2, (j + 1) * h / 2);
+      g.addColorStop(0, `rgb(${Math.round(206 * k)},${Math.round(168 * k)},${Math.round(118 * k)})`); g.addColorStop(1, `rgb(${Math.round(192 * k)},${Math.round(154 * k)},${Math.round(106 * k)})`);
+      x.fillStyle = g; x.fillRect(i * w / 2 + 3, j * h / 2 + 3, w / 2 - 6, h / 2 - 6); }
+    clouding(x, w, h, 40); for (let i = 0; i < 5000; i++) { x.fillStyle = `rgba(${rnd() < 0.5 ? '0,0,0' : '255,255,255'},${rnd() * 0.09})`; x.fillRect(rnd() * w, rnd() * h, 1.5, 1.5); }
+    x.strokeStyle = 'rgba(70,50,30,0.35)'; x.lineWidth = 1; for (let i = 0; i < 10; i++) { x.beginPath(); let px = rnd() * w, py = rnd() * h; x.moveTo(px, py); for (let k = 0; k < 4; k++) { px += (rnd() - 0.5) * 50; py += (rnd() - 0.5) * 50; x.lineTo(px, py); } x.stroke(); } }); // hairline cracks
+  const bronze = (t) => S({ map: t, roughness: 0.45, metalness: 0.75 });
+  return (DMATS = {
+    veined: S({ map: veined, roughness: 0.32 }, 4),
+    face: S({ map: face, roughness: 0.36 }),
+    bowl: S({ map: bowl, roughness: 0.36 }),
+    iron: S({ color: 0x2a2826, roughness: 0.55, metalness: 0.7 }),
+    paving: S({ map: paving, bumpMap: paving, bumpScale: 0.4, roughness: 0.82 }, 2.4),
+    plaques: [
+      bronze(plaque('SAMRAT YANTRA', 'The supreme instrument: an equatorial sundial', `Its gnomon is set for latitude ${DIAL_LAT}° N; read the hour on the arcs`)),
+      bronze(plaque('KAPALA YANTRA', 'A bowl: the sky drawn inside out', 'The shadow of the crossed wires marks the sun')),
+      bronze(plaque('RAMA YANTRA', 'Twelve pillars round a pole', "The pole's shadow gives the sun's height and bearing")),
+    ],
+  });
+}
 function sundial(ctx, kit, K, M) {
   const [cx, cz] = DIAL, RY = Math.PI; // local +z points world -z (north): the stair climbs north
   const cs = Math.cos(RY), sn = Math.sin(RY), toW = (lx, lz) => [cx + lx * cs + lz * sn, cz - lx * sn + lz * cs];
   let lo = 1e9; for (let i = -4; i <= 4; i++) for (let j = -2; j <= 8; j++) lo = Math.min(lo, ctx.at(...toW(i * 9, j * 5)));
   const B = kit.building(cx, cz, RY, lo - 0.25), F = frame(B);
-  const stone = K.red, face = K.marbleWhite, trim = K.sandFine, ink = K.dark;
+  const D = dialMats(), stone = K.red, face = D.veined, trim = K.sandFine, ink = K.dark;
   const PH = 1.15; // plinth top
   // ---- the plinth: three broad steps all round ----
   const PX0 = -24, PX1 = 24, PZ0 = -6, PZ1 = 34;
   for (let k = 0; k < 3; k++) { const o = (2 - k) * 0.7, t = PH - (2 - k) * 0.38, w = PX1 - PX0 + o * 2, d = PZ1 - PZ0 + o * 2, mx = (PX0 + PX1) / 2, mz = (PZ0 + PZ1) / 2;
-    F.box(w, t + 1.5, d, k === 2 ? K.sand : stone, mx, t - (t + 1.5) / 2, mz); B.floor(mx, mz, w, d, 0, t); }
+    F.box(w, t + 1.5, d, k === 2 ? D.paving : stone, mx, t - (t + 1.5) / 2, mz); B.floor(mx, mz, w, d, 0, t); }
 
   // ---- the gnomon: a right-angled wall, its hypotenuse a stair toward the pole at PHI ----
-  const PHI = 38 * D2R, H = 17.5, L = H / Math.tan(PHI), TOP = 3.2, W = 3.4, z0 = 0; // rises from z0 to z0 + L
+  const PHI = DIAL_LAT * D2R, H = 17.5, L = H / Math.tan(PHI), TOP = 3.2, W = 3.4, z0 = 0; // rises from z0 to z0 + L
   const tri = new THREE.Shape([new THREE.Vector2(z0, 0), new THREE.Vector2(z0 + L, H), new THREE.Vector2(z0 + L + TOP, H), new THREE.Vector2(z0 + L + TOP, 0)]);
   const tg = new THREE.ExtrudeGeometry(tri, { depth: W, bevelEnabled: false }); // shape in (z, y), extruded along x
   F.geo(tg, stone, new THREE.Matrix4().makeBasis(V(0, 0, 1), V(0, 1, 0), V(-1, 0, 0)).setPosition(W / 2, PH, 0));
   // the treads: chunky marble-edged steps on the slope, low parapets each side
   const n = Math.round(H / 0.19), rise = H / n, go = L / n;
-  for (let i = 0; i < n; i++) F.box(W - 0.5, rise, go + 0.02, i % 2 ? trim : stone, 0, PH + rise * (i + 0.5), z0 + go * (i + 0.5));
+  for (let i = 0; i < n; i++) { F.box(W - 0.5, rise, go + 0.02, stone, 0, PH + rise * (i + 0.5), z0 + go * (i + 0.5));
+    F.box(W - 0.46, 0.05, 0.14, face, 0, PH + rise * (i + 1) - 0.02, z0 + go * i + 0.06); } // the nosing: a marble edge to every tread
   for (const sx of [-1, 1]) {
     F.bar(V(sx * (W / 2 - 0.12), PH + 0.45, z0), V(sx * (W / 2 - 0.12), PH + H + 0.45, z0 + L), 0.24, trim, 0.9);
     F.bar(V(sx * (W / 2 - 0.12), PH + H + 0.45, z0 + L), V(sx * (W / 2 - 0.12), PH + H + 0.45, z0 + L + TOP), 0.24, trim, 0.9);
@@ -205,13 +287,20 @@ function sundial(ctx, kit, K, M) {
   for (const sx of [-1, 1]) { B.ramp(sx * (W / 2 - 0.12), z0 + L / 2, 0.3, L, 0, PH + 1.0, PH + H + 1.0); B.solid(sx * (W / 2 - 0.12), z0 + L + TOP / 2, 0.3, TOP, 0, PH + H + 1); }
   B.solid(0, z0 + L + TOP - 0.12, TOP, 0.3, 0, PH + H + 1);
   // a small pavilion on the top, as the great dials have
-  B.chhatri(1.5, 2.3, trim, 0, PH + H, z0 + L + TOP / 2, { cols: 4, domeMat: face });
+  { const px = 0, pz = z0 + L + TOP / 2, y0 = PH + H, r = 1.35, h = 2.2;
+    F.box(2.9, 0.22, 2.9, trim, px, y0 + 0.11, pz).box(2.6, 0.08, 2.6, face, px, y0 + 0.26, pz); // a stepped base
+    B.chhatri(r, h, trim, px, y0 + 0.3, pz, { cols: 8, domeMat: face });
+    const top = y0 + 0.3 + h + r * 0.16 + r * 0.85 * 1.05;
+    F.lathe([[0.001, 0], [0.24, 0.02], [0.26, 0.1], [0.14, 0.2], [0.2, 0.34], [0.22, 0.46], [0.1, 0.6], [0.06, 0.72], [0.035, 1.05], [0.07, 1.12], [0.001, 1.25]], K.brass, px, top - 0.05, pz, 16); // the finial: a brass kalash
+    for (let k = 0; k < 8; k++) { const ang = k / 8 * Math.PI * 2 + Math.PI / 8; F.box(0.22, 0.12, 0.22, trim, px + Math.cos(ang) * r * 0.8, y0 + 0.3 + h - 0.12, pz + Math.sin(ang) * r * 0.8, -ang); } // column capitals
+  }
 
   // ---- the quadrants: arcs of radius R in the equatorial plane, centred on a point C of the gnomon's edge ----
   const e = V(0, Math.sin(PHI), Math.cos(PHI)), u = V(0, Math.cos(PHI), -Math.sin(PHI)); // along the edge; up-and-south in the equatorial plane
-  const R = 13.5, BW = 3.0, yc = R * Math.cos(PHI) + 0.6, C = V(0, PH + yc, z0 + yc / Math.tan(PHI));
+  // centred on the line the shadow is cast from: the top outer edge of the stair's parapet, 0.9 m above the slope
+  const R = 13.5, BW = 3.0, yc = R * Math.cos(PHI) + 0.6, C = V(0, PH + yc + 0.9, z0 + yc / Math.tan(PHI));
   const NA = 36;
-  const faceG = [], wallG = [];
+  const faceG = [], faceU = [], wallG = [];
   const quad = (arr, a, b, c, d) => arr.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z, a.x, a.y, a.z, c.x, c.y, c.z, d.x, d.y, d.z);
   for (const sx of [-1, 1]) {
     // the arc starts at the gnomon's side wall (th = pi/2, below C) and sweeps out to level with C (th = 0)
@@ -222,6 +311,9 @@ function sundial(ctx, kit, K, M) {
       const g = (p) => V(p.x, PH, p.z);
       // the graduated face (concave, toward C), then the masonry under it down to the plinth
       if (sx > 0) quad(faceG, a, b, c, d); else quad(faceG, a, d, c, b);
+      { const uA = i / NA, uB = (i + 1) / NA, uv = (u, k) => [u, (sx > 0 ? 1 : 0.5) - (k + 0.5) * 0.5]; // u along the arc; the west face is the canvas's top half (v from 1 down to 0.5)
+        const A2 = uv(uA, -0.5), B2 = uv(uB, -0.5), C2 = uv(uB, 0.5), D2 = uv(uA, 0.5);
+        for (const q of sx > 0 ? [A2, B2, C2, A2, C2, D2] : [A2, D2, C2, A2, C2, B2]) faceU.push(q[0], q[1]); }
       const A = g(a), Bq = g(b), Cq = g(c), D = g(d);
       if (sx > 0) { quad(wallG, A, Bq, b, a); quad(wallG, D, d, c, Cq); } else { quad(wallG, A, a, b, Bq); quad(wallG, D, Cq, c, d); }
       if (i === 0) { if (sx > 0) quad(wallG, A, a, d, D); else quad(wallG, A, D, d, a); }
@@ -231,34 +323,19 @@ function sundial(ctx, kit, K, M) {
     }
     // the outer end, level with C: a plain upright face
     { const a = P(0, -BW / 2), d = P(0, BW / 2); const A = V(a.x, PH, a.z), D = V(d.x, PH, d.z); if (sx > 0) quad(wallG, A, a, d, D); else quad(wallG, A, D, d, a); }
-    // hour lines across the face every 15 degrees (an hour), quarters, and five-minute ticks along each rim
-    const rB = new THREE.Matrix4();
-    for (let m = 0; m <= 72; m++) {
-      const th = Math.PI / 2 * m / 72, hour = m % 12 === 0, qtr = m % 3 === 0;
-      const p = P(th, 0);
-      const nrm = V(-sx * Math.cos(th), 0, 0).addScaledVector(u, Math.sin(th)).normalize(); // toward C
-      const tan = nrm.clone().cross(e).normalize();
-      const len = hour ? BW : qtr ? 0.9 : 0.45, wid = hour ? 0.07 : 0.04;
-      for (const side of hour ? [0] : [-1, 1]) {
-        const q = p.clone().addScaledVector(e, side * (BW / 2 - len / 2)).addScaledVector(nrm, 0.012);
-        rB.makeBasis(tan, nrm, e).setPosition(q);
-        F.geo(new THREE.BoxGeometry(wid, 0.01, len), ink, rB.clone());
-      }
-    }
     // a marble coping along both rims of the face
     for (let i = 0; i < NA; i++) { const t0 = Math.PI / 2 * i / NA, t1 = Math.PI / 2 * (i + 1) / NA;
       for (const k of [-1, 1]) F.bar(P(t0, k * (BW / 2 + 0.1)).add(V(0, 0.05, 0)), P(t1, k * (BW / 2 + 0.1)).add(V(0, 0.05, 0)), 0.2, trim, 0.3); }
   }
-  const mk = (arr) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); g.computeVertexNormals(); return g; };
-  F.geo(mk(faceG), face).geo(mk(wallG), stone);
+  const mk = (arr, uv) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.computeVertexNormals(); return g; };
+  F.geo(mk(faceG, faceU), D.face).geo(mk(wallG), stone);
 
   // ---- a hemispherical bowl on a drum, with two cross-wires and a ring where they meet (east side) ----
   { const bx = -19, bz = 4, Rb = 3.6, rim = 1.4;
     F.cyl(Rb + 0.5, Rb + 0.6, rim, stone, bx, PH + rim / 2, bz, 32, true); // the drum, open at the top
     F.lathe([[Rb + 0.6, rim], [Rb + 0.6, rim + 0.14], [Rb - 0.05, rim + 0.14], [Rb - 0.05, rim + 0.02]], trim, bx, PH, bz, 40); // its coping
     const prof = []; for (let k = 12; k >= 0; k--) { const a = k / 12 * Math.PI / 2; prof.push([Math.sin(a) * Rb, -Math.cos(a) * Rb * 0.32]); } // rim to middle: faces up, into the bowl
-    F.geo(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(Math.max(r, 1e-4), y)), 40), face, M4(bx, PH + rim + 0.02, bz)); // a shallow dish, read from above
-    for (let k = 0; k < 24; k++) { const a = k / 24 * Math.PI * 2; F.box(0.03, 0.01, 0.6, ink, bx + Math.cos(a) * (Rb - 0.4), PH + rim + 0.03 - 0.02, bz + Math.sin(a) * (Rb - 0.4), -a + Math.PI / 2); }
+    F.geo(new THREE.LatheGeometry(prof.map(([r, y]) => new THREE.Vector2(Math.max(r, 1e-4), y)), 48), D.bowl, M4(bx, PH + rim + 0.02, bz)); // a shallow dish, read from above, graduated in azimuth and altitude
     for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; F.box(0.22, 1.4, 0.22, trim, bx + Math.cos(a) * (Rb + 0.35), PH + rim + 0.7, bz + Math.sin(a) * (Rb + 0.35)); }
     const wy = PH + rim + 1.3;
     F.tube(V(bx - Rb - 0.35, wy, bz), V(bx + Rb + 0.35, wy, bz), 0.012, K.steel, 4).tube(V(bx, wy, bz - Rb - 0.35), V(bx, wy, bz + Rb + 0.35), 0.012, K.steel, 4);
@@ -274,7 +351,66 @@ function sundial(ctx, kit, K, M) {
     F.cyl(0.14, 0.18, hp + 0.6, K.steel, rx, PH + 0.3 + (hp + 0.6) / 2, rz, 10).cyl(0.4, 0.45, 0.25, trim, rx, PH + 0.42, rz, 16);
     B.solid(rx, rz, 0.5, 0.5, 0, PH + hp + 1); }
   // ---- low lamps at the plinth's corners, for night ----
-  for (const [lx, lz] of [[PX0 + 1, PZ0 + 1], [PX1 - 1, PZ0 + 1], [PX0 + 1, PZ1 - 1], [PX1 - 1, PZ1 - 1]]) { F.box(0.4, 0.7, 0.4, trim, lx, PH + 0.35, lz); B.light(lx, PH + 0.85, lz, 0xffc890, 30, 0, 26, 0.14); }
+  // low lamps at the plinth's corners: a carved post with a lantern on it, lit at night
+  const lantern = (lx, ly, lz, s = 1) => { F.cyl(0.2 * s, 0.26 * s, 0.14 * s, trim, lx, ly + 0.07 * s, lz, 8).cyl(0.11 * s, 0.14 * s, 0.7 * s, trim, lx, ly + 0.49 * s, lz, 8).cyl(0.2 * s, 0.16 * s, 0.08 * s, trim, lx, ly + 0.88 * s, lz, 8);
+    F.box(0.22 * s, 0.3 * s, 0.22 * s, M.amber, lx, ly + 1.07 * s, lz); for (const [ox, oz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) F.box(0.03 * s, 0.34 * s, 0.03 * s, D.iron, lx + ox * 0.12 * s, ly + 1.07 * s, lz + oz * 0.12 * s);
+    F.cyl(0.02, 0.2 * s, 0.14 * s, D.iron, lx, ly + 1.29 * s, lz, 4, false, 0, 0, Math.PI / 4); };
+  for (const [lx, lz] of [[PX0 + 1, PZ0 + 1], [PX1 - 1, PZ0 + 1], [PX0 + 1, PZ1 - 1], [PX1 - 1, PZ1 - 1]]) { lantern(lx, PH, lz); B.light(lx, PH + 1.1, lz, 0xffc890, 30, 0, 26, 0); B.solid(lx, lz, 0.5, 0.5, 0, PH + 1.4); }
+
+  // ---- carving and trim ----
+  // blind arched niches down both sides of the gnomon, framed in dressed stone, as on the great dials
+  const arch = (w, h, r) => { const sh = new THREE.Shape(); sh.moveTo(-w / 2, 0); sh.lineTo(w / 2, 0); sh.lineTo(w / 2, h - r); sh.absarc(0, h - r, w / 2, 0, Math.PI, false); sh.lineTo(-w / 2, 0); return sh; };
+  for (const sx of [-1, 1]) for (const zc of [5.2, 9.2, 13.2, 17.2, 21.2]) {
+    const hMax = (zc - 1.1 - z0) * Math.tan(PHI) - 1.4; if (hMax < 1.6) continue;
+    const h = Math.min(hMax, 7.5), w = 2.0, y0 = PH + 0.7;
+    const outer = arch(w + 0.5, h + 0.25, (w + 0.5) / 2); outer.holes.push(arch(w, h, w / 2));
+    const fr = new THREE.ExtrudeGeometry(outer, { depth: 0.1, bevelEnabled: false, curveSegments: 8 }), ni = new THREE.ShapeGeometry(arch(w, h, w / 2), 8);
+    const m = new THREE.Matrix4().makeBasis(V(0, 0, sx), V(0, 1, 0), V(sx, 0, 0)).setPosition(sx * (W / 2), y0, zc);
+    F.geo(fr, trim, m).geo(ni, ink, m.clone().multiply(new THREE.Matrix4().makeTranslation(0, 0, 0.012)));
+    F.box(0.14, 0.12, w + 0.7, trim, sx * (W / 2 + 0.07), y0 - 0.06, zc); // its sill
+  }
+  // a moulded base round the gnomon, and a roll moulding round the plinth's top edge
+  for (const sx of [-1, 1]) F.box(0.18, 0.34, L + TOP + 0.2, trim, sx * (W / 2 + 0.09), PH + 0.17, z0 + (L + TOP) / 2 - 0.1).box(0.08, 0.08, L + TOP + 0.2, face, sx * (W / 2 + 0.2), PH + 0.36, z0 + (L + TOP) / 2 - 0.1);
+  F.box(W + 0.36, 0.34, 0.18, trim, 0, PH + 0.17, z0 + L + TOP + 0.09);
+  for (const [ax, az, bx2, bz2] of [[PX0, PZ0, PX1, PZ0], [PX0, PZ1, PX1, PZ1], [PX0, PZ0, PX0, PZ1], [PX1, PZ0, PX1, PZ1]]) F.bar(V(ax, PH - 0.05, az), V(bx2, PH - 0.05, bz2), 0.24, trim, 0.14);
+  // a projecting cornice (chhajja) on carved brackets round the top platform
+  for (const sx of [-1, 1]) { F.box(0.55, 0.16, TOP + 0.55, trim, sx * (W / 2 + 0.24), PH + H - 0.08, z0 + L + TOP / 2 + 0.1);
+    for (let k = 0; k < 4; k++) { const bz3 = z0 + L + 0.35 + k * (TOP - 0.5) / 3; F.box(0.36, 0.14, 0.16, trim, sx * (W / 2 + 0.18), PH + H - 0.23, bz3).box(0.2, 0.2, 0.14, trim, sx * (W / 2 + 0.1), PH + H - 0.4, bz3); } }
+  F.box(W + 1.0, 0.16, 0.55, trim, 0, PH + H - 0.08, z0 + L + TOP + 0.24);
+  // iron handrails on brackets inside both parapets, all the way up and round the top
+  for (const sx of [-1, 1]) {
+    const x = sx * (W / 2 - 0.42), yr = 0.95;
+    F.tube(V(x, PH + yr, z0 - 0.3), V(x, PH + H + yr, z0 + L), 0.035, D.iron, 8).tube(V(x, PH + H + yr, z0 + L), V(x, PH + H + yr, z0 + L + TOP - 0.45), 0.035, D.iron, 8);
+    for (let k = 0; k <= 8; k++) { const t = k / 8, zz = z0 + L * t, yy = PH + H * t + yr; F.tube(V(x, yy, zz), V(sx * (W / 2 - 0.24), yy - 0.08, zz), 0.02, D.iron, 5); }
+    // a newel at the foot: a short pillar with a ball
+    F.box(0.34, 1.1, 0.34, trim, sx * (W / 2 - 0.12), PH + 0.55, z0 - 0.35).geo(new THREE.SphereGeometry(0.16, 12, 8), face, M4(sx * (W / 2 - 0.12), PH + 1.26, z0 - 0.35));
+    B.solid(sx * (W / 2 - 0.12), z0 - 0.35, 0.34, 0.34, 0, PH + 1.3);
+  }
+
+  // ---- bronze plaques on stone lecterns, at the foot of each instrument ----
+  const lectern = (lx, lz, ry, mat) => { const G = F.sub(lx, PH, lz, ry);
+    G.box(0.55, 0.85, 0.4, trim, 0, 0.425, 0).box(0.72, 0.1, 0.56, trim, 0, 0.05, 0);
+    G.box(0.86, 0.1, 0.6, trim, 0, 0.92, 0.02, 0, -0.5);
+    G.geo(new THREE.PlaneGeometry(0.76, 0.38), mat, M4(0, 0.972, -0.008, 0, -0.5 - Math.PI / 2, Math.PI)); // on the slab's top, reading from the south
+    B.solid(lx, lz, 0.6, 0.5, ry, PH + 1); };
+  lectern(2.6, -3.4, 0, D.plaques[0]);
+  lectern(-19, -1.2, 0, D.plaques[1]);
+  lectern(19, -1.6, 0, D.plaques[2]);
+
+  // ---- a paved way from the landing ground to the plinth's front steps, with lanterns along it ----
+  { const toL = (wx, wz) => [cx - wx, cz - wz]; // world to this building's frame (it is turned half round)
+    const way = [toW(0, PZ0 - 2.2), toW(0, PZ0 - 9)]; const goal = [0, 0];
+    { const [sx0, sz0] = way[1], dx = goal[0] - sx0, dz = goal[1] - sz0, dl = Math.hypot(dx, dz); for (let k = 1; k <= 6; k++) way.push([sx0 + dx / dl * k * 11, sz0 + dz / dl * k * 11]); }
+    let side = 1, run = 0;
+    { const [kx, kz] = toL(...way[1]), gy = ctx.at(...way[1]) - B.y; F.box(2.6, 0.6, 2.6, D.paving, kx, gy - 0.28, kz); } // the corner where the way turns
+    for (let i = 0; i < way.length - 1; i++) {
+      const [ax, az] = toL(...way[i]), [bx2, bz2] = toL(...way[i + 1]), dl = Math.hypot(bx2 - ax, bz2 - az), ang = Math.atan2(bx2 - ax, bz2 - az), nseg = Math.ceil(dl / 1.2);
+      for (let k = 0; k < nseg; k++) { const t = (k + 0.5) / nseg, lx = ax + (bx2 - ax) * t, lz = az + (bz2 - az) * t, gy = ctx.at(...toW(lx, lz)) - B.y;
+        F.box(2.2, 0.6, dl / nseg + 0.02, D.paving, lx, gy - 0.28, lz, ang); // flags, their tops just proud of the ice
+        for (const s2 of [-1, 1]) F.box(0.2, 0.6, dl / nseg, stone, lx + Math.cos(ang) * s2 * 1.2, gy - 0.26, lz - Math.sin(ang) * s2 * 1.2, ang);
+        run += dl / nseg; if (run > 10 && i > 0) { run = 0; side = -side; const qx = lx + Math.cos(ang) * side * 1.8, qz = lz - Math.sin(ang) * side * 1.8; lantern(qx, ctx.at(...toW(qx, qz)) - B.y - 0.05, qz, 0.85); B.solid(qx, qz, 0.4, 0.4, 0, ctx.at(...toW(qx, qz)) - B.y + 1.2); } }
+    }
+  }
   for (const [lx, lz, r] of [[0, 4, 16], [0, 24, 16], [-19, 4, 5], [19, 4, 5]]) { const [wx, wz] = toW(lx, lz); ctx.colliders.push({ x: wx, z: wz, r, top: B.y + PH + 3, wall: false, walk: false }); }
   B.done();
 }
