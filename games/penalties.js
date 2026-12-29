@@ -18,6 +18,7 @@ import { GRAND, GROUND, A_BY } from '../fields.js';
 import { records } from './records.js';
 import { makeSound, tutorial } from './kit.js';
 import { makePerson, pose, KITS } from './people.js';
+import { ach } from '../achievements.js';
 
 const [BX, BZ] = GRAND, RY = Math.atan2(GROUND[0] - BX, GROUND[1] - BZ);
 const GOAL_X = 52.5, POST = 3.72, BAR = 2.44, SPOT = GOAL_X - 11, R = 0.11, G = 9.81, TURF = 0.16, KICKS = 5;
@@ -306,7 +307,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
   function endShootout() {
     st.over = true; K.phase = 'over'; reticle.visible = false;
     const better = records.finishPens({ goals: st.goals, taken: st.taken, streak: st.streak });
-    if (st.goals >= 8) onTask('pens8'); onTask('pens'); // pens: any shootout taken to the end (for missions)
+    if (st.goals >= 8) onTask('pens8'); if (st.goals >= 10) ach('tenpens'); onTask('pens'); // pens: any shootout taken to the end (for missions)
     $('.ck-end').hidden = false; $('.pn-end-t').textContent = `${st.goals} from ${st.taken}`;
     $('.pn-end-s').textContent = `longest run of goals ${st.streak}${better ? ' · your best shootout' : ` · best ${records.pensBest.goals}`}`;
   }

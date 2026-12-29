@@ -2,6 +2,8 @@
 //
 // Tasks: things to do on every world and between them, ticked off as you do them and kept in this browser. J opens
 // the journal. Places are ticked by walking into them; the games and quizzes tick their own.
+import { ach, add } from './achievements.js';
+
 const TASKS = [
   ['technova', 'Technova', [
     ['visit:The Workshop', 'Walk into the Workshop'], ['visit:Antenna mast', 'Find the antenna mast'], ['visit:The Foundry', 'Visit the Foundry'],
@@ -31,7 +33,7 @@ const save = (k, v) => { try { localStorage.setItem('viyat-tasks-' + k, JSON.str
 export function createTasks({ toast }) {
   const done = new Set(load('done', [])), worlds = new Set(load('worlds', []));
   let right = load('right', 0);
-  const hear = []; let section = null; // hear: whatever wants every report (missions.js); section: drawn above the tasks
+  const hear = []; let section = null, foot = null; // hear: whatever wants every report (missions.js); section: drawn above the tasks
   const el = document.createElement('aside'); el.id = 'journal'; el.hidden = true; el.setAttribute('aria-label', 'Tasks');
   document.body.append(el);
   function draw() {
@@ -49,22 +51,23 @@ export function createTasks({ toast }) {
         if (id === 'worlds' && !done.has(id)) li.textContent += ` (${worlds.size}/4)`; if (id === 'trivia10' && !done.has(id)) li.textContent += ` (${Math.min(right, 10)}/10)`; ul.append(li); }
       el.append(ul);
     }
+    if (foot) foot(el); // the achievements (achievements.js)
     const tip = document.createElement('p'); tip.className = 'mono dim small'; tip.innerHTML = '<span class="kb-only">R at a place: its game or quiz.</span><span class="tc-only">At a place, the amber button plays its game or quiz.</span> Places tick themselves when you walk in.'; el.append(tip);
     if (done.size === ALL.length) { const p = document.createElement('p'); p.className = 'serif jn-all'; p.textContent = 'Everything done. Keshav Laddha thanks you for exploring Viyat.'; el.append(p); }
   }
   function tick(id) {
     for (const f of hear) f(id); // every report, even of a task done before (a mission may want it again)
     if (!NAME[id] || done.has(id)) return; done.add(id); save('done', [...done]);
-    toast(`Task done · ${NAME[id]} (${done.size}/${ALL.length})`, { keep: true, ms: 3600 });
+    toast(`Task done · ${NAME[id]} (${done.size}/${ALL.length})`, { keep: true, ms: 3600 }); if (done.size === ALL.length) ach('all');
     if (!el.hidden) draw();
   }
   function toggle(on = el.hidden) { el.hidden = !on; if (on) draw(); }
   return {
     tick, toggle,
-    on(f) { hear.push(f); }, set section(f) { section = f; }, redraw() { if (!el.hidden) draw(); },
+    on(f) { hear.push(f); }, set section(f) { section = f; }, set foot(f) { foot = f; }, redraw() { if (!el.hidden) draw(); },
     visit(name) { if (/ford/i.test(name)) tick('ford'); tick('visit:' + name); },
     arrive(key) { if (!['technova', 'ekatva', 'arena', 'cosmos'].includes(key) || worlds.has(key)) return; worlds.add(key); save('worlds', [...worlds]); if (worlds.size >= 4) tick('worlds'); if (!el.hidden) draw(); },
-    right() { right++; save('right', right); if (right >= 10) tick('trivia10'); },
+    right() { right++; save('right', right); add('quiz'); if (right >= 10) tick('trivia10'); },
     get open() { return !el.hidden; },
   };
 }

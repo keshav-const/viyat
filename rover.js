@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { MAT, makeMaterials, Builder, label } from './parts.js';
+import { ach } from './achievements.js';
 
 const WHEEL_R = 0.5;
 // x (side), z (along; forward is -Z), steering share (front +, rear −: four-wheel steering)
@@ -493,7 +494,7 @@ export function createRoverSim(env) {
       if (s.air) {
         s.vy -= G * dt; s.pos.y += s.vy * dt;
         const onWater = s.depth > 1.1 && env.water - 0.45 > gy;
-        if (onWater && s.pos.y <= env.water - 0.45) { s.air = false; s.float = true; s.vy *= 0.3; s.splash = 6 + Math.abs(s.speed); s.bump = 0.5; say('Splashdown · afloat'); }
+        if (onWater && s.pos.y <= env.water - 0.45) { s.air = false; s.float = true; s.vy *= 0.3; s.splash = 6 + Math.abs(s.speed); s.bump = 0.5; say('Splashdown · afloat'); ach('splash'); }
         else if (s.pos.y <= gy) { s.pos.y = gy; s.bump = Math.min(0.8, -s.vy * 0.06); s.vy = 0; s.air = false; }
       } else {
         const cap = Math.abs(s.speed) * 0.45 + 0.5, vyG = THREE.MathUtils.clamp((gy - s.pos.y) / dt, -cap, cap);

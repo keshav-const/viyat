@@ -16,6 +16,7 @@ import { ATMO, installAtmosphere } from './atmosphere.js';
 import { motes as fxMotes, flames, plume, lightLevel } from './fx.js';
 import { livePlace } from './content.js';
 import { computeBoundsTree, disposeBoundsTree, acceleratedRaycast } from 'three-mesh-bvh';
+import { ach } from './achievements.js';
 // fast raycasts against the buildings' real geometry (the third-person camera stops in front of walls)
 THREE.BufferGeometry.prototype.computeBoundsTree = computeBoundsTree; THREE.BufferGeometry.prototype.disposeBoundsTree = disposeBoundsTree; THREE.Mesh.prototype.raycast = acceleratedRaycast;
 let skyList = null; const skyDiscs = [], _kd = new THREE.Vector3(), _kl = new THREE.Vector3(), _km = new THREE.Matrix4();
@@ -1219,7 +1220,7 @@ export function createSurface(renderer, key, opts = {}) {
         else if (st.jPress && !st.jetArm) st.jetArm = true; // a second press, in the air
         const jetOn = !st.onGround && st.jetArm && input.jump && st.fuel > 0 && !swim;
         st.jet += ((jetOn ? 1 : 0) - st.jet) * (1 - Math.exp(-dt * (jetOn ? 10 : 6)));
-        if (jetOn) { st.fuel = Math.max(0, st.fuel - dt * 0.28); st.vel.y = Math.min(4.2, st.vel.y + g * 1.3 * dt); st.vel.x = THREE.MathUtils.lerp(st.vel.x, mv.x * top * 0.9, 1 - Math.exp(-dt * 2.2)); st.vel.z = THREE.MathUtils.lerp(st.vel.z, mv.z * top * 0.9, 1 - Math.exp(-dt * 2.2)); }
+        if (jetOn) { if (st.fuel > 0 && st.fuel - dt * 0.28 <= 0) ach('fumes'); st.fuel = Math.max(0, st.fuel - dt * 0.28); st.vel.y = Math.min(4.2, st.vel.y + g * 1.3 * dt); st.vel.x = THREE.MathUtils.lerp(st.vel.x, mv.x * top * 0.9, 1 - Math.exp(-dt * 2.2)); st.vel.z = THREE.MathUtils.lerp(st.vel.z, mv.z * top * 0.9, 1 - Math.exp(-dt * 2.2)); }
         st.vel.y -= g * dt;
         st.vel.x += windNow.x * W.drag * 0.05 * dt; st.vel.z += windNow.z * W.drag * 0.05 * dt;
         const yBefore = st.pos.y; // floors are judged from here: a fast fall must not pass through a floor in one frame

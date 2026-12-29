@@ -25,6 +25,7 @@ import { skyNow, moonTonight, skyTonight, meteorActivity, createMeteors } from '
 import { createStarMap } from './starmap.js';
 import { createPhoto } from './photo.js';
 import { createMissions } from './missions.js';
+import { installAchievements, ach, add } from './achievements.js';
 
 const Q = new URLSearchParams(location.search);
 const KM = 6; // display km per world unit (distances are compressed)
@@ -137,6 +138,7 @@ const games = createGames({ toast });
 // missions (missions.js): a story a world, told by Luna; the reward stripe goes on the suit's accent colour
 const wearStripe = (c) => { const a = WORLD.surface && WORLD.surface.astro; if (a && a.accent) a.accent.color.set(c || 0xc8372a); };
 const missions = createMissions({ toast, tasks: games.tasks, padOf: games.padOf, wear: wearStripe });
+const achieve = installAchievements({ toast, tasks: games.tasks }); const toured = new Set(); // toured: worlds landed on since the page loaded
 const maker = installMaker({ sky, toast, onCredits: () => games.tasks.tick('credits') });
 
 // ---------- planet maps: each surface is rendered once into cube maps, then only sampled ----------
@@ -458,7 +460,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyH' && !e.repeat) s.lights(); // helmet lamp level, or the rover's beam
     if (e.code === 'KeyQ' && !e.repeat) s.scan(); // read what is in the middle of the view, ping the places round you
     if (e.code === 'KeyZ' && !e.repeat && s.wave()) missions.event('wave', { at: s.st.poi && s.st.poi.name });
-    if (e.code === 'KeyG' && !e.repeat) { const n = s.beacons.length; s.beacon(); if (s.beacons.length > n) missions.event('beacon', { at: s.st.poi && s.st.poi.name }); } // plant a beacon, or pick up the one you stand at
+    if (e.code === 'KeyG' && !e.repeat) { const n = s.beacons.length; s.beacon(); if (s.beacons.length > n) { missions.event('beacon', { at: s.st.poi && s.st.poi.name }); add('beacons'); } } // plant a beacon, or pick up the one you stand at
     if (e.code === 'KeyO' && !e.repeat) { document.body.classList.toggle('photo'); if (document.body.classList.contains('photo')) toast(document.body.classList.contains('touch') ? 'Photo mode · Save photo, or Leave' : 'Photo mode · O or Esc to leave', { keep: true, ms: 2200 }); } // photo mode: only the picture
     if (e.code === 'Escape' && document.body.classList.contains('photo')) document.body.classList.remove('photo');
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && document.body.classList.contains('photo')) { photo.save(); return; } // save the picture
@@ -1178,7 +1180,7 @@ function updatePlanetCard() {
   const landed = s.st.phase === 'walk' || s.st.phase === 'drive' || (s.st.phase === 'pilot' && s.st.lander && s.st.lander.landed);
   if (!pc.shown && landed && !WORLD.busy && !s.loading) { // once the ground has streamed in and the fade is over
     const b = BODIES.find((x) => x.key === s.key) || (WORLD.site && WORLD.site.body); if (!b) return;
-    pc.shown = true; pc.t = performance.now(); games.tasks.arrive(b.key); missions.arrive(b.key);
+    pc.shown = true; pc.t = performance.now(); games.tasks.arrive(b.key); missions.arrive(b.key); toured.add(b.key); if (toured.size >= 4) ach('tour');
     const [title, text] = INFO[b.key](), deg = (r) => `${Math.round(Math.abs(r) * 180 / Math.PI)}°`, min = (sec) => sec >= 7200 ? `${+(sec / 3600).toFixed(1)} h` : `${Math.round(sec / 60)} min`;
     setText(document.getElementById('pc-k'), `Arrived · ${b.what}`);
     setText(document.getElementById('pc-t'), title);
@@ -1608,6 +1610,7 @@ function photoTaken(I) {
   s.camera.updateMatrixWorld(); // within the frame, edge to edge (a wide screen sees further to the sides than up and down)
   const inView = (s.sky || []).filter((b) => { if (!b.moon || b.other || b.dir[1] <= 0) return false; _cf.set(...b.dir).add(s.camera.position).project(s.camera); return _cf.z < 1 && Math.abs(_cf.x) < 1.02 && Math.abs(_cf.y) < 1.02; }).map((b) => b.name);
   missions.event('photo', { at: s.st.poi && s.st.poi.name, near: nearP, night: s.night > 0.3, moons: inView });
+  if (s.night > 0.3) ach('night'); if (inView.length >= 2) ach('moons');
 }
 if (Q.has('shot')) window.viyatPhoto = photo; // test aid
 if (Q.has('shot')) window.__dbg = { sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, moons, camera, ship, flight, get world() { return WORLD; }, missions, games, get pipe() { return pipeline(); }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
@@ -1687,6 +1690,7 @@ function frame(now) {
     s.update(dt, games.active ? games.idle : { fwd: cl(k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - touchAxes.y - padAxes.y), side: cl(k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touchAxes.x + padAxes.x), turn: cl(k('KeyD') - k('KeyA') + touchAxes.x + padAxes.x), strafe: k('ArrowRight') - k('ArrowLeft'),
       up: keys.has('Space'), down: shift, run: shift, jump: keys.has('Space'), boost: keys.has('KeyR'), dragging: drag.on });
     games.frame(dt, s); // a game in play has the camera
+    achieve.frame(s);
     if (s.st.done && !WORLD.busy) leaveSurface();
     updateWorldHUD();
   } else if (WORLD.mode === 'interior') {

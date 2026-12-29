@@ -7,6 +7,7 @@
 // a title and a suit stripe, kept in this browser.
 import * as THREE from 'three';
 import { RIVER, FORDS } from './fields.js';
+import { ach } from './achievements.js';
 
 const near = (n) => (e) => e.at === n || e.near === n; // standing at a place, or (for photos) close to it
 const M = [
@@ -120,7 +121,7 @@ body.seated .play-btn { display: none !important; }`;
   function advance() {
     const m = cur(); S.step++; hinted = -1;
     if (S.step >= m.steps.length) {
-      if (!S.done.includes(m.id)) S.done.push(m.id); S.active = null; S.step = 0; S.wear = m.stripe; save(); wear(S.wear);
+      if (!S.done.includes(m.id)) S.done.push(m.id); if (S.done.length >= M.length) ach('missions'); S.active = null; S.step = 0; S.wear = m.stripe; save(); wear(S.wear);
       toast(`Mission complete · ${m.name} · title: ${m.title}`, { keep: true, ms: 5200 }); speak('Luna · mission complete', m.end, [], 10000);
     } else { save(); const st = m.steps[S.step]; toast(`Done · ${txt(m.steps[S.step - 1])}`, { ms: 2600 }); speak(`Luna · ${m.name} · ${S.step + 1} of ${m.steps.length}`, st.luna); lastAt = undefined; }
     tasks.redraw();

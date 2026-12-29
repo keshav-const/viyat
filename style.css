@@ -533,3 +533,9 @@ body.photo #mis-line, body.photo #mis-say, body.playing #mis-line, body.playing 
 #journal .ms-sw button.on { outline: 1px solid var(--ink); outline-offset: 2px; }
 body:has(#scan-card:not([hidden])) #mis-say { right: 376px; } /* beside a scan's readout, not over it */
 @media (max-width: 1100px) { body:has(#scan-card:not([hidden])) #mis-say { right: 16px; bottom: 360px; } }
+/* achievements, at the foot of the journal: the badge's name over what earns it */
+#journal .ach-list li { display: grid; gap: 1px; }
+#journal .ach-list li b { font-weight: 500; color: var(--dim); }
+#journal .ach-list li span { font-size: 13px; }
+#journal .ach-list li.done b { color: var(--amber); }
+#journal .ach-list li::before { border-radius: 50%; }

@@ -14,6 +14,7 @@ import { GROUND, A_GY } from '../fields.js';
 import { records } from './records.js';
 import { makeSound, tutorial } from './kit.js';
 import { makePerson, pose, KITS } from './people.js';
+import { ach } from '../achievements.js';
 
 const [GX, GZ] = GROUND;
 const OVERS = 2, WICKETS = 3, BALLS = OVERS * 6;
@@ -129,7 +130,7 @@ export function createCricket({ toast, onTask = () => {} }) {
     if (kind === 'wide') { st.runs += 1; st.extras += 1; st.over.push('wd'); flash('Wide'); publish('WIDE'); return; }
     st.balls++;
     if (kind === 'bowled' || kind === 'caught') { st.wkts++; st.lastWkt = st.runs; st.over.push('W'); flash(kind === 'bowled' ? 'Bowled!' : 'Caught!', 'out'); sound('wicket'); dispatchEvent(new CustomEvent('viyat-cheer', { detail: { k: 0.7 } })); publish(kind.toUpperCase()); }
-    else { st.runs += runs; if (runs === 6) { st.sixes++; onTask('six'); } if (runs === 4) st.fours++; st.over.push(runs ? String(runs) : '·');
+    else { st.runs += runs; if (runs === 6) { st.sixes++; onTask('six'); if (st.sixes === 3) ach('sixes'); } if (runs === 4) st.fours++; st.over.push(runs ? String(runs) : '·');
       flash(runs === 6 ? 'Six!' : runs === 4 ? 'Four!' : runs ? `${runs} run${runs > 1 ? 's' : ''}` : kind === 'beaten' ? 'Beaten' : 'Dot ball', runs >= 4 ? 'big' : '');
       if (runs >= 4) { sound('cheer'); dispatchEvent(new CustomEvent('viyat-cheer', { detail: { k: runs === 6 ? 1 : 0.8 } })); } publish(runs === 6 ? 'SIX' : runs === 4 ? 'FOUR' : String(runs)); }
     if (st.balls % 6 === 0 && st.balls < BALLS) setTimeout(() => { if (st) st.over = []; drawHud(); }, 1600);
@@ -377,7 +378,7 @@ export function createCricket({ toast, onTask = () => {} }) {
   }
   function endInnings() {
     st.over_ = true; B.phase = 'over'; ball.visible = false; aimLine.visible = false;
-    onTask('bat'); if (st.runs >= 30) onTask('thirty');
+    onTask('bat'); if (st.runs >= 30) onTask('thirty'); if (st.runs >= 50) ach('fifty');
     const e = $('.ck-end'); e.hidden = false;
     $('.ck-end-t').textContent = `${st.runs} for ${st.wkts}`;
     const best = records.best(), beat = !best || st.runs > best.runs;

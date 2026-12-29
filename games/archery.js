@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { FORT } from '../fields.js';
 import { records } from './records.js';
 import { tutorial } from './kit.js';
+import { ach } from '../achievements.js';
 
 const [FX, FZ] = FORT, RY = Math.atan2(-FX, -FZ), FY = 34, YC = 1.5;
 const LX = -8, LZ = 30, EYE = 1.62, DIST = [18, 28, 38], ARROWS = 3, FACE = 0.61, BOSS = 0.66, TC = 1.3; // the face's radius (a 122 cm face), the boss, the gold's height
@@ -158,7 +159,7 @@ export function createArchery({ toast, onTask = () => {} }) {
   function orient(m, p, v) { m.position.copy(p); m.quaternion.setFromUnitVectors(_f, _n.copy(v).normalize()); }
   const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _e = new THREE.Vector3(), _inv = new THREE.Matrix4();
   function settle(score, at) {
-    A.phase = 'after'; A.t = 0; st.ends[st.end].push(score); st.score += score; st.arrow++; if (score === 10) { st.tens++; onTask('archery10'); }
+    A.phase = 'after'; A.t = 0; st.ends[st.end].push(score); st.score += score; st.arrow++; if (score === 10) { st.tens++; onTask('archery10'); if (st.tens === 3) ach('golds'); }
     if (at) st.hits.push(at); drawFace();
     flash(score ? String(score) : 'Miss', score >= 9 ? 'big' : score ? '' : 'out'); publish();
   }

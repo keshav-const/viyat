@@ -11,6 +11,7 @@
 // Bright Star catalogues (public domain; as packaged by d3-celestial). Figures: the IAU / d3-celestial line figures.
 import { records } from './records.js';
 import { makeSound, tutorial } from './kit.js';
+import { ach } from '../achievements.js';
 
 // each star: "ra,dec,mag" (hundredths of a degree and of a magnitude) then its colour class (O B A F G K M by B-V),
 // brightest first. Each figure: its name, then runs of star indexes joined by '-'.
@@ -190,7 +191,7 @@ export function createStars({ toast, onTask = () => {} }) {
   function move(de, dn) { T.dec = Math.max(-89, Math.min(89, T.dec + dn)); T.ra = (T.ra + de / Math.max(0.08, Math.cos(T.dec * D2R)) + 360) % 360; }
   function found() {
     const f = target(), pts = Math.max(10, Math.round(100 - Math.max(0, st.t - 4) * 3)) - (st.hint === 'paid' ? 15 : 0);
-    st.phase = 'found'; st.pt = 0; st.hold = 0; st.score += Math.max(5, pts); st.found++; st.times.push(st.t);
+    st.phase = 'found'; st.pt = 0; st.hold = 0; st.score += Math.max(5, pts); st.found++; if (st.found === 5) ach('hopper'); st.times.push(st.t);
     sound('right'); flash(`+${Math.max(5, pts)}`, 'big'); onTask('gaze1'); publish();
   }
   function end() {
