@@ -1367,7 +1367,7 @@ function launchTower(ctx, kit, X) {
   inLine(B, S, { x: 4.5, z: RZ + 6, ry: Math.PI, y0: G, y1: TY, w: 1.4 });
   // ---- the rocket: a slim two-stage vehicle, white with black bands, finned, a wide payload fairing ----
   B.lathe([[0.5, -2.6], [1.45, -2.4], [1.0, -0.6], [0.7, 0]], M.darkAlu, 0, RY0, RZ, 24); // the engine bell, down in the hole
-  B.lathe([[0.01, 0], [R, 0], [R, 24]], M.white, 0, RY0, RZ, 32);
+  B.lathe([[0.01, 0], [R, 0], [R, 0.02]], M.white, 0, RY0, RZ, 32); // the base; the stage's skin is panelled (launchDetail)
   for (const y of [9, 23]) B.cyl(R + 0.02, R + 0.02, 0.6, MAT.black, 0, RY0 + y, RZ, 32);
   B.cyl(R, R, 2.5, M.darkAlu, 0, RY0 + 24, RZ, 32); // the interstage
   B.lathe([[R, 0], [R, 10.5], [2.3, 11.8], [2.3, 18.5], ...Array.from({ length: 10 }, (_, i) => { const t = (i + 1) / 10; return [Math.max(0.02, 2.3 * Math.pow(1 - t * t, 0.6)), 18.5 + t * 6.5]; })], M.white, 0, RY0 + 26.5, RZ, 32);
@@ -1396,7 +1396,153 @@ function launchTower(ctx, kit, X) {
   B.solid(TX, TZ, TS, TS, 0); circle(ctx, B, TX, TZ, TS * 0.6, G + TH + 12); circle(ctx, B, 0, RZ, 6.5, RY0 + 51);
   // a sign at the tower's foot, facing the pad
   { const m = B.plain(new THREE.Mesh(new THREE.PlaneGeometry(6, 0.75), textMat('LAUNCH TOWER', { bg: '#1c1f24', rule: '#d0874a', glow: [0.2, 0.9] }))); m.position.set(TX, G + 2.2, TZ + TS / 2 + 0.36); B.box(6.3, 1.0, 0.2, M.darkAlu, TX, G + 1.7, TZ + TS / 2 + 0.2); }
+  launchDetail(ctx, kit, B, X, { G, AR, RZ, TX, TZ, TS, TY, R, RY0, TH });
   B.done();
+}
+
+// the Launch Tower's own materials: the rocket's panelled skin, frost, the roll pattern, its lettering, soot and scorch
+let LTM = null;
+function ltMats(M, X) {
+  if (LTM) return LTM;
+  const rep = (t, x = 1, y = 1) => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(x, y); t.anisotropy = 4; return t; };
+  // painted aluminium panels, 2 m square: seams, rivet lines along them, a little grime streaking down from each seam
+  const panel = rep(canvasTex(512, 512, (x, w, h) => {
+    x.fillStyle = '#ebe8e1'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 2200; i++) { x.fillStyle = `rgba(${Math.random() < 0.5 ? '255,255,255' : '90,86,80'},${Math.random() * 0.05})`; x.fillRect(Math.random() * w, Math.random() * h, 2 + Math.random() * 6, 1 + Math.random() * 3); }
+    for (let i = 0; i < 40; i++) { const sx = Math.random() * w, g = x.createLinearGradient(0, 0, 0, 90); g.addColorStop(0, 'rgba(70,64,58,0.10)'); g.addColorStop(1, 'rgba(70,64,58,0)'); x.fillStyle = g; x.save(); x.translate(sx, (Math.random() < 0.5 ? 0 : 256) + 3); x.fillRect(0, 0, 3 + Math.random() * 5, 90); x.restore(); }
+    x.fillStyle = '#a8a49b'; for (const y of [0, 256]) x.fillRect(0, y, w, 3); for (const [x0, y0] of [[0, 0], [256, 0], [128, 256], [384, 256]]) x.fillRect(x0, y0, 3, 256);
+    x.fillStyle = '#c4c0b7'; for (let i = 6; i < w; i += 10) for (const y of [8, 248, 264, 504]) { x.beginPath(); x.arc(i, y, 1.6, 0, 7); x.fill(); }
+  }), 1, 1);
+  const frost = rep(canvasTex(256, 256, (x, w, h) => {
+    x.fillStyle = '#eef3f6'; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 5000; i++) { const v = 200 + Math.random() * 55; x.fillStyle = `rgba(${v},${v + 4},${Math.min(255, v + 12)},0.5)`; x.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 3, 1 + Math.random() * 2); }
+    for (let i = 0; i < 26; i++) { x.fillStyle = 'rgba(160,176,190,0.18)'; x.fillRect(Math.random() * w, 0, 1 + Math.random() * 2, h); } // meltwater runs
+  }), 3, 2);
+  const roll = rep(canvasTex(256, 64, (x, w, h) => { for (let i = 0; i < 4; i++) { x.fillStyle = i % 2 ? '#141414' : '#ece9e2'; x.fillRect(i * 64, 0, 64, h); } }), 2, 1); // the roll pattern, black and white quarters
+  const letters = canvasTex(128, 1024, (x, w, h) => {
+    x.clearRect(0, 0, w, h); x.fillStyle = '#16181b'; x.font = '700 104px "JetBrains Mono", monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    const t = 'TECHNOVA'; for (let i = 0; i < t.length; i++) x.fillText(t[i], w / 2, 64 + i * 126);
+  });
+  const soot = canvasTex(16, 256, (x, w, h) => { const g = x.createLinearGradient(0, h, 0, 0); g.addColorStop(0, 'rgba(18,14,12,0.92)'); g.addColorStop(0.45, 'rgba(30,24,20,0.45)'); g.addColorStop(1, 'rgba(40,34,30,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h); });
+  const scorch = canvasTex(256, 256, (x, w, h) => {
+    const g = x.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2); g.addColorStop(0, 'rgba(14,12,10,0.85)'); g.addColorStop(0.5, 'rgba(26,22,18,0.5)'); g.addColorStop(1, 'rgba(30,26,22,0)'); x.fillStyle = g; x.fillRect(0, 0, w, h);
+    for (let i = 0; i < 60; i++) { const a = Math.random() * 7, r0 = 30 + Math.random() * 40, r1 = r0 + 30 + Math.random() * 60; x.strokeStyle = 'rgba(10,8,6,0.25)'; x.lineWidth = 2 + Math.random() * 5; x.beginPath(); x.moveTo(w / 2 + Math.cos(a) * r0, h / 2 + Math.sin(a) * r0); x.lineTo(w / 2 + Math.cos(a) * r1, h / 2 + Math.sin(a) * r1); x.stroke(); } // blast streaks
+  });
+  const deco = (map, o = {}) => new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, ...o });
+  LTM = {
+    panel: new THREE.MeshStandardMaterial({ map: panel, bumpMap: panel, bumpScale: 0.6, roughness: 0.42, metalness: 0.12 }),
+    frost: new THREE.MeshStandardMaterial({ map: frost, bumpMap: frost, bumpScale: 1.2, roughness: 0.85, metalness: 0 }),
+    roll: new THREE.MeshStandardMaterial({ map: roll, roughness: 0.45, metalness: 0.1 }),
+    letters: deco(letters, { roughness: 0.5, side: THREE.FrontSide }),
+    soot: deco(soot, { side: THREE.DoubleSide }),
+    scorch: deco(scorch),
+    joint: new THREE.MeshStandardMaterial({ color: 0x3b3a37, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    hose: new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.7, metalness: 0.1 }),
+    danger: textMat('DANGER  ·  LAUNCH AREA', { w: 1024, h: 160, size: 70, bg: '#d8b13a', color: '#16181b', spacing: 4 }),
+    control: textMat('PAD 2  ·  CONTROL', { w: 1024, h: 128, size: 72, bg: '#22272c', color: '#f1ebdf', spacing: 8, rule: '#b8703f', glow: [0.2, 1.2] }),
+  };
+  return LTM;
+}
+// the detail that brings the Launch Tower up to the Workshop's and the Foundry's finish: the rocket's skin and
+// markings, umbilicals, the tower's joints, cable tray, lift shaft, platform edges and lamps, the apron's joints and
+// scorch, bollards, a deluge water tower, propellant tanks with their lines, and a blockhouse
+function launchDetail(ctx, kit, B, X, P) {
+  const { M } = kit, L = ltMats(M, X), { G, AR, RZ, TX, TZ, TS, TY, R, RY0, TH } = P;
+  // a cylinder whose uv repeats every 2 m round and up (so one panel texture serves every stage)
+  const pcyl = (r, h, y, mat = L.panel, open = false, t0 = 0, tl = Math.PI * 2, seg = 40) => {
+    const g = new THREE.CylinderGeometry(r, r, h, seg, 1, open, t0, tl); const uv = g.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * (2 * Math.PI * r * tl / (Math.PI * 2)) / 2, uv.getY(i) * h / 2);
+    B.add(g, mat, 0, y + h / 2, RZ);
+  };
+  // ---- the rocket ----
+  pcyl(R, 24, RY0); // the first stage
+  pcyl(R + 0.01, 10.5, RY0 + 26.5); // the second stage (inside the fairing's lathe below its flare)
+  B.cyl(R + 0.09, R + 0.09, 1.3, M.darkAlu, 0, RY0 - 0.05, RZ, 40); // the aft skirt
+  B.cyl(R + 0.1, R + 0.1, 0.12, M.steel, 0, RY0 + 1.25, RZ, 40);
+  { const g = new THREE.CylinderGeometry(R + 0.014, R + 0.014, 3.2, 40, 1, true); B.add(g, L.soot, 0, RY0 + 1.6, RZ); } // soot up from the engine
+  { const g = new THREE.CylinderGeometry(R + 0.015, R + 0.015, 7, 40, 1, true); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 6, uv.getY(i) * 3.5); B.add(g, L.frost, 0, RY0 + 13.5, RZ); } // frost on the oxidiser tank, loaded
+  for (const y of [10, 17]) B.cyl(R + 0.03, R + 0.03, 0.08, M.steel, 0, RY0 + y, RZ, 40); // the tank's weld lands
+  { const g = new THREE.CylinderGeometry(R + 0.016, R + 0.016, 1.6, 40, 1, true); const uv = g.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2, uv.getY(i)); B.add(g, L.roll, 0, RY0 + 21.4, RZ); } // the roll pattern under the interstage
+  for (const t0 of [-0.28, -Math.PI / 2 - 0.28]) { const g = new THREE.CylinderGeometry(R + 0.02, R + 0.02, 9.6, 8, 1, true, t0, 0.56); B.add(g, L.letters, 0, RY0 + 0.5 + 4.8 + 1.4, RZ); } // TECHNOVA, stacked, toward the pad and along the side
+  B.box(0.32, 33.5, 0.16, M.alu, 0, RY0 + 1.3, RZ - R - 0.07); // the cable raceway up the back
+  for (let y = RY0 + 2; y < RY0 + 34; y += 2.4) B.box(0.42, 0.1, 0.22, M.steel, 0, y, RZ - R - 0.08);
+  for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + Math.PI / 4; B.add(new THREE.BoxGeometry(0.5, 2.4, 0.5), M.darkAlu, Math.sin(a) * (R + 0.18), RY0 + 1.5, RZ + Math.cos(a) * (R + 0.18), a); } // fin root fairings
+  B.cyl(2.33, 2.33, 0.06, MAT.black, 0, RY0 + 26.5 + 12.6, RZ, 40); // the fairing's separation joint
+  for (const sx of [-1, 1]) B.box(0.05, 12.5, 0.05, MAT.black, sx * 2.305, RY0 + 26.5 + 11.8, RZ);
+  // ---- umbilicals: hoses sagging from each swing arm onto the rocket, and two tail-service masts on the deck ----
+  const sag = (a, b, drop, r = 0.09, mat = L.hose) => { const pts = []; for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - drop * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t]); } for (let i = 0; i < 8; i++) rod(B, mat, pts[i], pts[i + 1], r, 8); };
+  for (const [y, x1] of [[TY + 14.4, R + 0.3], [TY + 28.8, R + 0.1]]) for (const dz of [-0.35, 0.35]) {
+    sag([x1 + 0.6, y + 0.1, TZ + dz], [R + 0.05, y - 1.1, TZ + dz * 1.4], 0.5, 0.08);
+    B.box(0.14, 0.9, 0.7, M.darkAlu, R + 0.02, y - 1.6, TZ + dz * 1.4); // the umbilical plate on the skin
+  }
+  for (const [mx, mz, ex, ez] of [[0, RZ - 4.6, 0, RZ - R - 0.05], [-4.6, RZ, -R - 0.05, RZ]]) {
+    B.box(0.9, 4.2, 0.9, X.orange, mx, TY, mz); B.box(1.1, 0.25, 1.1, M.darkAlu, mx, TY + 4.2, mz); B.solid(mx, mz, 0.9, 0.9, 0, TY + 4.5);
+    for (const o of [-0.25, 0.25]) { const ox = mz === RZ ? 0 : o, oz = mz === RZ ? o : 0; sag([mx + ox, TY + 3.9, mz + oz], [ex + ox, TY + 2.6, ez + oz], 0.35, 0.07); }
+    B.add(new THREE.PlaneGeometry(0.7, 0.5), X.hazard, mx + (mz === RZ ? 0.46 : 0), TY + 1.4, mz + (mz === RZ ? 0 : -0.46), mz === RZ ? -Math.PI / 2 : Math.PI);
+  }
+  // ---- the tower: joint plates at every level, a lift shaft, a cable tray, hazard-edged platforms with lamps ----
+  const n = Math.max(1, Math.round(TH / 7.2));
+  for (let i = 0; i <= n; i++) { const y = G + TH * i / n, w = (TS + (TS - 1 - TS) * i / n) / 2;
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) B.box(0.62, 0.7, 0.62, M.steel, TX + sx * w, y - 0.35, TZ + sz * w); }
+  B.box(1.9, TH - 0.3, 1.9, M.darkAlu, TX + 0.6, G, TZ + 0.6); // the lift shaft
+  for (let y = G + 3; y < G + TH; y += 3.6) B.box(1.96, 0.08, 1.96, M.steel, TX + 0.6, y, TZ + 0.6);
+  B.box(0.6, TH, 0.1, X.grate, TX + TS / 2 - 0.9, G + 0.5, TZ + TS / 2 + 0.05); // the cable tray up the pad face
+  for (const o of [-0.16, 0, 0.16]) rod(B, L.hose, [TX + TS / 2 - 0.9 + o, G + 0.5, TZ + TS / 2 + 0.14], [TX + TS / 2 - 0.9 + o, G + TH, TZ + TS / 2 + 0.14], 0.04, 5);
+  for (let y = TY + 14.4; y < G + TH; y += 14.4) {
+    for (const sz of [-1, 1]) { B.box(TS + 0.6, 0.08, 0.1, X.hazard, TX, y + 0.2, TZ + sz * (TS / 2 + 0.3)); B.box(TS * 0.9, 0.1, 0.12, X.strip, TX, y - 0.15, TZ + sz * (TS / 2 + 0.2)); }
+    B.box(0.1, 0.08, TS + 0.6, X.hazard, TX - TS / 2 - 0.3, y + 0.2, TZ);
+    // floodlights on the rocket face, aimed down at the vehicle
+    for (const sz of [-1.8, 1.8]) { B.add(new THREE.BoxGeometry(0.4, 0.9, 1.4), M.darkAlu, TX - TS / 2 - 0.5, y + 1.0, TZ + sz, 0, 0, -0.5); B.add(new THREE.PlaneGeometry(1.2, 0.72), X.flood, TX - TS / 2 - 0.72, y + 0.9, TZ + sz, -Math.PI / 2, -0.5); }
+  }
+  B.light(TX - TS / 2 - 3, TY + 24, TZ + 3, 0xfff0d8, 2400, 0, 80, 0); // the rocket lit at night
+  // ---- the deck: lamp strips along its edge; a danger sign at the stair's foot ----
+  for (const sz of [-1, 1]) B.box(11.6, 0.08, 0.08, X.strip, (-6 + TX - TS / 2) / 2, TY - 0.25, RZ + sz * 6.05);
+  B.box(0.08, 0.08, 11.6, X.strip, -6.05, TY - 0.25, RZ);
+  { const sx = 7.4, sz = RZ + 6 + 2 * inLineLen(G, TY) / 2 + 1.5; B.box(0.1, 1.6, 0.1, M.steel, sx, G, sz); B.add(new THREE.PlaneGeometry(2.2, 0.34), L.danger, sx, G + 1.75, sz + 0.06); B.box(2.3, 0.44, 0.04, M.darkAlu, sx, G + 1.53, sz); }
+  // ---- the apron: expansion joints every 8 m, scorch round the mount and where the trench runs out ----
+  const ri = AR * Math.cos(Math.PI / 8) - 0.6;
+  for (let c = -24; c <= 24; c += 8) { const half = Math.sqrt(Math.max(0, ri * ri - c * c)) * 0.97;
+    B.box(0.07, 0.012, 2 * half, L.joint, c, G, 0); B.box(2 * half, 0.012, 0.07, L.joint, 0, G, c); }
+  B.add(new THREE.PlaneGeometry(26, 26), L.scorch, 0, G + 0.03, RZ - 2, 0, -Math.PI / 2);
+  B.add(new THREE.PlaneGeometry(18, 22), L.scorch, 0, G + 0.035, RZ - 26, 0, -Math.PI / 2);
+  for (const sx of [-1, 1]) B.add(new THREE.PlaneGeometry(22, 1.1), L.soot, sx * 2.49, G + 0.55, RZ - 18, sx * Math.PI / 2); // soot on the trench walls
+  // ---- bollards round the apron's edge (open toward the pad and where the trench leaves) ----
+  for (let k = 0; k < 28; k++) { const a = k / 28 * Math.PI * 2, x = Math.sin(a) * (ri - 0.6), z = Math.cos(a) * (ri - 0.6);
+    if (Math.abs(x) < 5 || (x > 11 && z > 8 && z < 24) || Math.hypot(x + 21, z + 16) < 7) continue; // (the openings, the tanks, the water tower)
+    B.cyl(0.13, 0.13, 0.85, M.steel, x, G, z, 10); B.cyl(0.135, 0.135, 0.18, X.hazard, x, G + 0.62, z, 10); }
+  // ---- the deluge water tower: a tank on braced legs, its main down to the mount ----
+  { const wx = -21, wz = -16, h = 17, r = 3.3, lg = 2.6;
+    for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { rod(B, M.steel, [wx + sx * lg * 1.3, G, wz + sz * lg * 1.3], [wx + sx * lg, G + h, wz + sz * lg], 0.22, 8); B.box(0.9, 0.5, 0.9, M.concrete, wx + sx * lg * 1.3, G - 0.2, wz + sz * lg * 1.3); B.solid(wx + sx * lg * 1.3, wz + sz * lg * 1.3, 0.6, 0.6, 0, G + h); }
+    for (const y of [5.5, 11]) { const k = 1.3 - 0.3 * y / h; for (let j = 0; j < 4; j++) { const p = [[-1, -1], [1, -1], [1, 1], [-1, 1]], a = p[j], b = p[(j + 1) % 4]; rod(B, M.steel, [wx + a[0] * lg * k, G + y, wz + a[1] * lg * k], [wx + b[0] * lg * k, G + y, wz + b[1] * lg * k], 0.08, 5); } }
+    B.cyl(r, r, 6, M.white, wx, G + h, wz, 32); B.cyl(r + 0.05, r + 0.05, 0.4, X.copper, wx, G + h + 1.0, wz, 32); B.cyl(r + 0.05, r + 0.05, 0.4, X.copper, wx, G + h + 4.6, wz, 32);
+    B.lathe([[r + 0.15, 0], [r * 0.25, 1.6], [0.35, 1.9], [0.0001, 1.95]], M.darkAlu, wx, G + h + 6, wz, 32);
+    B.add(new THREE.TorusGeometry(r + 0.6, 0.05, 4, 32), M.paint, wx, G + h + 0.9, wz, 0, Math.PI / 2); B.cyl(r + 0.6, r + 0.6, 0.12, X.grate, wx, G + h - 0.05, wz, 32); // the balcony
+    for (let y = G + 0.6; y < G + h; y += 0.45) B.box(0.5, 0.04, 0.04, M.steel, wx + lg * 1.05, y, wz); // its ladder
+    pipe(B, M.paint, [[wx, G + h, wz], [wx, G + 0.6, wz], [-6.8, G + 0.6, wz], [-6.8, G + 0.6, RZ], [-6.8, TY - 2, RZ]], 0.35, 12);
+    circle(ctx, B, wx, wz, 4.5, G + h + 8);
+  }
+  // ---- propellant: two horizontal tanks on saddles (oxidiser white and frosted, fuel grey), lines to the tower ----
+  for (const [tz, mat, cold] of [[13, M.white, true], [19.5, M.darkAlu, false]]) { const tx = 19, len = 11, r = 1.7;
+    const g = new THREE.CylinderGeometry(r, r, len, 32); g.rotateZ(Math.PI / 2); B.add(g, mat, tx, G + 2.6, tz);
+    for (const sx of [-1, 1]) { const d = new THREE.SphereGeometry(r, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2); d.scale(1, 0.4, 1); d.rotateZ(-sx * Math.PI / 2); B.add(d, mat, tx + sx * len / 2, G + 2.6, tz);
+      B.box(1.2, 1.4, 3.0, M.concrete, tx + sx * (len / 2 - 1.6), G, tz); }
+    for (const sx of [-0.25, 0.25]) B.add(new THREE.TorusGeometry(r + 0.04, 0.07, 6, 32), X.copper, tx + sx * len, G + 2.6, tz, Math.PI / 2);
+    if (cold) { const f = new THREE.CylinderGeometry(r + 0.012, r + 0.012, 3.6, 32, 1, true); f.rotateZ(Math.PI / 2); B.add(f, L.frost, tx - 3.4, G + 2.6, tz); }
+    pipe(B, cold ? M.alu : M.steel, [[tx - len / 2 - 0.6, G + 2.6, tz], [tx - len / 2 - 1.6, G + 2.6, tz], [tx - len / 2 - 1.6, G + 0.5, tz], [TX + TS / 2 + 1.0, G + 0.5, tz], [TX + TS / 2 + 1.0, G + 0.5, TZ + TS / 2 - (cold ? 0.8 : 1.6)], [TX + TS / 2 - 0.2, G + 0.5, TZ + TS / 2 - (cold ? 0.8 : 1.6)]], cold ? 0.2 : 0.16, 10);
+    B.solid(tx, tz, len + 1.6, 2 * r + 0.2, 0, G + 2.6 + r); circle(ctx, B, tx, tz, len / 2 + 1, G + 5);
+  }
+  for (let z = 11; z <= 22; z += 2.75) B.box(0.3, 0.3, 0.3, M.concrete, TX + TS / 2 + 1.0, G, z - 6); // pipe sleepers
+  // ---- the blockhouse: a low concrete bunker with a thick sloped roof, slit windows, a steel door, antennas ----
+  { const bx = -19, bz = 14, w = 9, d = 6, h = 3.4, face = Math.atan2(-bx, RZ - bz);
+    B.box(w, h, d, M.concrete, bx, G, bz, face); B.add(new THREE.BoxGeometry(w + 1.2, 0.9, d + 1.2), X.concrete2, bx, G + h + 0.3, bz, face, 0.06);
+    const fx = Math.sin(face), fz = Math.cos(face), px = Math.cos(face), pz = -Math.sin(face); // facing (toward the mount) and across
+    for (const o of [-2.6, -0.9, 0.8]) B.add(new THREE.PlaneGeometry(1.2, 0.22), X.edge, bx + fx * (d / 2 + 0.01) + px * o, G + 2.4, bz + fz * (d / 2 + 0.01) + pz * o, face);
+    B.add(new THREE.PlaneGeometry(1.1, 2.1), M.darkAlu, bx + fx * (d / 2 + 0.01) + px * 3, G + 1.05, bz + fz * (d / 2 + 0.01) + pz * 3, face);
+    B.add(new THREE.PlaneGeometry(4.6, 0.55), L.control, bx - fx * (d / 2 + 0.02) , G + 2.6, bz - fz * (d / 2 + 0.02), face + Math.PI);
+    B.box(1.6, 1.0, 1.2, M.alu, bx + px * 2.5, G + h + 0.75, bz + pz * 2.5, face); // the plant on the roof
+    rod(B, M.alu, [bx - px * 3, G + h + 0.7, bz - pz * 3], [bx - px * 3, G + h + 6, bz - pz * 3], 0.05, 6); beacon(ctx, B, bx - px * 3, G + h + 6.1, bz - pz * 3, 0.45, 0.14);
+    B.solid(bx, bz, w, d, face, G + h + 0.8); circle(ctx, B, bx, bz, 5.5, G + h + 1);
+  }
 }
 
 // tick: lets the page draw a frame between the big pieces, so building the world never freezes the view for long
