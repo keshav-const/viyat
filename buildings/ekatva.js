@@ -900,6 +900,20 @@ function buildAmphi(kit, lightsLeft) {
 }
 
 // ---------- the stepwell ----------
+// the water's mark on the stone: below a level high-water line, 2.3 m above the water, the stone is darker, greener
+// and glossier (a crisp, straight line: a cut-out edge broke into a jagged silhouette at a distance)
+const SWM = {};
+function wellMats(ST, top) {
+  if (SWM.wet) return SWM;
+  SWM.wet = new THREE.MeshStandardMaterial({ map: ST.wall.map, bumpMap: ST.wall.map, bumpScale: 0.3, color: 0x938665, roughness: 0.5 }); SWM.wet.userData.worldUV = 5.2;
+  SWM.moss = new THREE.MeshStandardMaterial({ color: 0x6f7a36, roughness: 0.95 });
+  SWM.shade = ST.wall.clone(); SWM.shade.color.set(0x8a6c4c); // the dim back of a niche
+  return SWM;
+}
+// a stain over a w x h face: centre (x, z), bottom y, turned ry (the face looks along +z turned by ry)
+function stainOn(B, mat, w, h, x, y, z, ry) { B.add(new THREE.PlaneGeometry(w, h), mat, x, y + h / 2, z, ry); }
+// a pot: brass or clay, a lathe
+const POT = [[0.001, 0], [0.12, 0.02], [0.2, 0.12], [0.22, 0.22], [0.16, 0.34], [0.08, 0.4], [0.1, 0.46], [0.001, 0.46]];
 // A deep stone well (a baori) dug down to the water: on three sides terraces go down in seven drops, and against
 // each drop pairs of flights meet at the top in a Λ, the pairs of one terrace set between those of the next, so the
 // walls read as a criss-cross of stairs. The fourth side is a pavilion wall: three storeys of arcaded galleries
@@ -907,7 +921,7 @@ function buildAmphi(kit, lightsLeft) {
 // with a low parapet (gaps where the top flights start), and chhatris on the pavilion's roof. The water is the
 // world's own (the pit is dug below its level in fields.js).
 function buildStepwell(kit) {
-  const ST = stoneMats(kit.M), M = { ...kit.M, sand: ST.wall };
+  const ST = stoneMats(kit.M), M = { ...kit.M, sand: ST.wall }, WM = wellMats(ST, -12 - SW_Y + 2.3); // the high-water line, 2.3 m over the water
   const [sx, sz] = STEPWELL; const B = kit.building(sx, sz, -PI / 2, SW_Y); // local -z (the stepped south side) faces the landing site
   const F = frame(B, 0, 0, 0, 0);
   const AX = 20, ZS = -20, ZN = 10, N = 7, WT = 1.9, RING = 4, BACK = 8, TOP = 0.15;
@@ -928,9 +942,11 @@ function buildStepwell(kit) {
   // ---- the flights: Λ pairs against each drop, lying on the tread below it
   const FW = 0.95, NS = 10, GO = 0.3, LAND = 1.0, SPAN = LAND + 2 * NS * GO, PERIOD = SPAN + 1.2;
   // one riser: from p along unit u (its face looking along n, into the pit), usable from u0 to u1; top y1, foot y0
+  const niches = []; // [x, z, ry, y]: the gaps between flights, where a niche is cut into the riser
   const riser = (px, pz, ux, uz, nx, nz, u0, u1, y1, y0, odd) => {
     let m = Math.max(1, Math.floor((u1 - u0 + 1.2) / PERIOD)); if (odd && m % 2 === 0) m--; if (!odd && m % 2 && m > 1) m--;
     const r = (y1 - y0) / NS, ang = Math.atan2(ux, uz), at = (u, w) => [px + ux * u + nx * w, pz + uz * u + nz * w];
+    for (let j = 0; j <= m; j++) { const ug = (u0 + u1) / 2 + (j - m / 2) * PERIOD; if (ug > u0 - 0.6 && ug < u1 + 0.6) { const [x, z] = at(ug, 0.04); niches.push([x, z, Math.atan2(nx, nz), y0]); } }
     for (let j = 0; j < m; j++) {
       const uc = (u0 + u1) / 2 + (j - (m - 1) / 2) * PERIOD;
       { const [x, z] = at(uc, FW / 2); B.box(FW, y1 - y0, LAND, ST.pave, x, y0, z, ang); B.floor(x, z, FW, LAND + 0.1, ang, y1); }
@@ -952,11 +968,17 @@ function buildStepwell(kit) {
   for (const s of [-1, 1]) { rail(B, M.sandFine, s * AX + s * 0.15, ZS, s * AX + s * 0.15, midW - 2.4, TOP); rail(B, M.sandFine, s * AX + s * 0.15, midW + 2.4, s * AX + s * 0.15, ZN, TOP); }
   rail(B, M.sandFine, -AX, ZS - 0.15, -2.4, ZS - 0.15, TOP); rail(B, M.sandFine, 2.4, ZS - 0.15, AX, ZS - 0.15, TOP);
   rail(B, M.sandFine, -AX, ZN + 0.15, AX, ZN + 0.15, TOP);
-  for (const [x, z] of [[-AX, ZS], [AX, ZS], [-AX, ZN], [AX, ZN]]) { B.box(0.7, 1.2, 0.7, M.sandFine, x, TOP, z); B.dome(0.28, M.sandFine, x, TOP + 1.2, z, { seg: 10 }); B.solid(x, z, 0.7, 0.7, 0, TOP + 1.4); }
+  for (const [x, z] of [[-AX, ZN], [AX, ZN]]) { B.box(0.7, 1.2, 0.7, M.sandFine, x, TOP, z); B.box(0.85, 0.12, 0.85, M.sandFine, x, TOP + 1.2, z); B.dome(0.3, M.sandFine, x, TOP + 1.32, z, { seg: 12 }); B.solid(x, z, 0.7, 0.7, 0, TOP + 1.4); }
+  for (const s of [-1, 1]) { const x = s * (AX + 0.55), z = ZS - 0.55; // the rim's front corners: a little pavilion on a moulded plinth
+    B.box(1.6, 0.25, 1.6, M.sandFine, x, TOP, z); B.box(1.35, 0.85, 1.35, M.sand, x, TOP + 0.25, z); B.box(1.55, 0.14, 1.55, M.sandFine, x, TOP + 1.1, z);
+    B.chhatri(0.6, 0.95, M.sandFine, x, TOP + 1.24, z, { cols: 4 }); B.solid(x, z, 1.6, 1.6, 0, TOP + 3); }
 
   // ---- the pavilion wall: three storeys of galleries, at the levels of terraces 6, 4 and 2
   const GD = 3.5, AH = 3.6, PIER = 0.25;
   mass(-AX - RING, AX + RING, ZN, ZN + BACK, yk(6)); // under the lowest gallery: a plain wall down into the water
+  { const half = xi(6), n = Math.round(2 * half / 2.7), bay = 2 * half / n, y6 = yk(6); // ...with blind arches above the water and a string course under the gallery
+    for (let i = 0; i < n; i++) { const x = -half + (i + 0.5) * bay; B.arch(1.5, 1.9, 0.2, 0.14, M.sandFine, x, YW + 0.35, ZN - 0.07, 0, 'cusped'); B.box(1.52, 1.9, 0.02, WM.shade, x, YW + 0.35, ZN - 0.012); }
+    B.box(2 * half, 0.16, 0.14, M.sandFine, 0, y6 - 0.36, ZN - 0.07); B.box(2 * half, 0.1, 0.1, M.sandFine, 0, y6 - 0.12, ZN - 0.05); }
   for (const k of [6, 4, 2]) {
     const y = yk(k), yt = yk(k - 2), half = xi(k - 1), slabT = 0.45;
     B.box(2 * (AX + RING), yt - y, BACK - GD, M.sand, 0, y, ZN + GD + (BACK - GD) / 2); B.solid(0, ZN + GD + (BACK - GD) / 2, 2 * (AX + RING), BACK - GD, 0, yt); // the back wall
@@ -968,17 +990,75 @@ function buildStepwell(kit) {
     const n = Math.max(2, Math.round(2 * half / 2.7)), bay = 2 * half / n, aw = bay - 2 * PIER, sp = AH - aw / 2 * 1.25;
     for (let i = 0; i < n; i++) spandrel(B, aw, AH, PIER, 0.5, M.sandFine, -half + (i + 0.5) * bay, y, ZN + 0.25);
     B.box(2 * half, yt - slabT - (y + AH + PIER), 0.5, M.sandFine, 0, y + AH + PIER, ZN + 0.25);
-    for (let i = 0; i <= n; i++) { const x = -half + i * bay; B.column(0.17, sp - 0.3, M.sandFine, x, y, ZN + 0.25, { seg: 10 }); B.solid(x, ZN + 0.25, 0.4, 0.4, 0, y + AH); }
+    for (let i = 0; i <= n; i++) { const x = -half + i * bay; B.box(0.46, 0.32, 0.46, M.sandFine, x, y, ZN + 0.25); B.box(0.38, 0.08, 0.38, M.sandFine, x, y + 0.32, ZN + 0.25); // a moulded plinth
+      B.column(0.17, sp - 0.7, M.sandFine, x, y + 0.4, ZN + 0.25, { seg: 12 }); B.solid(x, ZN + 0.25, 0.46, 0.46, 0, y + AH);
+      // a stepped corbel carrying the chhajja, with a lotus pendant
+      for (let c = 0; c < 3; c++) { const d = 0.3 + c * 0.24; B.box(0.24 - c * 0.03, 0.17, d, M.sandFine, x, yt - slabT - 0.22 - (2 - c) * 0.17, ZN - d / 2 + 0.02); }
+      B.lathe([[0.001, 0], [0.07, 0.08], [0.1, 0.2], [0.06, 0.26]], M.sandFine, x, yt - slabT - 0.22 - 2 * 0.17 - 0.26, ZN - 0.12, 8); }
+    { const yb = y + AH + PIER; B.box(2 * half, 0.1, 0.16, M.sandFine, 0, yb - 0.02, ZN - 0.02); B.box(2 * half, 0.07, 0.12, M.sandFine, 0, yt - slabT - 0.2, ZN - 0.0); // mouldings round the frieze
+      for (let i = 0; i < n; i++) { const x = -half + (i + 0.5) * bay; B.add(new THREE.CylinderGeometry(0.15, 0.15, 0.06, 12), M.sandFine, x, yb + 0.26, ZN - 0.02, 0, PI / 2); B.add(new THREE.CylinderGeometry(0.07, 0.09, 0.06, 8), M.sandFine, x, yb + 0.26, ZN - 0.07, 0, PI / 2); } } // rosettes
     B.add(new THREE.BoxGeometry(2 * half + 0.6, 0.14, 1.0), M.sandFine, 0, yt - slabT - 0.05, ZN - 0.3, 0, 0.16); // a chhajja over it
-    for (let i = 0; i < n; i += 2) lantern(F, M, -half + (i + 0.5) * bay, yt - slabT, ZN + GD / 2, 0.6);
-    for (let i = 0; i < n; i++) B.arch(1.3, 2.4, 0.18, 0.12, M.sandFine, -half + (i + 0.5) * bay, y, ZN + GD - 0.06, 0, 'cusped'); // blind niches in the back wall
+    for (let i = 0; i < n; i++) lantern(F, M, -half + (i + 0.5) * bay, yt - slabT, ZN + GD / 2, 0.6);
+    for (let i = 0; i < n; i++) { const x = -half + (i + 0.5) * bay; // niches in the back wall: a dim recess, a ledge, a lamp and a pot on alternate ones
+      B.arch(1.3, 2.4, 0.18, 0.12, M.sandFine, x, y + 0.3, ZN + GD - 0.06, 0, 'cusped'); B.box(1.32, 2.4, 0.02, WM.shade, x, y + 0.3, ZN + GD - 0.012);
+      B.box(1.66, 0.3, 0.3, M.sandFine, x, y, ZN + GD - 0.15); B.box(1.5, 0.08, 0.36, M.sandFine, x, y + 0.3, ZN + GD - 0.18);
+      if (i % 2) { B.lathe(POT, M.brass, x, y + 0.38, ZN + GD - 0.2, 10); } else { B.lathe([[0.001, 0], [0.09, 0.01], [0.11, 0.05], [0.001, 0.05]], M.brass, x, y + 0.38, ZN + GD - 0.2, 8); B.cyl(0.03, 0.025, 0.06, M.warm, x, y + 0.43, ZN + GD - 0.2, 6); } }
   }
   // ---- on the pavilion's roof: a central chhatri and two smaller ones at the corners
-  for (const [x, r] of [[0, 2.6], [-AX + 2, 1.6], [AX - 2, 1.6]]) {
-    const z = ZN + BACK / 2, pr = r * 1.3;
-    B.box(pr * 2, 0.5, pr * 2, M.sandFine, x, TOP, z); B.floor(x, z, pr * 2, pr * 2, 0, TOP + 0.5, 1);
-    B.chhatri(r, r * 1.4, M.sandFine, x, TOP + 0.5, z, { cols: 8 });
+  for (const [x, r] of [[0, 3.1], [-AX + 2, 1.7], [AX - 2, 1.7]]) {
+    const z = ZN + BACK / 2, pr = r * 1.3, big = x === 0;
+    B.box(pr * 2 + 1.0, 0.3, pr * 2 + 1.0, M.sandFine, x, TOP, z); B.floor(x, z, pr * 2 + 1.0, pr * 2 + 1.0, 0, TOP + 0.3, 1); // two steps up
+    B.box(pr * 2, 0.45, pr * 2, M.sand, x, TOP + 0.3, z); B.box(pr * 2 + 0.16, 0.1, pr * 2 + 0.16, M.sandFine, x, TOP + 0.75, z); B.floor(x, z, pr * 2, pr * 2, 0, TOP + 0.85, 1);
+    for (const [ex, ez] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.lathe([[0.16, 0], [0.16, 0.3], [0.1, 0.36], [0.13, 0.5], [0.05, 0.62], [0.08, 0.7], [0.001, 0.9]], M.sandFine, x + ex * (pr - 0.2), TOP + 0.85, z + ez * (pr - 0.2), 8); // corner finials
+    B.chhatri(r, r * 1.4, M.sandFine, x, TOP + 0.85, z, { cols: big ? 12 : 8, domeMat: big ? M.marbleWhite : M.sandFine });
+    if (big) for (let k = 0; k < 12; k++) { const a = (k + 0.5) / 12 * 2 * PI; lantern(F, M, x + Math.sin(a) * r * 0.78, TOP + 0.85 + r * 1.4 - 0.25, z + Math.cos(a) * r * 0.78, 0.4); }
   }
+  // ---- the risers: a string course under each tread's edge and a base moulding, and a niche in every gap between
+  // flights (a dim recess, a lamp lit at dusk; a pot in some)
+  for (let k = 1; k <= N; k++) { const x = xi(k - 1), z = zi(k - 1), y1 = yk(k - 1), y0 = yk(k), L = ZN - z;
+    for (const s of [-1, 1]) { B.box(0.1, 0.12, L, M.sandFine, s * (x - 0.05), y1 - 0.42, z + L / 2); B.box(0.08, 0.18, L, M.sandFine, s * (x - 0.04), y0, z + L / 2); }
+    B.box(2 * x, 0.12, 0.1, M.sandFine, 0, y1 - 0.42, z + 0.05); B.box(2 * x, 0.18, 0.08, M.sandFine, 0, y0, z + 0.04); }
+  let ni = 0;
+  for (const [x, z, ry, y0] of niches) { ni++;
+    const c = Math.cos(ry), s = Math.sin(ry), at = (d) => [x + s * d, z + c * d];
+    B.arch(0.62, 1.15, 0.1, 0.1, M.sandFine, x, y0 + 0.35, z, ry, 'cusped'); { const [px, pz] = at(-0.028); B.box(0.64, 1.15, 0.02, WM.shade, px, y0 + 0.35, pz, ry); }
+    { const [px, pz] = at(0.08); B.box(0.86, 0.06, 0.2, M.sandFine, px, y0 + 0.32, pz, ry); }
+    const [lx, lz] = at(0.06);
+    if (ni % 3 === 0) B.lathe(POT, ni % 2 ? M.brass : M.red, lx, y0 + 0.36, lz, 10);
+    else { B.lathe([[0.001, 0], [0.07, 0.01], [0.09, 0.045], [0.001, 0.045]], M.red, lx, y0 + 0.36, lz, 8); B.cyl(0.025, 0.02, 0.05, M.warm, lx, y0 + 0.4, lz, 6); } }
+  // ---- the water's mark: stains up the lowest riser and the pit's edge, and on the wall under the galleries
+  { const y0 = YW - 0.3, h7 = Math.min(yk(6) - y0 - 0.05, 2.6), h8 = Math.min(yk(7) - y0 - 0.03, 2.6), x6 = xi(6), z6 = zi(6), x7 = xi(7), z7 = zi(7);
+    for (const s of [-1, 1]) { stainOn(B, WM.wet, ZN - z6, h7, s * (x6 - 0.03), y0, (z6 + ZN) / 2, -s * PI / 2); stainOn(B, WM.wet, ZN - z7, h8, s * (x7 - 0.03), y0, (z7 + ZN) / 2, -s * PI / 2); }
+    stainOn(B, WM.wet, 2 * x6, h7, 0, y0, z6 + 0.03, 0); stainOn(B, WM.wet, 2 * x7, h8, 0, y0, z7 + 0.03, 0);
+    stainOn(B, WM.wet, 2 * x6, h7, 0, y0, ZN - 0.03, PI); }
+  // ---- moss on the wet bottom tread and where the lowest treads meet their risers
+  { let sd = 77; const R = () => ((sd = (sd * 16807) % 2147483647) / 2147483647); const pad = new THREE.SphereGeometry(0.16, 7, 3, 0, 2 * PI, 0, PI / 2); pad.scale(1, 0.45, 1);
+    const put = (x, y, z) => { const n = 1 + Math.floor(R() * 3); for (let i = 0; i < n; i++) B.add(pad, WM.moss, x + (R() - 0.5) * 0.3, y - 0.01, z + (R() - 0.5) * 0.3, R() * 3, 0, 0, 0.5 + R() * 0.8); };
+    for (let k = 5; k <= N; k++) { const y = yk(k), xa = k === N ? xi(k) + 0.25 : xi(k - 1) - 0.2, za = k === N ? zi(k) + 0.25 : zi(k - 1) + 0.2, n = (k - 3) * 14;
+      for (let i = 0; i < n; i++) { const t = R(), side = R(); if (side < 0.35) put(-xa, y, za + t * (ZN - za)); else if (side < 0.7) put(xa, y, za + t * (ZN - za)); else put(-xa + t * 2 * xa, y, za); } } }
+  // ---- pots by the water on the bottom tread
+  for (const [x, z, br] of [[-xi(7) - 0.45, 2, 1], [-xi(7) - 0.4, 2.6, 0], [xi(7) + 0.45, -3, 1], [xi(7) + 0.42, 5.5, 0], [-6, zi(7) - 0.4, 0], [5, zi(7) - 0.45, 1], [5.6, zi(7) - 0.4, 0]])
+    B.lathe(POT, br ? M.brass : M.red, x, yk(7), z, 10);
+  // ---- gateways where the top flights start: a cusped arch on piers, a cornice and merlons, chhatris on the piers,
+  // and a torch either side
+  for (const [gx, gz, ry] of [[0, ZS - 0.15, 0], [-AX - 0.15, midW, PI / 2], [AX + 0.15, midW, PI / 2]]) {
+    const G = frame(B, gx, TOP, gz, ry), w = 3.6, pier = 0.6, h = 3.1;
+    G.arch(w, h, pier, 0.55, M.sandFine, 0, 0, 0, 0, 'cusped'); G.box(w + 2 * pier + 0.3, 0.22, 0.75, M.sandFine, 0, h + pier, 0); G.box(w + 2 * pier + 0.1, 0.4, 0.55, M.sand, 0, h + pier + 0.22, 0);
+    for (let k = 0; k < 5; k++) G.add(MERLON_S, M.sandFine, -1.2 + k * 0.6, h + pier + 0.62, 0);
+    for (const e of [-1, 1]) { const px = e * (w / 2 + pier / 2); G.chhatri(0.42, 0.75, M.sandFine, px, h + pier + 0.62, 0, { cols: 4 });
+      const [sxx, szz] = G.P(px, 0); B.solid(sxx, szz, ry ? 0.75 : pier, ry ? pier : 0.75, 0, TOP + h + pier + 2);
+      const [tx, tz] = G.P(e * (w / 2 + pier + 0.7), ry ? (gx < 0 ? -0.9 : 0.9) : -0.9); // a torch outside the gate
+      B.cyl(0.07, 0.1, 1.9, M.dark, tx, TOP, tz, 6); B.lathe([[0.05, 0], [0.26, 0.14], [0.28, 0.24], [0.001, 0.24]], M.brass, tx, TOP + 1.9, tz, 10); B.flame(tx, TOP + 2.12, tz, 0.9); B.solid(tx, tz, 0.3, 0.3, 0, TOP + 2.4); } }
+  // ---- a well wheel at the rim over the pit: two posts, arms reaching out, the wheel, a rope down to a bucket at the water
+  for (const wx of [-7.5, 7.5]) { const zp = ZN + 0.7, zw = ZN - 1.35, yw = TOP + 2.35;
+    for (const e of [-1, 1]) { B.box(0.3, 2.6, 0.3, M.sand, wx + e * 0.75, TOP, zp); B.solid(wx + e * 0.75, zp, 0.34, 0.34, 0, TOP + 2.7);
+      const len = Math.hypot(zp - zw, 0.25), a = Math.atan2(-(zp - zw), 0); B.add(new THREE.BoxGeometry(0.14, 0.14, len), M.darkWood, wx + e * 0.75, yw + 0.12, (zp + zw) / 2, 0, -0.12); }
+    B.box(1.8, 0.16, 0.2, M.darkWood, wx, TOP + 2.6, zp);
+    B.add(new THREE.CylinderGeometry(0.04, 0.04, 1.6, 6), M.dark, wx, yw, zw, 0, 0, PI / 2); // the axle
+    B.add(new THREE.TorusGeometry(0.45, 0.05, 6, 20), M.darkWood, wx, yw, zw, PI / 2);
+    for (let k = 0; k < 4; k++) B.add(new THREE.BoxGeometry(0.05, 0.88, 0.05), M.darkWood, wx, yw, zw, 0, k * PI / 4);
+    const yb = YW + 0.9, ropeL = yw - 0.45 - yb; B.cyl(0.018, 0.018, ropeL, M.fabric || M.darkWood, wx, yb + 0.3, zw - 0.45, 4);
+    B.lathe([[0.001, 0], [0.16, 0.02], [0.2, 0.2], [0.17, 0.3], [0.001, 0.3]], M.brass, wx, yb, zw - 0.45, 10); }
   B.vehicleCircle(36, 3, true); // the rover keeps out
   B.done();
   return { x: sx + 4, z: sz };
