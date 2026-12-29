@@ -215,7 +215,11 @@ function bodyGeometry(kit, hairStyle) {
     blob(B, onHead(s * 0.37, 0.3, 0.9, 0.001), 0.019, 0.0035, 0.005, SL.hair, wH, 6, 4, [0, s * 0.35, s * -0.12]);
     blob(B, e.clone().add(V3(0, 0.0047, 0.0012)), 0.0148, 0.0016, 0.0042, SL.hair, wH, 7, 3, [0, s * 0.35, s * -0.06]); // the upper lid's lashes
     // ears: a flattened shell, its rim turned out behind, tilted back
-    blob(B, onHead(s, 0.02, -0.1, -0.004), 0.009, 0.03, 0.019, SL.skin, wH, 7, 5, [0.12, 0, s * 0.08], (p, x, y, z) => { p.x += s * 0.006 * (1 - Math.abs(y)) * (z < 0 ? 1 : 0.2); });
+    // the outer face dished into a bowl inside a rolled rim, the lobe fuller; the bowl's hollow a shade darker
+    const ec = onHead(s, 0.02, -0.1, -0.004);
+    blob(B, ec, 0.011, 0.03, 0.019, SL.skin, wH, 14, 10, [0.12, 0, s * 0.08], (p, x, y, z) => { const r2 = y * y + z * z;
+      p.x += s * 0.006 * (1 - Math.abs(y)) * (z < 0 ? 1 : 0.2); if (x * s > 0) p.x -= s * 0.012 * Math.max(0, 1 - r2 * 1.5) ** 1.5; if (y < -0.55) p.x += s * 0.002; });
+    blob(B, ec.clone().add(V3(s * 0.0035, -0.002, 0.001)), 0.003, 0.012, 0.0075, SL.lip, wH, 8, 5, [0.12, 0, s * 0.08]);
   }
   // the nose: a bridge from the brow down to the tip, the nostrils wider
   tubeC(B, { O: onHead(0, 0.2, 1, -0.006), A: V3(0, -1, 0.12).normalize(), U: X, F: V3(0, 0.12, 1).normalize(), n: 7, rings: [
@@ -226,7 +230,9 @@ function bodyGeometry(kit, hairStyle) {
   blob(B, onHead(0, -0.585, 1, -0.0045), 0.016, 0.0046, 0.0055, SL.lip, wH, 6, 4, [-0.15, 0, 0]);
   // hair, or a cap over cropped hair, or a helmet
   const shell = (yl, th, slot, nu, nv, lip) => { const rows = shellRows(yl, th, nu, nv, lip).map((r) => r.map((p) => B.v(p.add(HC), wH))); B.band(rows, slot, (x, y, z) => V3(x, y, z).sub(HC)); };
-  const hairline = (x, z) => -0.42 + 0.88 * sst(-0.25, 0.95, z) + 0.12 * gau(Math.abs(x) - 1, 0.25) * sst(-0.2, 0.3, z) - 0.25 * gau(Math.abs(x) - 0.95, 0.1) * gau(z - 0.15, 0.12);
+  // the hairline: low at the nape, up over the brow, and at the sides arched over each ear (with a sideburn in front of it)
+  const hairline = (x, z) => -0.42 + 0.88 * sst(-0.25, 0.95, z) + 0.12 * gau(Math.abs(x) - 1, 0.25) * sst(-0.2, 0.3, z) - 0.25 * gau(Math.abs(x) - 0.95, 0.1) * gau(z - 0.15, 0.12)
+    + 0.62 * gau(Math.abs(x) - 1, 0.32) * gau(z + 0.04, 0.17);
   // a peak (cap or helmet): from the front edge out and down, a top, an underside and a rim
   const peak = (yl, lift, len, droop, a0, N, thick) => { const top = [], bot = [];
     for (let j = 0; j <= 3; j++) { const rt = [], rb = []; for (let i = 0; i <= N; i++) { const phi = -a0 + 2 * a0 * i / N, x = Math.sin(phi), z = Math.cos(phi), e = Math.asin(yl(x, z)), d = hdir(Math.cos(e) * x, Math.sin(e), Math.cos(e) * z), f = j / 3;
@@ -235,7 +241,7 @@ function bodyGeometry(kit, hairStyle) {
     B.band(top, SL.hat, Y, false); B.band(bot, SL.hat, D, false); B.band([top[3], bot[3]], SL.hat, (x, y, z) => V3(x - HC.x, 0, z - HC.z), false); };
   if (kit.hat === 'hair' || kit.hat === 'cap') {
     const style = kit.hat === 'cap' ? 'buzz' : hairStyle, vol = { crop: 0.009, top: 0.016, buzz: 0.0045 }[style];
-    shell(hairline, (v, x, z) => 0.0028 + vol * sst(0, 0.45, v) * (1 + (style === 'top' ? 0.4 * sst(0.2, 1, z) : 0)), SL.hair, 40, 9, 1);
+    shell(hairline, (v, x, z) => 0.0028 + vol * sst(0, 0.45, v) * (1 + (style === 'top' ? 0.4 * sst(0.2, 1, z) : 0)), SL.hair, 72, 9, 1);
   }
   if (kit.hat === 'cap') {
     const yl = (x, z) => 0.04 + 0.3 * sst(-0.7, 1, z);

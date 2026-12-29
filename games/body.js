@@ -73,7 +73,7 @@ function build(W) {
     [1.31, 0.162, 0.115, 0.1, 0.004], [1.365, 0.164, 0.106, 0.1, 0.001], [1.41, 0.158, 0.09, 0.093, -0.004], [1.45, 0.14, 0.076, 0.084, -0.009], [1.48, 0.106, 0.064, 0.071, -0.012], [1.505, 0.075, 0.057, 0.063, -0.013], [1.525, 0.056, 0.046, 0.052, -0.014]];
   P(loft(T), 0, [-0.2, 0.78, -0.16, 0.2, 1.55, 0.15], 'trunk');
   // the crotch, filled so the inner thighs don't pinch into a crease
-  P(ellipsoid(v3(0, 0.84, -0.018), [0, 1, 0], [1, 0, 0], [0, 0, 1], 0.05, 0.05, 0.068), 0.035, bx(v3(0, 0.84, -0.018), 0.11), 'trunk'); // front to back: the trousers' seam bridges the legs
+  P(ellipsoid(v3(0, 0.83, -0.016), [0, 1, 0], [1, 0, 0], [0, 0, 1], 0.052, 0.064, 0.066), 0.035, bx(v3(0, 0.83, -0.016), 0.12), 'trunk'); // front to back: the trousers' seam bridges the legs
   // the neck, from the trapezius into the skull
   const n0 = v3(0, 1.465, -0.016), n1 = v3(0, 1.648, 0.006);
   P(roundCone(n0, n1, 0.059, 0.047), 0.03, bseg(n0, n1, 0.08), 'neck');
