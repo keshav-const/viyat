@@ -199,7 +199,7 @@ export function createLanderSim(env) {
       const fp = f.clone().applyAxisAngle(up, s.yaw).add(s.pos); const pen = hs[i] - fp.y;
       if (pen > -0.02) { contacts++; maxPen = Math.max(maxPen, pen); if (pen > 0) acc.y += (pen * 260 - s.vel.y * 26) / 4 * (g / 9.81 + 0.4); }
     });
-    s.contact = contacts > 0;
+    s.contact = contacts > 0; s.airT = s.contact ? s.airT : (s.airT || 0) + dt; // how long this flight has been off the ground
     if (s.contact) { const fr = engines && s.thrust > 0.5 ? 0.8 : 7; s.vel.x *= Math.exp(-dt * fr); s.vel.z *= Math.exp(-dt * fr); }
     s.vel.addScaledVector(acc, dt); s.pos.addScaledVector(s.vel, dt);
     if (maxPen > 0.35) { s.pos.y += maxPen - 0.35; if (s.vel.y < 0) s.vel.y = 0; }
@@ -207,7 +207,7 @@ export function createLanderSim(env) {
     for (const c of env.solids) { const dx = s.pos.x - c.x, dz = s.pos.z - c.z, d = Math.hypot(dx, dz), m = c.r + 3; if (d < m && s.pos.y < c.top) { const k = m / Math.max(d, 1e-3); s.pos.x = c.x + dx * k; s.pos.z = c.z + dz * k; const vn = (s.vel.x * dx + s.vel.z * dz) / Math.max(d, 1e-3); if (vn < 0) { s.vel.x -= vn * dx / d; s.vel.z -= vn * dz / d; } } }
     // ---- touchdown ----
     if (s.contact && !s.wasContact) {
-      const vs = -s.vel.y; s.touchdown = vs; if (vs > 0.05 && vs < 0.5) ach('soft'); // a real descent, set down gently
+      const vs = -s.vel.y; s.touchdown = vs; if (s.airT > 6 && vs > 0.05 && vs < 0.5) ach('soft'); s.airT = 0; // a real flight (not a placement settling), set down gently
       if (vs > 4) say(`Hard landing · ${vs.toFixed(1)} m/s`, 3); else if (vs > 0.3) say(`Touchdown · ${vs.toFixed(1)} m/s`, 2.5);
     }
     s.wasContact = s.contact;
