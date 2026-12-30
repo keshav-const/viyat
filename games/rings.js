@@ -103,6 +103,7 @@ export function createRings({ toast, onTask = () => {}, blocked = () => false })
   }
   function finish() {
     const t = +st.t.toFixed(2), prev = st.best; st.phase = 'done';
+    dispatchEvent(new CustomEvent('viyat-game-end', { detail: { game: 'rings', v: t, low: true, text: fmt(t) } })); // for a head-to-head (Together)
     const better = records.setGameBest(id(), t, true);
     beep(660, 0.18, 0.2); setTimeout(() => beep(990, 0.35, 0.2), 160);
     onTask('rings1'); if (Object.keys(COURSES).every((k) => records.gameBest('rings:' + k))) onTask('rings4');

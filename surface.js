@@ -11,6 +11,7 @@ const BOUND = 6000;
 import { buildLander, createLanderSim, poseLander, FEET } from './lander.js';
 import { buildAstronaut, poseAstronaut, seatAstronaut } from './astronaut.js';
 import { buildRover, createRoverSim, poseRover, SEAT } from './rover.js';
+import { buildCrawler, poseCrawler, CSEATS, CEYE, CRAWLER_HW, CRAWLER_HL } from './crawler.js';
 import { createWater } from './water.js';
 import { ATMO, installAtmosphere } from './atmosphere.js';
 import { motes as fxMotes, flames, plume, lightLevel } from './fx.js';
@@ -830,6 +831,9 @@ export function createSurface(renderer, key, opts = {}) {
   }
   // the rover rides down with the lander and is set on the ground when you first step out
   const rover = buildRover(); rover.visible = false; scene.add(rover);
+  // or the Crew Crawler (six seats, for a room of friends): the same driving model under a longer body, built when first asked for
+  let crawler = null, veh = rover, vkind = 'rover';
+  const vSeat = () => (vkind === 'crawler' ? CSEATS[0] : SEAT);
   const rv = createRoverSim({ g: W.g, drag: W.drag, heightAt: (x, z) => groundAt(x, z), solids: colliders, query: (p, r, out) => scatter.query(p, r, out), bound: BOUND,
     water: water ? water.level : null, current: (x, z, out) => (water ? water.current(x, z, out) : out.set(0, 0, 0)), wind: () => windNow });
   // splashes: thrown up by the wheels and the paddling, falling back into the water
@@ -852,7 +856,7 @@ export function createSurface(renderer, key, opts = {}) {
     for (const c of landerSolids) { c.top = P.y + (c.cab ? 6 : 2.6); }
   }
   // the rover's footprint, a box in its own frame (wheels and body): half width, half length
-  const RV_HW = 1.5, RV_HL = 2.65;
+  let RV_HW = 1.5, RV_HL = 2.65;
   // a spot where the parked rover touches nothing: tried in order, the first clear one wins
   const _near = [];
   function clearSpot(cands) {
@@ -884,7 +888,7 @@ export function createSurface(renderer, key, opts = {}) {
     if (hw - Math.abs(lx) < hl - Math.abs(lz)) nx = Math.sign(lx || 1) * hw; else nz = Math.sign(lz || 1) * hl;
     p.x = rv.s.pos.x + nx * c + nz * sn; p.z = rv.s.pos.z - nx * sn + nz * c;
   }
-  const seatW = new THREE.Vector3();
+  const seatW = new THREE.Vector3(), PAS_SEAT = new THREE.Vector3(-SEAT.x, SEAT.y, SEAT.z), _rideE = new THREE.Euler();
 
   const st = {
     phase: 'descent', t: 0, pos: new THREE.Vector3(), vel: new THREE.Vector3(), yaw: 0, camYaw: 0.6, camPitch: 0.22, camDist: 22, camOff: 0, walk: 0, onGround: true, view: 'third', lamp: 'auto', beam: 'dipped', fuel: 1, jet: 0, jetArm: false, act: null, actK: 0, actT: 0, scan: null, pingT: 0,
@@ -1025,7 +1029,7 @@ export function createSurface(renderer, key, opts = {}) {
       st.phase = 'walk'; astro.root.visible = true;
       if (!roverOut) { // unload the rover beside the lander, facing the same way
         const [rx, rz] = clearSpot(ringAround(sim.s.pos.x, sim.s.pos.z, sim.s.yaw, 7));
-        rv.place(rx, rz, sim.s.yaw); rover.visible = true; roverOut = true;
+        rv.place(rx, rz, sim.s.yaw); veh.visible = true; roverOut = true;
       }
       const off = new THREE.Vector3(-1.6, 0, -4.2).applyAxisAngle(new THREE.Vector3(0, 1, 0), sim.s.yaw);
       st.pos.copy(sim.s.pos).add(off); st.pos.y = groundAt(st.pos.x, st.pos.z); st.vel.set(0, 0, 0); st.yaw = sim.s.yaw; st.camDist = 7;
@@ -1040,7 +1044,7 @@ export function createSurface(renderer, key, opts = {}) {
     setView(v) { st.view = v === undefined ? (st.view === 'first' ? 'third' : 'first') : v; if (st.view === 'first') { st.camPitch = 0.22; st.camOff = 0; } else if (st.camDist < 4) st.camDist = st.phase === 'walk' ? 7 : st.phase === 'drive' ? 12 : 22; return st.view; },
     // what the ears need, for the planet's soundscape: where you are, the light, the wind, the water, the rover
     listen() {
-      const p = st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : sim.s.pos;
+      const p = st.phase === 'walk' || st.phase === 'ride' ? st.pos : st.phase === 'drive' ? rv.s.pos : sim.s.pos;
       const near = {}; for (const o of pois) near[o.name] = Math.max(0, Math.hypot(p.x - o.x, p.z - o.z) - o.r);
       return { key, phase: st.phase, day, night, wind: windNow.length(), near, rain: wx.rain, dust: wx.dust, thunder, indoor,
         river: key === 'ekatva' ? Math.abs(p.x - RIVER(p.z)) : Infinity, riverX: key === 'ekatva' ? RIVER(p.z) : 0, windK: W.wind * wx.wind, wet: Math.max(0, waterAt - groundAt(p.x, p.z)),
@@ -1051,12 +1055,37 @@ export function createSurface(renderer, key, opts = {}) {
         landN: st.landN || 0, scanN: st.scanN || 0, scanDone: !!(st.scan && st.scan.result), beaconN: beacons.length, lampN: st.lampN || 0 };
     },
     rover: rv.s,
+    // which body the rover's driving model wears: 'rover' (two seats) or 'crawler' (six); swapped on foot, in place
+    get vehicle() { return vkind; },
+    get seatCount() { return vkind === 'crawler' ? CSEATS.length : 2; },
+    setVehicle(kind) {
+      if (kind === vkind || st.phase === 'drive' || (kind !== 'rover' && kind !== 'crawler')) return false;
+      if (kind === 'crawler' && !crawler) { crawler = buildCrawler(); crawler.visible = false; scene.add(crawler); }
+      const was = veh; veh = kind === 'crawler' ? crawler : rover; vkind = kind; veh.userData.beam = st.beam;
+      [RV_HW, RV_HL] = kind === 'crawler' ? [CRAWLER_HW, CRAWLER_HL] : [1.5, 2.65];
+      was.visible = false; veh.visible = roverOut;
+      if (roverOut) { const [rx, rz] = clearSpot([[rv.s.pos.x, rv.s.pos.z], ...ringAround(rv.s.pos.x, rv.s.pos.z, rv.s.yaw, 3)]); rv.place(rx, rz, rv.s.yaw); }
+      return true;
+    },
+    // seat i of the vehicle (0 is the driver's), in the world: its cushion top, and the vehicle's turn
+    seatAt(i, out) { const list = vkind === 'crawler' ? CSEATS : [SEAT, PAS_SEAT]; const v = list[i]; if (!v || !roverOut) return null; return out.copy(v).applyQuaternion(veh.quaternion).add(veh.position); },
+    get vehicleQuat() { return veh.quaternion; },
+    // riding as a friend's passenger: Together moves you with their vehicle each frame
+    ride(yaw) { if (st.phase !== 'walk') return false; if (st.sit) standUp(); st.phase = 'ride'; st.rideYaw = yaw || 0; st.camDist = Math.max(st.camDist, 9); camYawS = null; st.camOff = 0; return true; },
+    rideFrame(pos, quat, dt) {
+      if (st.phase !== 'ride') return; astro.root.position.copy(pos); astro.root.quaternion.copy(quat); seatAstronaut(astro, 0, dt, 'lap');
+      st.pos.copy(pos); st.vel.set(0, 0, 0); st.rideYaw = _rideE.setFromQuaternion(quat, 'YXZ').y;
+    },
+    unride(side) { // out of a friend's vehicle: stepped down beside it (side: a world point to step to)
+      if (st.phase !== 'ride') return false; st.phase = 'walk'; if (side) st.pos.set(side.x, 0, side.z);
+      st.pos.y = groundAt(st.pos.x, st.pos.z); st.vel.set(0, 0, 0); st.yaw = st.rideYaw; astro.root.quaternion.identity(); astro.root.rotation.set(0, st.yaw, 0); st.camDist = 7; return true;
+    },
     // into the rover (when next to it) or out of it
     drive() {
-      if (st.phase === 'walk' && roverOut && st.pos.distanceTo(rv.s.pos) < 4.5) { st.phase = 'drive'; st.camDist = 12; camYawS = null; st.camOff = 0; return true; }
+      if (st.phase === 'walk' && roverOut && st.pos.distanceTo(rv.s.pos) < Math.max(4.5, RV_HL + 1.6)) { st.phase = 'drive'; st.camDist = 12; camYawS = null; st.camOff = 0; return true; }
       if (st.phase === 'drive') {
         if (Math.abs(rv.s.speed) > 2) return false;
-        const o = new THREE.Vector3(-2.3, 0, 0.2).applyAxisAngle(new THREE.Vector3(0, 1, 0), rv.s.yaw);
+        const o = new THREE.Vector3(-(RV_HW + 0.8), 0, vkind === 'crawler' ? -CRAWLER_HL * 0.45 : 0.2).applyAxisAngle(new THREE.Vector3(0, 1, 0), rv.s.yaw);
         st.phase = 'walk'; st.pos.copy(rv.s.pos).add(o); st.pos.y = groundAt(st.pos.x, st.pos.z); st.vel.set(0, 0, 0); st.yaw = rv.s.yaw; st.camYaw = rv.s.yaw + 0.4; st.camDist = 7;
         astro.root.rotation.set(0, rv.s.yaw, 0); return true;
       }
@@ -1072,7 +1101,7 @@ export function createSurface(renderer, key, opts = {}) {
         for (let r = home.r + 6; r < home.r + 40; r += 4) for (let k = 0; k < 24; k++) { const a = a0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 12); cands.push([home.x + Math.cos(a) * r, home.z + Math.sin(a) * r]); }
       }
       const [rx, rz] = clearSpot(cands);
-      rv.place(rx, rz, st.yaw); rover.visible = true; roverOut = true; return true;
+      rv.place(rx, rz, st.yaw); veh.visible = true; roverOut = true; return true;
     },
     recall() { if (st.phase === 'drive') { st.phase = 'walk'; astro.root.rotation.set(0, 0, 0); } if (st.phase !== 'walk') return false; st.phase = 'pilot'; astro.root.visible = false; st.camDist = 22; st.camYaw = sim.s.yaw + 0.5; camYawS = null; return true; },
     setQuality(nq) {
@@ -1107,7 +1136,7 @@ export function createSurface(renderer, key, opts = {}) {
     get beacons() { return beacons; },
     // H: in the rover, dipped or high beam; on foot, the helmet lamp's level
     lights() {
-      if (st.phase === 'drive') { st.beam = st.beam === 'high' ? 'dipped' : 'high'; rover.userData.beam = st.beam; rv.s.msg = st.beam === 'high' ? 'Headlamps: high beam' : 'Headlamps: dipped'; rv.s.msgT = 1.6; return true; }
+      if (st.phase === 'drive') { st.beam = st.beam === 'high' ? 'dipped' : 'high'; veh.userData.beam = st.beam; rv.s.msg = st.beam === 'high' ? 'Headlamps: high beam' : 'Headlamps: dipped'; rv.s.msgT = 1.6; return true; }
       if (st.phase !== 'walk') return false;
       st.lampN = (st.lampN || 0) + 1; st.lamp = LAMP_ORDER[(LAMP_ORDER.indexOf(st.lamp) + 1) % LAMP_ORDER.length]; st.lander.msg = LAMP_NAME[st.lamp]; st.lander.msgT = 1.6; return true;
     },
@@ -1124,7 +1153,7 @@ export function createSurface(renderer, key, opts = {}) {
       for (const b of beacons) out.push({ name: b.name, pos: new THREE.Vector3(b.x, b.y + 3, b.z), beacon: true });
       return out;
     },
-    get here() { return st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : sim.s.pos; },
+    get here() { return st.phase === 'walk' || st.phase === 'ride' ? st.pos : st.phase === 'drive' ? rv.s.pos : sim.s.pos; },
     get room() { return st.phase === 'walk' ? zoneAt(st.pos.x, st.pos.z, st.pos.y) : null; },
     get layout() { return { boxes, floors, zones, colliders, seats }; },
     ground: (x, z) => groundAt(x, z), get astro() { return astro; },
@@ -1168,7 +1197,7 @@ export function createSurface(renderer, key, opts = {}) {
         else if (st.phase === 'walk' && waterAt - groundAt(st.pos.x, st.pos.z) > 0.3) { wake.x = st.pos.x; wake.z = st.pos.z; wake.speed = Math.hypot(st.vel.x, st.vel.z) * 0.5; wake.on = true; }
         else wake.on = false;
         const dz = tmpC.set(S.nightZen).lerp(tmpC2.set(S.dayZen), day);
-        water.update(t, sunDir, sun.color, Math.max(0.15, S.sunI * ss(-0.03, 0.12, sunDir.y) / 2.5), day, dz, scene.fog.color, wake, [...(roverOut ? rover.userData.lamps : []), astro.spot]);
+        water.update(t, sunDir, sun.color, Math.max(0.15, S.sunI * ss(-0.03, 0.12, sunDir.y) / 2.5), day, dz, scene.fog.color, wake, [...(roverOut ? veh.userData.lamps || [] : []), astro.spot]);
       }
 
       // ---- the rover ----
@@ -1178,13 +1207,13 @@ export function createSurface(renderer, key, opts = {}) {
         rv.update(dt, driving ? { fwd: input.fwd, turn: THREE.MathUtils.clamp(input.turn + input.strafe, -1, 1), brake: input.jump, boost: input.run } : { fwd: 0, turn: 0, brake: true, boost: false });
         { const ox = rv.s.pos.x, oz = rv.s.pos.z; pushOutOfBoxes(rv.s.pos, 2.0, rv.s.pos.y + 0.3);
           if (Math.hypot(rv.s.pos.x - ox, rv.s.pos.z - oz) > 0.02) { rv.s.speed *= 0.4; if (rv.s.vel) rv.s.vel.multiplyScalar(0.4); } } // hit a wall: most of the speed is lost
-        poseRover(rover, rv.s, rv.groundAt, night, t, dt);
+        (vkind === 'crawler' ? poseCrawler : poseRover)(veh, rv.s, rv.groundAt, night, t, dt);
         if (rv.s.splash > 0.3 && Math.random() < Math.min(1, rv.s.splash * 0.5)) spawnSplash(Math.ceil(rv.s.splash), rv.s.pos.x, rv.s.pos.z, rv.s.yaw, Math.abs(rv.s.speed) + 1);
-        for (const l of rover.userData.lights || []) if (l.kind === 'beacon') l.m.visible = ((t + l.phase) % 1.6) < 0.14;
+        for (const l of veh.userData.lights || []) if (l.kind === 'beacon') l.m.visible = ((t + l.phase) % 1.6) < 0.14;
         if (driving) { // the astronaut sits in the driver's seat
-          seatW.copy(SEAT).applyQuaternion(rover.quaternion).add(rover.position);
-          astro.root.position.copy(seatW); astro.root.quaternion.copy(rover.quaternion);
-          seatAstronaut(astro, rv.s.steer, dt, rover.userData.cockpit.grip);
+          seatW.copy(vSeat()).applyQuaternion(veh.quaternion).add(veh.position);
+          astro.root.position.copy(seatW); astro.root.quaternion.copy(veh.quaternion);
+          seatAstronaut(astro, rv.s.steer, dt, veh.userData.cockpit.grip);
           astro.spot.intensity = night * 3; // the helmet lamp dimmed at the wheel: at arm's length it glares off the dash (the headlamps light the way)
           st.pos.copy(rv.s.pos);
           if (Math.abs(rv.s.speed) > 3 && W.dust > 0 && Math.random() < 0.6) spawnDust(2, new THREE.Vector3(rv.s.pos.x - Math.sin(rv.s.yaw) * -2.2, 0, rv.s.pos.z - Math.cos(rv.s.yaw) * -2.2), 0.5, 2, 1.5);
@@ -1275,9 +1304,14 @@ export function createSurface(renderer, key, opts = {}) {
         if (!st.sit && st.onGround) { if ((seatTick = (seatTick + 1) % 4) === 0) st.nearSeat = nearestSeat(st.pos, 1.5); } else if (!st.sit) st.nearSeat = null;
       }
       // ---- camera ----
-      focus.copy(st.phase === 'walk' ? _eye.set(st.pos.x, st.visY ?? st.pos.y, st.pos.z) : st.phase === 'drive' ? rv.s.pos : L.pos).add(new THREE.Vector3(0, st.phase === 'walk' ? 1.5 : st.phase === 'drive' ? 1.8 : 3, 0));
+      focus.copy(st.phase === 'walk' ? _eye.set(st.pos.x, st.visY ?? st.pos.y, st.pos.z) : st.phase === 'drive' ? rv.s.pos : st.phase === 'ride' ? st.pos : L.pos).add(new THREE.Vector3(0, st.phase === 'walk' ? 1.5 : st.phase === 'drive' ? 1.8 : 3, 0));
       let yaw, dist;
       if (st.phase === 'walk') { yaw = st.camYaw; dist = st.camDist; }
+      else if (st.phase === 'ride') { // a friend's passenger: the camera rides behind their vehicle (drag to look round)
+        if (!input.dragging) st.camOff *= Math.exp(-dt * 0.8);
+        const want = st.rideYaw + st.camOff; camYawS = camYawS === null ? want : camYawS + wrapAngle(want - camYawS) * (1 - Math.exp(-dt * 3));
+        yaw = camYawS; dist = st.camDist; st.camYaw = yaw;
+      }
       else if (st.phase === 'drive') { // a chase camera that swings round behind the rover as it turns
         if (!input.dragging) st.camOff *= Math.exp(-dt * (Math.abs(rv.s.speed) > 2 ? 1.2 : 0.05));
         const want = rv.s.yaw + st.camOff; camYawS = camYawS === null ? want : camYawS + wrapAngle(want - camYawS) * (1 - Math.exp(-dt * 3.5));
@@ -1300,10 +1334,10 @@ export function createSurface(renderer, key, opts = {}) {
           _look.set(-Math.sin(st.camYaw) * Math.cos(lp), -Math.sin(lp), -Math.cos(st.camYaw) * Math.cos(lp)).add(camera.position);
           camera.up.set(0, 1, 0); camera.lookAt(_look);
         } else { // fixed to the vehicle: it tilts and bumps with it; drag to look round
-          const obj = st.phase === 'drive' ? rover : lander;
+          const obj = st.phase === 'drive' ? veh : lander;
           if (!input.dragging) st.camOff *= Math.exp(-dt * 0.6);
           obj.updateMatrixWorld(); obj.getWorldQuaternion(_q);
-          camera.position.copy(st.phase === 'drive' ? EYE_SEAT : EYE_LANDER).applyQuaternion(_q).add(obj.getWorldPosition(_eye));
+          camera.position.copy(st.phase === 'drive' ? (vkind === 'crawler' ? CEYE : EYE_SEAT) : EYE_LANDER).applyQuaternion(_q).add(obj.getWorldPosition(_eye));
           const ly = st.camOff, lpp = st.phase === 'pilot' ? lp + 0.25 : lp + 0.24; // look a little down: the ground from the lander, the wheel and the dash from the rover
           _look.set(-Math.sin(ly) * Math.cos(lpp), -Math.sin(lpp), -Math.cos(ly) * Math.cos(lpp)).applyQuaternion(_q).add(camera.position);
           camera.up.set(0, 1, 0).applyQuaternion(_q); camera.lookAt(_look);
@@ -1321,7 +1355,7 @@ export function createSurface(renderer, key, opts = {}) {
         let want = dist;
         if (!room && camSolids.length) { camRay.set(focus, off); camRay.far = dist + 0.4; const hit = camRay.intersectObjects(camSolids, false)[0]; if (hit) want = Math.max(0.3, hit.distance - 0.25); }
         // the parked lander and the rover are solid to the camera too (upright cylinders round each, up to its height)
-        if (!room) for (const [o2, r2, h2, on] of [[sim.s.pos, 4.6, 6.5, st.phase !== 'pilot'], [rv.s.pos, 2.6, 2.6, st.phase === 'walk']]) {
+        if (!room) for (const [o2, r2, h2, on] of [[sim.s.pos, 4.6, 6.5, st.phase !== 'pilot'], [rv.s.pos, RV_HW + 1.1, 2.6, st.phase === 'walk']]) {
           if (!on) continue; const fx = focus.x - o2.x, fz = focus.z - o2.z, a = off.x * off.x + off.z * off.z, b = 2 * (fx * off.x + fz * off.z), c = fx * fx + fz * fz - r2 * r2;
           if (c < 0 || a < 1e-6) continue; const disc = b * b - 4 * a * c; if (disc < 0) continue; const t = (-b - Math.sqrt(disc)) / (2 * a);
           if (t > 0 && t < want && focus.y + off.y * t < o2.y + h2) want = Math.max(0.6, t - 0.3); }
@@ -1399,7 +1433,7 @@ export function createSurface(renderer, key, opts = {}) {
       if (motes) { const u = motes.uniforms; u.uOp.value = (0.55 + 0.4 * wx.dust) * (1 - wx.rain); u.uSize.value = 0.05 + 0.18 * wx.dust; u.uSun.value.copy(sunDir); u.uLight.value = 0.12 + 0.88 * THREE.MathUtils.smoothstep(sunDir.y, -0.08, 0.2);
         motes.update(focus, [windNow.x * 0.4, windNow.z * 0.4], dt, renderer.getDrawingBufferSize(_dbs).y / 2); }
       cullLights(); updateVisor(fpp);
-      const here = st.phase === 'walk' ? st.pos : st.phase === 'drive' ? rv.s.pos : L.pos;
+      const here = st.phase === 'walk' || st.phase === 'ride' ? st.pos : st.phase === 'drive' ? rv.s.pos : L.pos;
       st.poi = pois.find((q) => Math.hypot(here.x - q.x, here.z - q.z) < q.r) || null;
       st.nearLander = st.phase === 'walk' && st.pos.distanceTo(L.pos) < 7;
       st.nearRover = st.phase === 'walk' && roverOut && st.pos.distanceTo(rv.s.pos) < 4.5;

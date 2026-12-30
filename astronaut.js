@@ -560,9 +560,10 @@ export function seatAstronaut(a, steer, dt, grips) {
   S.Ltx = S.Rtx = 1.35; S.Lmx = S.Rmx = -0.3; S.Lex = S.Rex = -1.05 + 0.15; S.Ltz = -0.05; S.Rtz = 0.05; S.Lto = S.Rto = 0;
   S.ALtx = S.ARtx = 0.85; S.ALtz = -0.12 + steer * 0.4; S.ARtz = 0.12 + steer * 0.4; S.ALmx = S.ARmx = 0.7;
   S.ALex = S.ARex = -0.1; S.ALey = -0.3; S.ARey = 0.3; S.ALez = S.ARez = 0; S.ALcu = S.ARcu = 0.85;
+  if (grips === 'lap') { S.ALtx = S.ARtx = 0.32; S.ALtz = -0.2; S.ARtz = 0.2; S.ALmx = S.ARmx = 1.2; S.ALcu = S.ARcu = 0.45; } // a passenger: hands resting on the thighs
   const k = a.gait.init ? 1 - Math.exp(-dt * 8) : 1;
   lerpP(P.cur, a.gait.init ? P.cur : S, S, k); a.gait.init = true;
-  if (grips) { // the hands on the rim: solved every frame from the current torso, so they never lag the wheel
+  if (grips && grips !== 'lap') { // the hands on the rim: solved every frame from the current torso, so they never lag the wheel
     const I = _ik, C = P.cur; I.o.position.set(C.px, C.py + 0.12, 0); I.o.rotation.set(C.trx, C.try, C.trz); I.o.updateMatrix(); I.m.copy(I.o.matrix).invert();
     for (let i = 0; i < 2; i++) {
       const l = i ? 'AR' : 'AL', side = i ? 1 : -1;

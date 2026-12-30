@@ -132,7 +132,7 @@ export function createRally({ toast, onTask = () => {}, blocked = () => false })
   const hud = courseHud('rally', {
     title: 'Rover rally', flag: 'viyat-tut-rally', again: () => S && start(S), leave: () => stop(),
     steps: [
-      { h: 'Rover rally', p: '<p>A loop of gates round the landing pad. Drive through every gate <b>in order</b> and back under the arch to finish; the clock starts on GO.</p><p>Press <kbd>R</kbd> while driving, anywhere on this world, to be put on the start grid.</p>' },
+      { h: 'Rover rally', p: '<p>A loop of gates round the landing pad. Drive through every gate <b>in order</b> and back under the arch to finish; the clock starts on GO.</p><p>Press <kbd>R</kbd> while driving within 160 m of the start arch to be put on the start grid.</p>' },
       { h: 'The gates', p: '<p>The next gate glows amber and has a beam of light over it; the marker on screen points to it when it is out of view.</p><p>Miss a gate and you have to turn back and go through it: the gates count only in order.</p>' },
       { h: 'Your ghost', p: '<p>Your best time on each world is kept, with split times at every gate. Next time a pale ghost of that run drives the course beside you: beat it.</p><p><kbd>Shift</kbd> boosts. <kbd>R</kbd> starts again, <kbd>Esc</kbd> quits, the <kbd>?</kbd> button shows this again.</p>' },
     ] });
@@ -245,6 +245,7 @@ export function createRally({ toast, onTask = () => {}, blocked = () => false })
   function finish() {
     const t = +st.t.toFixed(2), key = S.key, prevBest = st.best, hadGhost = !!ghost, ghostT = ghost ? ghost.t : null;
     st.phase = 'done'; st.frames.push(...frame(t));
+    dispatchEvent(new CustomEvent('viyat-game-end', { detail: { game: 'rally', v: t, low: true, text: fmt(t) } })); // for a head-to-head (Together)
     const better = records.setGameBest(id(), t, true);
     if (better && records.setGhost) records.setGhost(id(), { t, splits: st.splits, frames: st.frames });
     beep(660, 0.18, 0.2); setTimeout(() => beep(990, 0.35, 0.2), 160);

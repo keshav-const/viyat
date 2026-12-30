@@ -378,6 +378,7 @@ export function createCricket({ toast, onTask = () => {} }) {
   }
   function endInnings() {
     st.over_ = true; B.phase = 'over'; ball.visible = false; aimLine.visible = false;
+    dispatchEvent(new CustomEvent('viyat-game-end', { detail: { game: 'cricket', v: st.runs, text: `${st.runs} for ${st.wkts}` } })); // for a head-to-head (Together)
     onTask('bat'); if (st.runs >= 30) onTask('thirty'); if (st.runs >= 50) ach('fifty');
     const e = $('.ck-end'); e.hidden = false;
     $('.ck-end-t').textContent = `${st.runs} for ${st.wkts}`;

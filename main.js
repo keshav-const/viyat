@@ -203,7 +203,20 @@ together = createTogether({ toast, local: mpLocal, meta: mpMeta, catchUp: (d) =>
   beacons: () => { const s = WORLD.mode === 'surface' && WORLD.surface; return s ? { w: s.key, list: s.beacons.map((b) => [b.n, r2(b.x), r2(b.y), r2(b.z)]) } : { w: null, list: [] }; },
   photo: () => photo.save(),
   audio: () => (audio.ctx ? { ctx: audio.ctx, master: audio.master } : null),
-  air: () => (WORLD.surface && WORLD.surface.W.wind > 0 ? 1 : 0.08) });
+  air: () => (WORLD.surface && WORLD.surface.W.wind > 0 ? 1 : 0.08),
+  // riding together
+  vehicle: () => ({ kind: WORLD.surface ? WORLD.surface.vehicle : 'rover' }),
+  speed: () => (WORLD.surface ? WORLD.surface.rover.speed || 0 : 0),
+  localSeat: (n) => { const s = WORLD.mode === 'surface' && WORLD.surface; if (!s || s.st.phase !== 'drive') return null; const pos = s.seatAt(n, new THREE.Vector3()); if (!pos) return null;
+    const q = s.vehicleQuat.clone(), hw = s.vehicle === 'crawler' ? 1.75 : 1.5, side = new THREE.Vector3(Math.sign(n % 2 ? 1 : -1) * (hw + 0.9), 0, 0).applyQuaternion(q).add(pos); return { pos, quat: q, side }; },
+  ride: (yaw) => WORLD.surface && WORLD.surface.ride(yaw),
+  rideFrame: (pos, quat, dt) => WORLD.surface && WORLD.surface.rideFrame(pos, quat, dt),
+  unride: (side) => WORLD.surface && WORLD.surface.unride(side),
+  // head-to-head: the game that starts where I am (or null), whether one is on, and starting it (as R would)
+  duelHere: () => { const s = WORLD.mode === 'surface' && WORLD.surface; if (!s) return null; const h = games.here(s, s.st.poi); if (!h) return null;
+    return h[0] === 'rally' || h[0] === 'rings' || h[0] === 'cricket' || h[0] === 'pens' ? h[0] : h[0] === 'place' && / Archery/.test(h[1]) ? 'archery' : null; },
+  gamesBusy: () => games.busy,
+  duelStart: (kind) => { const s = WORLD.surface; if (s) games.startKind(kind, s); } });
 document.getElementById('btn-together').addEventListener('click', () => together.toggle());
 const _fw = new THREE.Vector3(); let _mpColour = null;
 function togetherFrame(dt) {
@@ -450,7 +463,7 @@ const helpEl = document.getElementById('help');
 const ACTIONS = [
   ['Moving', [['Forward', 'KeyW'], ['Back', 'KeyS'], ['Left', 'KeyA'], ['Right', 'KeyD'], ['Run · fast · descend', 'ShiftLeft'], ['Jump · jetpack · brake · climb', 'Space'], ['Boost (lander) · play here (on foot) · rest (seated)', 'KeyR']]],
   ['Doing', [['Use · drive · board', 'KeyE'], ['Scan', 'KeyQ'], ['Lamp · beam', 'KeyH'], ['Beacon', 'KeyG'], ['Wave · hold: emotes', 'KeyZ'], ['Sit (a seat, or a camp stool)', 'KeyX']]],
-  ['Going', [['Call the rover', 'KeyF'], ['Back to the lander', 'KeyB'], ['Leave the planet', 'KeyT'], ['First / third person', 'KeyC'], ['Photo mode', 'KeyO'], ['Next weather', 'KeyY'], ['Place labels', 'KeyM'], ['Journal of tasks', 'KeyJ']]],
+  ['Going', [['Call the rover', 'KeyF'], ['Swap rover / Crew Crawler', 'KeyU'], ['Back to the lander', 'KeyB'], ['Leave the planet', 'KeyT'], ['First / third person', 'KeyC'], ['Photo mode', 'KeyO'], ['Next weather', 'KeyY'], ['Place labels', 'KeyM'], ['Journal of tasks', 'KeyJ']]],
 ];
 const KEYTOK = /\b(W|A|S|D|Shift|Space|R|E|Q|H|G|Z|X|F|B|T|C|O|Y|M|J)\b/g, _kk = new Map();
 let BIND = {}; try { BIND = JSON.parse(localStorage.getItem('viyat-keys') || '{}') || {}; } catch (e) { BIND = {}; }
@@ -530,12 +543,14 @@ addEventListener('keydown', (e) => {
     const s = WORLD.surface;
     if (e.code === 'KeyE' && !e.repeat) {
       if (s.st.phase === 'pilot') { if (!s.stepOut()) s.st.lander.msg = 'Land first: hold Shift to settle', s.st.lander.msgT = 2.5; }
-      else if (s.st.phase === 'walk') { if (s.st.nearRover) s.drive(); else s.board(); }
+      else if (s.st.phase === 'ride') together.getOff();
+      else if (s.st.phase === 'walk') { if (together.tryBoard(s.roverOut ? s.st.pos.distanceTo(s.rover.pos) : Infinity)) return; if (s.st.nearRover) s.drive(); else s.board(); } // a friend's vehicle near you (nearer than your own): ask for a seat
       else if (s.st.phase === 'drive' && !s.drive()) { s.st.lander.msg = 'Slow down to get out'; s.st.lander.msgT = 2; }
     }
     if (e.code === 'KeyR' && !e.repeat && s.st.phase === 'walk') { if (s.st.sit) { if (s.seated) startRest(); return; } games.play(s, s.st.poi); return; } // play what is here (seated: rest until dusk or dawn)
     if (e.code === 'KeyI' && !e.repeat) { cardOpen = !cardOpen; calmAt = performance.now(); return; } // read more about the place
     if (e.code === 'KeyF' && !e.repeat) summonRover();
+    if (e.code === 'KeyU' && !e.repeat) swapVehicle();
     if (e.code === 'KeyX' && !e.repeat && s.sit() && s.st.sit) missions.event('sit', { at: s.st.poi && s.st.poi.name, stool: s.st.sit.s.kind === 'stool' }); // sit on a seat nearby (or a camp stool where you stand), or get up
     if (e.code === 'KeyH' && !e.repeat) s.lights(); // helmet lamp level, or the rover's beam
     if (e.code === 'KeyQ' && !e.repeat) s.scan(); // read what is in the middle of the view, ping the places round you
@@ -545,7 +560,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Escape' && document.body.classList.contains('photo')) document.body.classList.remove('photo');
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && document.body.classList.contains('photo')) { photo.save(); return; } // save the picture
     if (e.code === 'KeyC' && !e.repeat) s.setView();
-    if (e.code === 'KeyY' && !e.repeat) { if (together.weatherLocked(s.key)) toast('In this room the host sets the weather', { ms: 2200 }); else s.nextWeather(); }
+    if (e.code === 'KeyY' && !e.repeat) { if (together.weatherLocked(s.key)) toast('In this room the weather here is set by the host, or by whoever has been on this world longest', { ms: 2600 }); else s.nextWeather(); }
     if (e.code === 'KeyT') recallToLander(true);
     if (e.code === 'KeyB') recallToLander(false);
     if (e.code === 'KeyN') cycleSound(); if (e.code === 'KeyL') cycleLuna(); if (e.code === 'KeyM') { WORLD.labels = !WORLD.labels; }
@@ -1018,6 +1033,11 @@ async function recallToLander(leave) {
   else if (leave && s.st.phase === 'pilot') s.takeOff();
 }
 // the rover drives over to you (the trip is skipped with a short fade)
+async function swapVehicle() { // the rover (two seats) or the Crew Crawler (six), in the same spot
+  const s = WORLD.surface; if (!s || WORLD.busy || s.st.phase !== 'walk') { if (s && s.st.phase === 'drive') toast('Get out first to swap vehicles'); return; }
+  const to = s.vehicle === 'crawler' ? 'rover' : 'crawler'; WORLD.busy = true; await fade(1, 300); s.setVehicle(to); if (!s.roverOut) s.summon(); await fade(0, 400); WORLD.busy = false;
+  toast(to === 'crawler' ? 'The Crew Crawler · six seats: friends press E beside it to ride' : 'The rover · two seats', { ms: 2800 });
+}
 async function summonRover() {
   const s = WORLD.surface; if (!s || WORLD.busy || s.st.phase !== 'walk' || s.st.nearRover) return;
   WORLD.busy = true; await fade(1, 300); const ok = s.summon(); await fade(0, 400); WORLD.busy = false; if (ok) toast('Rover called · it drove over to you');
@@ -1075,16 +1095,17 @@ function updateWorldHUD() {
     const T = document.body.classList.contains('touch'); // on a touch screen the prompts name buttons, not keys
     setText(worldEls.p, kk(msg || (st.phase === 'descent' ? (T ? 'Descending · move the stick to take over' : 'Descending · any flight key to take over')
       : st.phase === 'ascent' ? 'Lifting off to orbit'
+      : st.phase === 'ride' ? `Riding with ${together.riding || 'a friend'}${T ? ' · tap Get out' : ' · E get out · drag to look round'}`
       : st.phase === 'pilot' ? (L.landed ? (T ? 'Landed · step outside, or Up to lift off' : 'Landed · E step outside · Space lift off · T back to orbit') : L.aglHold <= 0.4 ? 'Settling' : (T ? 'Flying · hold Down to land' : 'Flying · Shift down to land'))
       : st.phase === 'drive' ? `Driving · ${Math.round(Math.abs(rs.speed) * 3.6)} km/h${rs.air ? ' · airborne' : rs.float ? ' · afloat' : rs.depth > 0.08 ? ` · wading · ${rs.depth < 0.95 ? Math.round(rs.depth * 100) + ' cm' : rs.depth.toFixed(1) + ' m'} deep` : ''}${st.poi ? ' · ' + st.poi.name : ''}`
       : T ? (st.sit ? (s.seated && !WORLD.rest ? `Seated · tap Rest until ${restAim()}, or Stand up` : 'Seated · tap Stand up, or move') : st.nearSeat ? 'A seat · tap Sit' : st.nearRover ? 'The rover · tap Get in' : st.nearLander ? 'The lander · tap Board' : st.poi ? `You are at ${st.poi.name}` : 'Explore')
       : st.sit ? (s.seated && !WORLD.rest ? `Seated · R rest until ${restAim()} · X or move to stand up` : 'Seated · X or move to stand up') : st.nearRover ? 'E · Drive the rover' : st.nearSeat ? 'X · Sit down' : st.nearLander ? 'E · Board the lander' : st.poi ? `You are at ${st.poi.name}` : s.roverOut ? 'Explore · F call the rover · B back to the lander' : 'Explore · B back to the lander · T leave the planet')));
-    setText(worldEls.h, kk(st.phase === 'drive' ? 'W S drive · A D steer · Shift fast · Space brake · H high / dipped beam · E get out · ? all controls'
-      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump, again for the jetpack · Q scan · H lamp · X sit · F rover · B lander · R play · J tasks · ? all controls'
+    setText(worldEls.h, kk(st.phase === 'ride' ? 'E get out · drag to look round · Z emotes · ? all controls' : st.phase === 'drive' ? 'W S drive · A D steer · Shift fast · Space brake · H high / dipped beam · E get out · ? all controls'
+      : st.phase === 'walk' ? 'W A S D walk · Shift run · Space jump, again for the jetpack · Q scan · H lamp · X sit · F rover · U crawler · B lander · R play · J tasks · ? all controls'
       : st.phase === 'pilot' ? 'W S forward / back · A D turn · ← → sideways · Space up · Shift down · R boost · ? all controls' : 'Drag to look around'));
     updateSunPanel(el);
     updateActions(st, L);
-    const r = document.getElementById('w-read'); r.hidden = st.phase === 'walk' || st.phase === 'drive';
+    const r = document.getElementById('w-read'); r.hidden = st.phase === 'walk' || st.phase === 'drive' || st.phase === 'ride';
     if (!r.hidden) {
       setText(document.getElementById('wr-alt'), `${Math.max(0, L.agl).toFixed(L.agl < 10 ? 1 : 0)} m`);
       setText(document.getElementById('wr-vs'), `${L.vel.y >= 0 ? '+' : '−'}${Math.abs(L.vel.y).toFixed(1)} m/s`);
@@ -1567,7 +1588,7 @@ function preset(name) {
   if (name.startsWith('surface-')) { const b = BODIES.find((x) => x.key === name.slice(8)); flight.target = b; fadeEl.style.transition = 'none';
     at(b.key, 1.75, 0.6, 0.2); flight.mode = 'orbit'; flight.rel = ship.pos.clone().sub(b.pos); flight.orbitR = b.Rmax * 1.75; flight.orbitAxis.set(0, 1, 0);
     siteAtElevation(b, +(Q.get('sun') ?? 35), !Q.has('am'));
-    enterSurface(b).then(() => { const s = WORLD.surface; if (Q.has('landed') || Q.has('walk')) s.skipToLanded(+(Q.get('lx') || 0), +(Q.get('lz') || 0), +(Q.get('ly') || 0.3)); if (Q.has('walk')) { s.stepOut(); if (Q.has('drive')) { s.st.pos.copy(s.rover.pos); s.drive(); } s.st.pos.x += +(Q.get('dx') || 0); s.st.pos.z += +(Q.get('dz') || 0); if (Q.has('at')) { const [ax, az] = Q.get('at').split(',').map(Number); s.st.pos.set(ax, -1000, az); } } s.st.camYaw = +(Q.get('y') || 0.6); s.st.camPitch = +(Q.get('p') || 0.25); if (Q.has('cd')) s.st.camDist = +Q.get('cd'); if (Q.has('fly')) { s.st.lander.aglHold = +Q.get('fly'); s.st.lander.pos.y += +Q.get('fly'); } }); }
+    enterSurface(b).then(() => { const s = WORLD.surface; if (Q.has('landed') || Q.has('walk')) s.skipToLanded(+(Q.get('lx') || 0), +(Q.get('lz') || 0), +(Q.get('ly') || 0.3)); if (Q.has('walk')) { s.stepOut(); if (Q.get('vehicle') === 'crawler') s.setVehicle('crawler'); if (Q.has('drive')) { s.st.pos.copy(s.rover.pos); s.drive(); } s.st.pos.x += +(Q.get('dx') || 0); s.st.pos.z += +(Q.get('dz') || 0); if (Q.has('at')) { const [ax, az] = Q.get('at').split(',').map(Number); s.st.pos.set(ax, -1000, az); } } s.st.camYaw = +(Q.get('y') || 0.6); s.st.camPitch = +(Q.get('p') || 0.25); if (Q.has('cd')) s.st.camDist = +Q.get('cd'); if (Q.has('fly')) { s.st.lander.aglHold = +Q.get('fly'); s.st.lander.pos.y += +Q.get('fly'); } }); }
   if (name === 'inside') { enterInterior().then(() => { if (Q.has('y')) WORLD.interior.st.yaw = +Q.get('y'); }); }
   if (name === 'dockguide') { ship.pos.copy(BERTH.pos).addScaledVector(BERTH.dir, 110).add(new THREE.Vector3(4, 2, 0)); ship.quat.setFromRotationMatrix(new THREE.Matrix4().lookAt(ship.pos, BERTH.pos, WORLD_UP)); flight.mode = 'manual'; thrust.reset = true; }
   if (name.startsWith('landflow-')) { const b = BODIES.find((x) => x.key === name.slice(9)); at(b.key, 3, 0.6, 0.2); setCourse(b); flight.mode = 'travel'; flight.t = flight.T; setTimeout(() => startLanding(), 1500); }
@@ -1716,7 +1737,8 @@ function touchContext() {
       actions: [(st.sit || st.nearSeat) && { label: st.sit ? 'Stand up' : 'Sit', code: 'KeyX', primary: !st.nearRover && !st.nearLander }, st.nearRover && { label: 'Get in', code: 'KeyE', primary: true }, st.nearLander && !st.nearRover && { label: 'Board the lander', code: 'KeyE', primary: true },
         st.sit ? s.seated && !WORLD.rest && { label: `Rest until ${restAim()}`, code: 'KeyR' } : games.here(s, st.poi) && { label: games.here(s, st.poi)[1].replace(' · R', ''), code: 'KeyR', primary: !st.nearRover && !st.nearLander },
         view, s.roverOut && st.roverFar && { label: 'Call the rover', code: 'KeyF' }, !st.nearLander && { label: 'To the lander', code: 'KeyB' }].filter(Boolean),
-      more: [{ label: 'Tasks', code: 'KeyJ' }, { label: 'Together', code: 'KeyK' }, { label: 'Emotes', run: () => together.wheelToggle() }, { label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, !st.sit && !st.nearSeat && { label: 'Sit (stool)', code: 'KeyX' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common].filter(Boolean) };
+      more: [{ label: 'Tasks', code: 'KeyJ' }, { label: 'Together', code: 'KeyK' }, { label: 'Emotes', run: () => together.wheelToggle() }, { label: 'Rover / Crawler', code: 'KeyU' }, { label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, !st.sit && !st.nearSeat && { label: 'Sit (stool)', code: 'KeyX' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common].filter(Boolean) };
+    if (st.phase === 'ride') return { ...none, actions: [{ label: 'Get out', code: 'KeyE', primary: true }, view], more: [{ label: 'Emotes', run: () => together.wheelToggle() }, { label: 'Together', code: 'KeyK' }] };
     if (st.phase === 'drive') return { ...none, stick: 'Drive', holds: [{ label: 'Brake', code: 'Space' }, { label: 'Boost', code: 'ShiftLeft', toggle: true }],
       actions: [{ label: 'Get out', code: 'KeyE', primary: true }, view, { label: 'To the lander', code: 'KeyB' }], more: [{ label: 'Scan', code: 'KeyQ' }, { label: 'Beam', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, labels, ...common] };
     return none;

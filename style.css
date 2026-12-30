@@ -623,3 +623,19 @@ body:not([data-world="surface"]):not([data-world="interior"]) #tg-hud { top: 136
 .tg-plate.says q::after { content: ''; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: #f4f2ec; }
 #tg .tg-acts { margin-top: 16px; justify-content: space-between; } #tg .tg-acts .tg-leave { margin-top: 0; }
 body.photo #tg-alerts, body.photo #tg-wheel { display: none; }
+/* Together, phase 3: head-to-head */
+#tg-duel { position: fixed; left: 50%; top: 96px; transform: translateX(-50%); z-index: 14; display: flex; align-items: center; gap: 14px; padding: 8px 10px 8px 14px; background: rgba(14, 15, 17, 0.88); border-left: 3px solid var(--amber); white-space: nowrap; }
+#tg-duel b { color: var(--amber); font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+#tg-duel b span { color: #fff; }
+#tg-duel .tg-st { color: var(--ink); }
+#tg-duel button { min-height: 0; padding: 5px 10px; }
+#tg-duel-ask { position: fixed; left: 50%; top: 150px; transform: translateX(-50%); z-index: 16; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 10px; background: rgba(14, 15, 17, 0.94); border-left: 3px solid var(--c); animation: pc-in 0.25s ease-out; }
+#tg-duel-ask > i { font: 600 13px/1 'JetBrains Mono', monospace; font-style: normal; width: 28px; height: 28px; border-radius: 50%; background: var(--c); color: #111; display: grid; place-items: center; flex: none; }
+#tg-duel-ask div { display: grid; gap: 3px; margin-right: 6px; }
+#tg-duel-ask b { color: var(--c); letter-spacing: 0.08em; text-transform: uppercase; font-weight: 500; }
+#tg-duel-ask span { font-size: 19px; color: #fff; }
+#tg-duel-ask em { font-style: normal; color: var(--dim); }
+#tg-duel-ask .tg-yes { border-color: var(--amber); color: var(--amber); }
+#tg-duel[hidden], #tg-duel-ask[hidden] { display: none; }
+body.photo #tg-duel, body.photo #tg-duel-ask { display: none; }
+@media (max-width: 640px) { #tg-duel { top: 84px; white-space: normal; flex-wrap: wrap; max-width: 94vw; } #tg-duel-ask { flex-wrap: wrap; max-width: 94vw; } }

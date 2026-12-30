@@ -1,7 +1,7 @@
 // Viyat · designed and built by Keshav Laddha (github.com/keshav-const). MIT licence: keep this notice in copies.
 //
 // Friends you can hear: their footsteps, the hiss of a jetpack, a rover's motor whining with its speed and a lander's
-// engine rumbling with its thrust, each placed where they are (panned and fading with distance, gone past 120 m).
+// engine rumbling with its thrust, each placed where they are (panned and fading with distance, gone past 160 m).
 // The air matters: on a world with almost none (Cosmos) only the faintest of it carries. Off is off.
 import * as THREE from 'three';
 

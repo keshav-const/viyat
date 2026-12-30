@@ -252,6 +252,7 @@ export function createArchery({ toast, onTask = () => {} }) {
   function flash(text, cls = '') { const f = $('.ck-flash'); f.textContent = text; f.className = 'ck-flash serif ' + cls; if (text) { void f.offsetWidth; f.classList.add('go'); } }
   function finish() {
     st.over = true; A.phase = 'over'; held.visible = false; publish();
+    dispatchEvent(new CustomEvent('viyat-game-end', { detail: { game: 'archery', v: st.score, text: `${st.score} of 90` } })); // for a head-to-head (Together)
     const better = records.setGameBest('archery', st.score); if (st.score >= 50) onTask('archery50');
     $('.ck-end').hidden = false; $('.ar-end-t').textContent = `${st.score} of 90`;
     $('.ar-end-s').textContent = `ends ${st.ends.map((e) => e.reduce((a, b) => a + b, 0)).join(' · ')}${st.tens ? ` · ${st.tens} ten${st.tens > 1 ? 's' : ''}` : ''}${better ? ' · your best' : ` · best ${records.gameBest('archery').v}`}`;

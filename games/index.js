@@ -79,6 +79,8 @@ export function createGames({ toast }) {
   }
   return {
     tasks, play, hud, idle, here, padOf: (k) => rings.pad(k),
+    // start one game directly (a head-to-head's shared start): the same as R where it is played
+    startKind(kind, s) { closePick(); if (kind === 'cricket') cricket.start(s); else if (kind === 'pens') pens.start(s); else if (kind === 'archery') archery.start(s, 'The Fort'); else if (kind === 'rings') rings.start(s); else if (kind === 'rally') rally.start(s); },
     frame(dt, s) { if (cricket.active) cricket.frame(dt, s); if (pens.active) pens.frame(dt, s); for (const g of mine) if (g.active) g.frame(dt, s); for (const g of courses) g.frame(dt, s);
       document.body.classList.toggle('racing', courses.some((g) => g.active)); }, // a run on a course keeps the screen to the essentials
     leave() { cricket.stop(); pens.stop(); quiz.stop(); for (const g of mine) g.stop(); for (const g of courses) g.leave(); closePick(); }, // leaving the surface ends any game

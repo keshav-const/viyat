@@ -10,6 +10,8 @@ import { createAvatars } from './avatars.js';
 import { createWheel, BY_ID } from './wheel.js';
 import { createVoice } from './voice.js';
 import { createFriendSound } from './sound.js';
+import { createRide } from './ride.js';
+import { createDuel, DUELS } from './duel.js';
 
 export const PALETTE = [['#e0a030', 'Saffron'], ['#2a9d8f', 'Teal'], ['#c8372a', 'Crimson'], ['#7d8a2e', 'Olive'], ['#3f6fd0', 'Cobalt'], ['#ecebe6', 'White'], ['#c9a46a', 'Sand'], ['#55585e', 'Graphite']];
 const LIFE = [[0.5, '30 min'], [1, '1 h'], [2, '2 h'], [3, '3 h'], [4, '4 h']];
@@ -24,10 +26,16 @@ const BAD = /\b(fuck|shit|cunt|bitch|nigg|fag|rape|porn|dick|cock|pussy|slut|who
 export const cleanName = (s) => { const n = String(s || '').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16); return n.length >= 2 && !BAD.test(n) ? n : null; };
 
 // opts: toast, local() → my state, meta() → {title, stripe, badges, tasks}, catchUp(sec), clock() → s, goTo(state),
-//       weather: { kind(), set(k) }, gesture(kind), beacons() → {w, list}, photo(), audio() → {ctx, master}, air() → 0..1
+//       weather: { kind(), set(k) }, gesture(kind), beacons() → {w, list}, photo(), audio() → {ctx, master}, air() → 0..1,
+//       vehicle() → {kind}, speed(), localSeat(n) → {pos, quat, side}, ride(yaw), rideFrame(pos, quat, dt), unride(side),
+//       duelHere() → a game kind or null, gamesBusy(), duelStart(kind)
 export function createTogether(opts) {
   const net = createNet(), av = createAvatars(), voice = createVoice(() => (opts.audio() || {}).ctx), fsound = createFriendSound();
   let follow = null, beaconKey = '', beaconT = 0, gpT = null;
+  // a seat, mine or a friend's vehicle's, as drawn on this screen
+  const seatOf = (pid, n) => (pid === net.me ? opts.localSeat(n) : av.seatWorld(pid, n));
+  const ride = createRide({ net, av, opts: Object.assign(Object.create(opts), { seatOf }), toast: opts.toast });
+  const duel = createDuel({ net, av, opts, voice, toast: opts.toast });
   // the wheel: a gesture for you, and a phrase said on every friend's screen
   const wheel = createWheel((it) => {
     opts.gesture(it.gesture);
@@ -138,13 +146,14 @@ export function createTogether(opts) {
     cardPid = pid; const meta = m.meta || {};
     card.innerHTML = `<div class="tg-head"><i class="mono tg-num" style="--c:${m.color}">${m.num}</i><b class="serif"></b><button type="button" class="tg-x" aria-label="Close">×</button></div>
       <dl class="mono small"><dt>Title</dt><dd class="tg-title"></dd><dt>Where</dt><dd class="tg-where"></dd><dt>Badges</dt><dd>${+meta.badges || 0} / ${+meta.badgesOf || 19}</dd><dt>Journal</dt><dd>${+meta.tasks || 0} / ${+meta.tasksOf || 0} tasks</dd><dt>In the room</dt><dd>${left(Date.now() - m.joined)}</dd></dl>
-      <div class="tg-row"><button type="button" class="tg-goto">Go to ${esc(m.name)}</button><button type="button" class="tg-follow mono small">${follow === pid ? 'Stop following' : 'Follow'}</button>${net.host ? '<button type="button" class="tg-rm mono small">Remove</button>' : ''}</div>`;
+      <div class="tg-row"><button type="button" class="tg-goto">Go to ${esc(m.name)}</button><button type="button" class="tg-follow mono small">${follow === pid ? 'Stop following' : 'Follow'}</button><button type="button" class="tg-duel mono small">${opts.duelHere() ? `Challenge · ${DUELS[opts.duelHere()].name}` : 'Challenge'}</button>${net.host ? '<button type="button" class="tg-rm mono small">Remove</button>' : ''}</div>`;
     card.querySelector('b').textContent = m.name + (m.pid === net.room.host ? ' · host' : '');
     const t = card.querySelector('.tg-title'); t.textContent = meta.title || 'Explorer'; if (meta.stripe) t.style.setProperty('--s', meta.stripe), t.classList.add('striped');
     card.querySelector('.tg-where').textContent = whereOf(m);
     card.querySelector('.tg-x').onclick = () => { card.hidden = true; cardPid = null; };
     card.querySelector('.tg-goto').onclick = () => { const s = av.latest(pid); if (!s) return; card.hidden = true; opts.goTo(s, m); };
     card.querySelector('.tg-follow').onclick = () => { setFollow(follow === pid ? null : pid); card.hidden = true; };
+    card.querySelector('.tg-duel').onclick = () => { duel.challenge(pid); card.hidden = true; };
     const rm = card.querySelector('.tg-rm'); if (rm) rm.onclick = () => { if (confirm(`Remove ${m.name} from the room?`)) { net.remove(pid); card.hidden = true; } };
     card.hidden = false;
   }
@@ -199,13 +208,14 @@ export function createTogether(opts) {
   net.on('left', (pid, why) => { const m = net.member(pid); av.drop(pid); fsound.drop(pid); if (follow === pid) setFollow(null, true); if (m) opts.toast(`${m.name} ${why === 'lost' ? 'lost the connection' : 'left'}`, { ms: 2600 }); if (cardPid === pid) card.hidden = true; });
   net.on('host', (am, was) => { const R = net.room; const h = R && net.member(R.host); opts.toast(am ? `${was ? was.name + ' left · ' : ''}you are now the host` : `${h ? h.name : 'Someone'} is now the host`, { keep: true, ms: 3600 }); if (!el.hidden) draw(); });
   net.on('end', (why) => {
-    av.clear(); fsound.clear(); hud.hidden = true; card.hidden = true; warned = {}; lastRoomKey = ''; setFollow(null, true);
+    ride.clear(); duel.clear(); av.clear(); fsound.clear(); hud.hidden = true; card.hidden = true; warned = {}; lastRoomKey = ''; setFollow(null, true);
     opts.toast({ over: 'The room has ended · its time is up', removed: 'The host removed you from the room', left: 'You left the room', failed: null }[why] || (why === 'failed' ? '' : 'The room has ended'), { keep: true, ms: 3600 });
     if (!el.hidden) draw();
   });
   net.on('msg', (pid, d) => {
     if (d.t === 's') { av.push(pid, d.s); if (d.s.c !== undefined && net.room && pid === net.room.host && !net.host) syncClock(d.s.c); return; }
     if (d.t === 'meta' && net.host) { net.hostMeta(pid, d.meta); return; }
+    if (ride.msg(pid, d) || duel.msg(pid, d)) return;
     if (d.t === 'say') { const it = BY_ID[d.id], m = net.member(pid); if (!it || !it.say || !m) return; av.bubble(pid, it.say); voice.chime(1 + (m.num % 3) * 0.06); setTimeout(() => voice.say(it.say, m.num), 180);
       voice.alert({ color: m.color, num: m.num, name: m.name, text: it.say, sub: whereOf(m) }); return; }
     if (d.t === 'bc') { av.beacons(pid, d.w, d.list); return; }
@@ -250,7 +260,7 @@ export function createTogether(opts) {
     const R = net.room, now = performance.now(), mine = opts.local();
     // my state, twelve times a second (four in space, where there is less to see)
     if (mine && now - sendT > (mine.w === 'space' || mine.w === 'station' ? 250 : 83)) {
-      sendT = now; const s = { ...mine }; if (net.host) s.c = +opts.clock().toFixed(2);
+      sendT = now; const s = ride.decorate({ ...mine }); if (net.host) s.c = +opts.clock().toFixed(2);
       net.broadcast({ t: 's', s });
     }
     if (now - metaT > 5000) { metaT = now; sendMeta(false); timeLine(); }
@@ -261,7 +271,8 @@ export function createTogether(opts) {
     for (const [k, ms, msg] of [['5', 5 * 60e3, '5 minutes left in the room'], ['1', 60e3, '1 minute left in the room']]) if (rem < ms && rem > ms - 30e3 && !warned[k]) { warned[k] = true; opts.toast(msg + (net.host && !R.extended ? ' · the host can extend it once (K)' : ''), { keep: true, ms: 5000 }); }
     // my beacons, when they change (and now and then for anyone who joined since)
     if (now - beaconT > 1000) { beaconT = now; const b = opts.beacons(); const k = JSON.stringify(b); if (k !== beaconKey) { beaconKey = k; net.broadcast({ t: 'bc', ...b }); } }
-    const shown = av.frame(dt, t, view);
+    view.seatOf = seatOf; const shown = av.frame(dt, t, view);
+    ride.frame(dt); duel.frame();
     const A = opts.audio(); if (A && A.ctx) { fsound.setup(A.ctx, A.master); if (view.camera && view.surface) fsound.frame(dt, view.camera, shown.filter((x) => x.q.s.w === view.where), opts.air()); else fsound.frame(dt, view.camera || { position: { x: 0, y: 0, z: 0 }, getWorldDirection: (v) => v }, [], 0); }
     drawHud(mine, view.fwd || [0, -1]);
   }
@@ -281,6 +292,9 @@ export function createTogether(opts) {
     toggle, frame, siteFor, _debug: { net, av },
     // the wheel: Z held, Z let go, or a touch button
     wheelOpen: () => wheel.show(), wheelRelease: () => wheel.release(), wheelToggle: () => (wheel.open ? wheel.hide() : wheel.show()), get wheelShown() { return wheel.open; },
+    // riding: E near a friend's vehicle asks for a seat (ownD: my own vehicle's distance, which wins if nearer); E again gets out
+    tryBoard: (ownD) => ride.tryBoard(ownD), getOff: () => ride.getOff(), get riding() { return ride.riding && (net.member(ride.riding.pid) || {}).name; },
+    get duelOn() { return duel.active; },
     followTarget, stopFollow: () => { if (follow) setFollow(null); }, get following() { return !!follow; },
     // the names of friends in view (for a photo's caption)
     inView: () => av.shown.filter((x) => x.d < 300).map((x) => (net.member(x.pid) || {}).name).filter(Boolean),

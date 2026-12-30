@@ -306,6 +306,7 @@ export function createPenalties({ toast, onTask = () => {} }) {
   }
   function endShootout() {
     st.over = true; K.phase = 'over'; reticle.visible = false;
+    dispatchEvent(new CustomEvent('viyat-game-end', { detail: { game: 'pens', v: st.goals, text: `${st.goals} from ${st.taken}` } })); // for a head-to-head (Together)
     const better = records.finishPens({ goals: st.goals, taken: st.taken, streak: st.streak });
     if (st.goals >= 8) onTask('pens8'); if (st.goals >= 10) ach('tenpens'); onTask('pens'); // pens: any shootout taken to the end (for missions)
     $('.ck-end').hidden = false; $('.pn-end-t').textContent = `${st.goals} from ${st.taken}`;

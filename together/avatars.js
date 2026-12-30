@@ -13,6 +13,8 @@ import { buildAstronaut, poseAstronaut, seatAstronaut } from '../astronaut.js';
 import { buildRover, poseRover, SEAT } from '../rover.js';
 import { buildLander, poseLander } from '../lander.js';
 import { DESIGNS, animateVessel } from '../vessels.js';
+import { buildCrawler, poseCrawler, CSEATS, CRAWLER_HW } from '../crawler.js';
+const RSEATS = [SEAT, new THREE.Vector3(-SEAT.x, SEAT.y, SEAT.z)];
 
 const DELAY = 120, NEAR = 150; // ms drawn behind; metres within which a plate shows name and distance
 const lerp = THREE.MathUtils.lerp, wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -29,6 +31,9 @@ function beam(len, r, col) {
     fragmentShader: 'uniform vec3 uC; uniform float uK; varying float vZ; varying vec3 vN, vV; void main(){ float f = pow(abs(dot(vN, vV)), 1.5); float z = clamp(vZ, 0.0, 1.0); gl_FragColor = vec4(uC * uK * (1.0 - z) * (1.0 - z) * f * 0.09, 1.0); }' });
   const b = new THREE.Mesh(beamGeo, m); b.scale.set(r, r, len); b.frustumCulled = false; b.renderOrder = 5; return b;
 }
+
+// the driving state a friend's vehicle is posed from (filled from what they send)
+const fakeState = () => ({ pos: new THREE.Vector3(), bump: 0, float: false, pitch: 0, yaw: 0, roll: 0, air: false, spin: 0, steer: 0, speed: 0, thr: 0, brk: 0, odo: 0, clamp: 0 });
 
 export function createAvatars() {
   const layer = document.createElement('div'); layer.id = 'tg-plates'; document.body.append(layer);
@@ -49,7 +54,7 @@ export function createAvatars() {
     for (const pid of [...P.keys()]) if (!keep.has(pid)) drop(pid);
   }
   function unscene(r) {
-    for (const k of ['astro', 'rover', 'lander']) { const o = r[k]; if (o && r.scene) r.scene.remove(o.root || o); r[k] = null; }
+    for (const k of ['astro', 'rover', 'crawler', 'lander']) { const o = r[k]; if (o && r.scene) r.scene.remove(o.root || o); r[k] = null; }
     for (const b of r.beacons) if (r.scene) r.scene.remove(b.g); r.beacons = []; r.beaconKey = '';
     r.scene = null;
   }
@@ -74,7 +79,7 @@ export function createAvatars() {
 
   // every frame. view: { where, surface, space (the space scene), camera, me }
   function frame(dt, t, view) {
-    const now = performance.now(), W = innerWidth, H = innerHeight, out = [], S = view.surface, night = S ? S.night : 0;
+    const now = performance.now(), W = innerWidth, H = innerHeight, out = [], S = view.surface, night = S ? S.night : 0, riders = [];
     for (const [pid, r] of P) {
       if (!r.m) continue;
       const q = sample(r, now); const st = q && q.s;
@@ -83,13 +88,17 @@ export function createAvatars() {
       if (S && r.scene !== S.scene) { unscene(r); r.scene = S.scene; }
       if (!S && r.scene) unscene(r);
       if (S) {
-        const walk = here && st.ph === 'walk', drive = here && st.ph === 'drive', fly = here && (st.ph === 'pilot' || st.ph === 'descent');
-        if ((walk || drive) && !r.astro) { r.astro = buildAstronaut(); r.astro.accent.color.set(r.m.color); noLights(r.astro.root); r.astro.beam = beam(9, 2.2, 0xfff4e0); r.astro.head.add(r.astro.beam); r.astro.beam.position.set(0, 0.12, -0.18); r.scene.add(r.astro.root); }
-        if (drive && !r.rover) { r.rover = noLights(buildRover()); r.rover.userData.fake = { pos: new THREE.Vector3(), bump: 0, float: false, pitch: 0, yaw: 0, roll: 0, air: false, spin: 0, steer: 0, speed: 0, thr: 0, brk: 0, odo: 0, clamp: 0 };
+        const walk = here && st.ph === 'walk', drive = here && st.ph === 'drive', ride = here && st.ph === 'ride', fly = here && (st.ph === 'pilot' || st.ph === 'descent');
+        const vk = drive && st.rv && st.rv.vk === 'crawler' ? 'crawler' : 'rover';
+        if ((walk || drive || ride) && !r.astro) { r.astro = buildAstronaut(); r.astro.accent.color.set(r.m.color); noLights(r.astro.root); r.astro.beam = beam(9, 2.2, 0xfff4e0); r.astro.head.add(r.astro.beam); r.astro.beam.position.set(0, 0.12, -0.18); r.scene.add(r.astro.root); }
+        if (drive && vk === 'crawler' && !r.crawler) { r.crawler = noLights(buildCrawler()); r.crawler.userData.beams = [-0.75, 0.75].map((x) => { const b = beam(26, 5, 0xfff3e0); b.position.set(x, 1.1, -3.4); r.crawler.add(b); return b; }); r.crawler.userData.fake = fakeState(); r.scene.add(r.crawler); }
+        if (drive && vk === 'rover' && !r.rover) { r.rover = noLights(buildRover()); r.rover.userData.fake = fakeState();
           r.rover.userData.beams = [-0.6, 0.6].map((x) => { const b = beam(26, 5, 0xfff3e0); b.position.set(x, 1.0, -2.45); r.rover.add(b); return b; }); r.scene.add(r.rover); }
         if (fly && !r.lander) { r.lander = noLights(buildLander()); r.lander.userData.fake = { pos: new THREE.Vector3(), quat: new THREE.Quaternion(), thrust: 0, hover: [0, 0, 0, 0], yawRate: 0, side: new THREE.Vector2(), yaw: 0, landed: false, vel: new THREE.Vector3(), agl: 10 }; r.scene.add(r.lander); }
-        if (r.astro) r.astro.root.visible = !!(walk || drive);
-        if (r.rover) r.rover.visible = !!drive;
+        if (r.astro) r.astro.root.visible = !!(walk || drive || ride);
+        if (r.rover) r.rover.visible = !!drive && vk === 'rover';
+        if (r.crawler) r.crawler.visible = !!drive && vk === 'crawler';
+        r.vk = vk; if (ride) riders.push([r, q, st]);
         if (r.lander) r.lander.visible = !!fly;
         if (walk) {
           const a = r.astro; a.root.position.set(q.p[0], q.p[1], q.p[2]); a.root.quaternion.identity(); a.root.rotation.set(0, q.yaw, 0);
@@ -99,12 +108,12 @@ export function createAvatars() {
           a.beam.material.uniforms.uK.value = st.lamp ? 1 : 0; a.beam.visible = !!st.lamp;
         }
         if (drive && st.rv) {
-          const g = r.rover, f = g.userData.fake, a0 = q.a && q.a.rv, k = q.k;
+          const g = vk === 'crawler' ? r.crawler : r.rover, f = g.userData.fake, a0 = q.a && q.a.rv, k = q.k;
           f.pos.set(q.p[0], q.p[1], q.p[2]); f.yaw = a0 ? a0.y + wrap(st.rv.y - a0.y) * k : st.rv.y; f.pitch = st.rv.pi || 0; f.roll = st.rv.ro || 0; f.speed = st.rv.sp || 0; f.steer = st.rv.st || 0;
           f.thr = st.rv.th || 0; f.brk = st.rv.br || 0; f.float = !!st.rv.fl; f.air = !!st.rv.air; f.spin += f.speed * dt / 0.5;
-          try { poseRover(g, f, (x, z) => S.groundAt(x, z), night, t, dt); } catch { g.position.copy(f.pos); g.quaternion.setFromEuler(_e.set(f.pitch, f.yaw, f.roll, 'YXZ')); }
+          try { (vk === 'crawler' ? poseCrawler : poseRover)(g, f, (x, z) => S.groundAt(x, z), night, t, dt); } catch { g.position.copy(f.pos); g.quaternion.setFromEuler(_e.set(f.pitch, f.yaw, f.roll, 'YXZ')); }
           for (const b of g.userData.beams) { b.material.uniforms.uK.value = night; b.visible = night > 0.2; }
-          const a = r.astro; _seat.copy(SEAT).applyQuaternion(g.quaternion).add(g.position); a.root.position.copy(_seat); a.root.quaternion.copy(g.quaternion);
+          const a = r.astro; _seat.copy(vk === 'crawler' ? CSEATS[0] : SEAT).applyQuaternion(g.quaternion).add(g.position); a.root.position.copy(_seat); a.root.quaternion.copy(g.quaternion);
           try { seatAstronaut(a, f.steer, dt, g.userData.cockpit.grip); } catch {}
           a.beam.visible = false;
         }
@@ -133,7 +142,7 @@ export function createAvatars() {
       // the plate
       const el = plateFor(r);
       if (!here || !view.camera) { el.hidden = true; continue; }
-      const lift = st.ph === 'walk' ? 2.25 : st.ph === 'drive' ? 3.4 : st.ph === 'space' ? 3 : 8;
+      const lift = st.ph === 'walk' ? 2.25 : st.ph === 'drive' || st.ph === 'ride' ? 3.4 : st.ph === 'space' ? 3 : 8;
       _v.set(q.p[0], q.p[1] + lift, q.p[2]); const d = view.me ? _v.distanceTo(view.me) : 0;
       _v.project(view.camera);
       if (_v.z > 1 || Math.abs(_v.x) > 1.1 || Math.abs(_v.y) > 1.1) { el.hidden = true; continue; }
@@ -145,9 +154,15 @@ export function createAvatars() {
         el.dataset.k = key;
         el.querySelector('i').textContent = r.m.num;
         el.querySelector('b').textContent = near || view.where === 'space' ? r.m.name : '';
-        el.querySelector('span').textContent = view.where === 'space' ? fmt(d) : near ? `${Math.round(d)} m${st.ph === 'drive' ? ' · driving' : st.ph === 'pilot' || st.ph === 'descent' ? ' · in the lander' : ''}` : fmt(d);
+        el.querySelector('span').textContent = view.where === 'space' ? fmt(d) : near ? `${Math.round(d)} m${st.ph === 'drive' ? ' · driving' : st.ph === 'ride' ? ' · riding' : st.ph === 'pilot' || st.ph === 'descent' ? ' · in the lander' : ''}` : fmt(d);
       }
       out.push({ pid, q, d });
+    }
+    // passengers, once every vehicle has moved this frame: in their seat (a friend's vehicle, or mine)
+    for (const [r, q, st] of riders) {
+      const a = r.astro, T = st.rd && view.seatOf && view.seatOf(st.rd[0], st.rd[1]);
+      if (T) { a.root.position.copy(T.pos); a.root.quaternion.copy(T.quat); } else { a.root.position.set(q.p[0], q.p[1], q.p[2]); }
+      try { seatAstronaut(a, 0, dt, 'lap'); } catch {} a.beam.visible = false;
     }
     shown = out; return out;
   }
@@ -157,5 +172,12 @@ export function createAvatars() {
   function now(pid) { const r = P.get(pid); return r ? sample(r, performance.now()) : null; }
   function surfaceGone() { for (const r of P.values()) unscene(r); }
 
-  return { push, members, drop, clear, frame, latest, now, surfaceGone, fmt, bubble, beacons, get shown() { return shown; }, hide(v) { layer.hidden = v; } };
+  // seat n of a friend's vehicle as drawn on my screen: { pos, quat, side (a spot to step down to) }
+  function seatWorld(pid, n) {
+    const r = P.get(pid); if (!r) return null; const g = r.vk === 'crawler' ? r.crawler : r.rover; if (!g || !g.visible) return null;
+    const list = r.vk === 'crawler' ? CSEATS : RSEATS, v = list[n]; if (!v) return null;
+    const hw = r.vk === 'crawler' ? CRAWLER_HW : 1.5;
+    return { pos: v.clone().applyQuaternion(g.quaternion).add(g.position), quat: g.quaternion.clone(), side: new THREE.Vector3(Math.sign(v.x || -1) * (hw + 0.9), 0, v.z).applyQuaternion(g.quaternion).add(g.position) };
+  }
+  return { push, members, drop, clear, frame, latest, now, surfaceGone, fmt, bubble, beacons, seatWorld, get shown() { return shown; }, hide(v) { layer.hidden = v; } };
 }
