@@ -1087,6 +1087,8 @@ export function createSurface(renderer, key, opts = {}) {
       st.scanN = (st.scanN || 0) + 1; st.scan = { t: 0, x: p.x, y: groundAt(p.x, p.z, p.y + 0.5), z: p.z, result: null }; st.pingT = 9; if (st.phase === 'walk' && !st.sit) { st.act = 'scan'; st.actT = 1.4; } return true; },
     // Z: wave
     wave() { if (st.phase !== 'walk' || st.sit) return false; st.act = 'wave'; st.actT = 2.4; return true; },
+    // a gesture (for the emote wheel): cheer, point, thumbs, bow, wave
+    gesture(kind, secs = 2.4) { if (st.phase !== 'walk' || st.sit) return false; st.act = kind; st.actT = secs; return true; },
     // G: plant a beacon where you stand, or pick up the one you are standing at
     beacon() {
       if (st.phase !== 'walk') return false;

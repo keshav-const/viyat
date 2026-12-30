@@ -505,6 +505,16 @@ function jetFx(a, o, dt) {
 function actPose(S, kind, t, jet) {
   if (kind === 'wave') { // the right hand up and waving from the elbow, the head turned a little toward it
     S.ARtx = 2.55; S.ARtz = 0.5; S.ARty = -0.2; S.ARmx = 0.55 + 0.4 * Math.sin(t * 8.5); S.ARex = 0; S.ARey = 0.3; S.ARcu = 0.1; S.hry = (S.hry || 0) + 0.15;
+  } else if (kind === 'cheer') { // both arms up over the head, fists pumping
+    const pump = Math.sin(t * 9);
+    S.ARtx = S.ALtx = 2.75; S.ARtz = 0.32; S.ALtz = -0.32; S.ARty = S.ALty = 0; S.ARmx = S.ALmx = 0.3 + 0.25 * pump; S.ARcu = S.ALcu = 0.95; S.hrx = (S.hrx || 0) - 0.12;
+  } else if (kind === 'point') { // the right arm straight out ahead, a little up, the head following it
+    S.ARtx = 1.65; S.ARtz = 0.06; S.ARty = 0; S.ARmx = 0.06; S.ARex = 0; S.ARey = 0; S.ARcu = 0.7; S.hrx = (S.hrx || 0) - 0.06;
+  } else if (kind === 'thumbs') { // a thumbs up: the forearm raised in front, the fist closed
+    S.ARtx = 0.75; S.ARtz = 0.3; S.ARty = -0.25; S.ARmx = 1.65; S.ARex = 0; S.ARey = 0; S.ARcu = 1; S.hry = (S.hry || 0) + 0.1;
+  } else if (kind === 'bow') { // a bow from the waist, arms at the sides
+    const k = Math.min(1, Math.sin(Math.min(Math.PI, t % 2.4 / 2.4 * Math.PI)) * 1.6);
+    S.trx = (S.trx || 0) + 0.55 * k; S.hrx = (S.hrx || 0) + 0.25 * k; S.ARtx = S.ALtx = -0.05; S.ARtz = 0.08; S.ALtz = -0.08; S.ARmx = S.ALmx = 0.15;
   } else if (kind === 'scan') { // the scanner held out in front at eye height
     S.ARtx = 1.45; S.ARtz = 0.12; S.ARty = 0; S.ARmx = 0.2; S.ARex = 0; S.ARey = 0; S.ARcu = 0.85; S.hrx = (S.hrx || 0) + 0.05;
   } else if (kind === 'jet') { // arms a little out and back for balance, legs together and slightly bent
