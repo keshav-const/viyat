@@ -97,8 +97,8 @@ export function openCredits() {
   creditsEl.hidden = false;
 }
 function closeCredits() { if (creditsEl) creditsEl.hidden = true; }
-// K does nothing in the game, so once K is pressed the next letters of his name are kept from the game (for a moment
-// each): typing the name never moves you, scans or boards anything
+// Once K is pressed the next letters of his name are kept from the game (for a moment each): typing the name never
+// moves you, scans or boards anything. K itself opens the Together panel, so it is closed again when the name is done
 export function creditsKeys() {
   const word = 'keshav'; let typed = '', last = 0;
   addEventListener('keydown', (e) => {
@@ -110,7 +110,7 @@ export function creditsKeys() {
     if (word.startsWith(typed + ch)) {
       typed += ch; last = now;
       if (typed.length > 1) { e.stopImmediatePropagation(); e.preventDefault(); } // E S H A V after a K: not the game's
-      if (typed === word) { typed = ''; openCredits(); }
+      if (typed === word) { typed = ''; const tg = document.getElementById('tg'); if (tg) tg.hidden = true; openCredits(); }
     } else typed = ch === 'k' ? 'k' : '';
   }, true);
 }
