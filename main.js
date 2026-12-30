@@ -151,9 +151,12 @@ function mpLocal() {
     const s = WORLD.surface, st = s.st, walk = st.phase === 'walk', P = walk ? s.astro.root.position : s.here;
     o = { w: s.key, ph: st.phase, p: [r2(P.x), r2(P.y), r2(P.z)], yaw: r2(walk ? s.astro.root.rotation.y : st.phase === 'drive' ? s.rover.yaw || 0 : 0),
       hs: r2(st.hs || 0), g: st.onGround ? 1 : 0, vy: r2(st.vel.y), sit: r2(st.sitE || 0), act: st.actK > 0.02 ? st.actKind || null : null, ak: r2(st.actK || 0), j: r2(st.jet || 0),
-      at: st.poi ? st.poi.name : null, site: WORLD.site && WORLD.site.body.key === s.key ? [r2(WORLD.site.local.x * 1e4) / 1e4, r2(WORLD.site.local.y * 1e4) / 1e4, r2(WORLD.site.local.z * 1e4) / 1e4] : null };
+      lamp: s.night > 0.3 ? 1 : 0, at: st.poi ? st.poi.name : null,
+      rv: st.phase === 'drive' ? { y: r2(s.rover.yaw), pi: r2(s.rover.pitch || 0), ro: r2(s.rover.roll || 0), sp: r2(s.rover.speed || 0), st: r2(s.rover.steer || 0), th: r2(s.rover.thr || 0), br: r2(s.rover.brk || 0), fl: s.rover.float ? 1 : 0, air: s.rover.air ? 1 : 0 } : undefined,
+      ld: st.phase === 'pilot' || st.phase === 'descent' ? { q: st.lander.quat.toArray().map((v) => Math.round(v * 1e4) / 1e4), th: r2(st.lander.thrust || 0), hv: (st.lander.hover || []).map(r2), ln: st.lander.landed ? 1 : 0 } : undefined,
+      site: WORLD.site && WORLD.site.body.key === s.key ? [r2(WORLD.site.local.x * 1e4) / 1e4, r2(WORLD.site.local.y * 1e4) / 1e4, r2(WORLD.site.local.z * 1e4) / 1e4] : null };
   } else if (WORLD.mode === 'interior' || flight.mode === 'docked' || flight.mode === 'undock') o = { w: 'station', ph: 'station', p: [r2(ship.pos.x), r2(ship.pos.y), r2(ship.pos.z)], yaw: 0 };
-  else o = { w: 'space', ph: 'space', p: [r2(ship.pos.x), r2(ship.pos.y), r2(ship.pos.z)], yaw: 0 };
+  else o = { w: 'space', ph: 'space', p: [r2(ship.pos.x), r2(ship.pos.y), r2(ship.pos.z)], yaw: 0, sh: { d: ship.design, q: ship.quat.toArray().map((v) => Math.round(v * 1e4) / 1e4), th: r2(thrust.main || 0) } };
   // velocity, from the last report (for the radar's heading arrows and a short glide between reports)
   const now = performance.now(), pv = _mpPrev;
   if (pv.p && pv.w === o.w && now - pv.t > 30) { const k = 1000 / (now - pv.t); pv.v = [r2((o.p[0] - pv.p[0]) * k), 0, r2((o.p[2] - pv.p[2]) * k)]; pv.p = o.p; pv.t = now; }
@@ -195,7 +198,12 @@ async function goToPlayer(s, m) {
   toast(`Landed beside ${m.name} on ${b.name}`, { ms: 2800 });
 }
 together = createTogether({ toast, local: mpLocal, meta: mpMeta, catchUp: (d) => catchUp(d), clock: () => clock.value, goTo: goToPlayer,
-  weather: { kind: () => (WORLD.mode === 'surface' && WORLD.surface ? WORLD.surface.weatherKind : null), set: (k) => WORLD.surface && WORLD.surface.setWeather(k, 8) } });
+  weather: { kind: () => (WORLD.mode === 'surface' && WORLD.surface ? WORLD.surface.weatherKind : null), set: (k) => WORLD.surface && WORLD.surface.setWeather(k, 8) },
+  gesture: (k) => { const s = WORLD.mode === 'surface' && WORLD.surface; if (s && s.gesture(k, k === 'bow' ? 2.4 : 2.6) && k === 'wave') missions.event('wave', { at: s.st.poi && s.st.poi.name }); },
+  beacons: () => { const s = WORLD.mode === 'surface' && WORLD.surface; return s ? { w: s.key, list: s.beacons.map((b) => [b.n, r2(b.x), r2(b.y), r2(b.z)]) } : { w: null, list: [] }; },
+  photo: () => photo.save(),
+  audio: () => (audio.ctx ? { ctx: audio.ctx, master: audio.master } : null),
+  air: () => (WORLD.surface && WORLD.surface.W.wind > 0 ? 1 : 0.08) });
 document.getElementById('btn-together').addEventListener('click', () => together.toggle());
 const _fw = new THREE.Vector3(); let _mpColour = null;
 function togetherFrame(dt) {
@@ -205,7 +213,7 @@ function togetherFrame(dt) {
   cam.getWorldDirection(_fw); const fl = Math.hypot(_fw.x, _fw.z) || 1;
   const mine = mpLocal(), where = WORLD.mode === 'interior' ? 'station' : surf ? WORLD.surface.key : flight.mode === 'docked' || flight.mode === 'undock' ? 'station' : 'space';
   const me = surf ? (WORLD.surface.st.phase === 'walk' ? WORLD.surface.astro.root.position : WORLD.surface.here) : ship.pos;
-  together.frame(dt, performance.now() / 1000, { where, surface: surf || null, camera: WORLD.mode === 'interior' ? null : cam, me, fwd: [_fw.x / fl, _fw.z / fl] });
+  together.frame(dt, performance.now() / 1000, { where, surface: surf || null, space: where === 'space' ? scene : null, camera: WORLD.mode === 'interior' ? null : cam, me, fwd: [_fw.x / fl, _fw.z / fl] });
   void mine;
 }
 const maker = installMaker({ sky, toast, onCredits: () => games.tasks.tick('credits') });
@@ -441,7 +449,7 @@ const helpEl = document.getElementById('help');
 // translated back to the default before anything reads them, so the rest of the game keeps its own names ----------
 const ACTIONS = [
   ['Moving', [['Forward', 'KeyW'], ['Back', 'KeyS'], ['Left', 'KeyA'], ['Right', 'KeyD'], ['Run · fast · descend', 'ShiftLeft'], ['Jump · jetpack · brake · climb', 'Space'], ['Boost (lander) · play here (on foot) · rest (seated)', 'KeyR']]],
-  ['Doing', [['Use · drive · board', 'KeyE'], ['Scan', 'KeyQ'], ['Lamp · beam', 'KeyH'], ['Beacon', 'KeyG'], ['Wave', 'KeyZ'], ['Sit (a seat, or a camp stool)', 'KeyX']]],
+  ['Doing', [['Use · drive · board', 'KeyE'], ['Scan', 'KeyQ'], ['Lamp · beam', 'KeyH'], ['Beacon', 'KeyG'], ['Wave · hold: emotes', 'KeyZ'], ['Sit (a seat, or a camp stool)', 'KeyX']]],
   ['Going', [['Call the rover', 'KeyF'], ['Back to the lander', 'KeyB'], ['Leave the planet', 'KeyT'], ['First / third person', 'KeyC'], ['Photo mode', 'KeyO'], ['Next weather', 'KeyY'], ['Place labels', 'KeyM'], ['Journal of tasks', 'KeyJ']]],
 ];
 const KEYTOK = /\b(W|A|S|D|Shift|Space|R|E|Q|H|G|Z|X|F|B|T|C|O|Y|M|J)\b/g, _kk = new Map();
@@ -512,6 +520,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyJ' && !e.repeat) { games.tasks.toggle(); return; } // the journal, anywhere
   if (e.code === 'KeyK' && !e.repeat) { together.toggle(); return; } // Together: rooms with friends, anywhere
   if (e.code === 'Escape' && together.open) { together.toggle(false); return; }
+  if (e.code === 'Escape' && together.following) { together.stopFollow(); return; }
   if (e.code === 'Escape' && games.tasks.open) { games.tasks.toggle(false); return; }
   if (e.code === 'KeyP' && !e.repeat) GFX.cycle();
   if ((e.code === 'Slash' || e.code === 'F1') && !e.repeat) { e.preventDefault(); toggleHelp(); return; }
@@ -530,7 +539,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'KeyX' && !e.repeat && s.sit() && s.st.sit) missions.event('sit', { at: s.st.poi && s.st.poi.name, stool: s.st.sit.s.kind === 'stool' }); // sit on a seat nearby (or a camp stool where you stand), or get up
     if (e.code === 'KeyH' && !e.repeat) s.lights(); // helmet lamp level, or the rover's beam
     if (e.code === 'KeyQ' && !e.repeat) s.scan(); // read what is in the middle of the view, ping the places round you
-    if (e.code === 'KeyZ' && !e.repeat && s.wave()) missions.event('wave', { at: s.st.poi && s.st.poi.name });
+    if (e.code === 'KeyZ' && !e.repeat) { clearTimeout(zHold); zHold = setTimeout(() => { zHold = 0; together.wheelOpen(); }, 230); } // a tap waves (on key up); held, the wheel of gestures and phrases
     if (e.code === 'KeyG' && !e.repeat) { const n = s.beacons.length; s.beacon(); if (s.beacons.length > n) { missions.event('beacon', { at: s.st.poi && s.st.poi.name }); add('beacons'); } } // plant a beacon, or pick up the one you stand at
     if (e.code === 'KeyO' && !e.repeat) { document.body.classList.toggle('photo'); if (document.body.classList.contains('photo')) toast(document.body.classList.contains('touch') ? 'Photo mode · Save photo, or Leave' : 'Photo mode · O or Esc to leave', { keep: true, ms: 2200 }); } // photo mode: only the picture
     if (e.code === 'Escape' && document.body.classList.contains('photo')) document.body.classList.remove('photo');
@@ -559,7 +568,9 @@ addEventListener('keydown', (e) => {
   if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(e.code)) setLevel(+e.code.slice(5) - 1);
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
 });
-addEventListener('keyup', (e) => { keys.delete(e.code); const gk = gameKey(e.code); if (gk) keys.delete(gk); });
+addEventListener('keyup', (e) => { keys.delete(e.code); const gk = gameKey(e.code); if (gk) keys.delete(gk);
+  if ((gk || e.code) === 'KeyZ') { if (together.wheelShown) together.wheelRelease(); else if (zHold) { clearTimeout(zHold); zHold = 0; const s = WORLD.mode === 'surface' && WORLD.surface; if (s && s.wave()) missions.event('wave', { at: s.st.poi && s.st.poi.name }); } } });
+let zHold = 0;
 addEventListener('blur', () => keys.clear());
 document.addEventListener('visibilitychange', () => { if (document.hidden) keys.clear(); }); // no key left held down after switching away
 const drag = { on: false, x: 0, y: 0, dx: 0, dy: 0, lx: 0, ly: 0 };
@@ -1674,7 +1685,7 @@ const photo = createPhoto({ toast, onSave: (I) => photoTaken(I),
   info: () => { const s = WORLD.surface, st = s && s.st, here = st && (st.phase === 'walk' ? st.pos : s.camera.position);
     let place = st && st.poi ? st.poi.name : null;
     if (!place && s && here) { let bd = Infinity; for (const q of s.pois) { const d = Math.hypot(q.x - here.x, q.z - here.z) - q.r; if (d < bd) { bd = d; place = d < 250 ? `Near ${q.name.replace(/^The /, 'the ')}` : 'Open ground'; } } }
-    return { world: s ? s.W.name : 'Space', place: place || 'Open ground', local: localTime(), date: new Date(skyNow()) }; } });
+    return { world: s ? s.W.name : 'Space', place: place || 'Open ground', local: localTime(), date: new Date(skyNow()), people: together.inRoom ? together.inView() : [] }; } });
 // a photo for a mission: the place nearest the camera, whether it is dark, and this world's moons within the frame
 function photoTaken(I) {
   const s = WORLD.surface; if (!s) return;
@@ -1689,7 +1700,7 @@ if (Q.has('shot')) window.__dbg = { get together() { return together; }, clock, 
 setLevel(1); applyLuna(); updateGfxLabel();
 // ---------- touch: the controls on screen follow what you are doing ----------
 const touchAxes = { x: 0, y: 0 };
-function tapKey(code) { dispatchEvent(new KeyboardEvent('keydown', { code })); setTimeout(() => { keys.delete(code); }, 120); }
+function tapKey(code) { dispatchEvent(new KeyboardEvent('keydown', { code })); setTimeout(() => { keys.delete(code); dispatchEvent(new KeyboardEvent('keyup', { code })); }, 120); } // a tap is a press and a release (Z: a tap waves, held opens the wheel)
 function touchContext() {
   const none = { stick: null, throttle: null, holds: [], actions: [], more: [] };
   if (!document.getElementById('mc').hidden || WORLD.busy) return none;
@@ -1705,7 +1716,7 @@ function touchContext() {
       actions: [(st.sit || st.nearSeat) && { label: st.sit ? 'Stand up' : 'Sit', code: 'KeyX', primary: !st.nearRover && !st.nearLander }, st.nearRover && { label: 'Get in', code: 'KeyE', primary: true }, st.nearLander && !st.nearRover && { label: 'Board the lander', code: 'KeyE', primary: true },
         st.sit ? s.seated && !WORLD.rest && { label: `Rest until ${restAim()}`, code: 'KeyR' } : games.here(s, st.poi) && { label: games.here(s, st.poi)[1].replace(' · R', ''), code: 'KeyR', primary: !st.nearRover && !st.nearLander },
         view, s.roverOut && st.roverFar && { label: 'Call the rover', code: 'KeyF' }, !st.nearLander && { label: 'To the lander', code: 'KeyB' }].filter(Boolean),
-      more: [{ label: 'Tasks', code: 'KeyJ' }, { label: 'Together', code: 'KeyK' }, { label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, !st.sit && !st.nearSeat && { label: 'Sit (stool)', code: 'KeyX' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common].filter(Boolean) };
+      more: [{ label: 'Tasks', code: 'KeyJ' }, { label: 'Together', code: 'KeyK' }, { label: 'Emotes', run: () => together.wheelToggle() }, { label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, !st.sit && !st.nearSeat && { label: 'Sit (stool)', code: 'KeyX' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common].filter(Boolean) };
     if (st.phase === 'drive') return { ...none, stick: 'Drive', holds: [{ label: 'Brake', code: 'Space' }, { label: 'Boost', code: 'ShiftLeft', toggle: true }],
       actions: [{ label: 'Get out', code: 'KeyE', primary: true }, view, { label: 'To the lander', code: 'KeyB' }], more: [{ label: 'Scan', code: 'KeyQ' }, { label: 'Beam', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, labels, ...common] };
     return none;
@@ -1759,8 +1770,16 @@ function frame(now) {
     const shift = keys.has('ShiftLeft') || keys.has('ShiftRight');
     const cl = (v) => THREE.MathUtils.clamp(v, -1, 1);
     pollPad(dt);
-    s.update(dt, games.active ? games.idle : { fwd: cl(k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - touchAxes.y - padAxes.y), side: cl(k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touchAxes.x + padAxes.x), turn: cl(k('KeyD') - k('KeyA') + touchAxes.x + padAxes.x), strafe: k('ArrowRight') - k('ArrowLeft'),
-      up: keys.has('Space'), down: shift, run: shift, jump: keys.has('Space'), boost: keys.has('KeyR'), dragging: drag.on });
+    // following a friend (Together): walk toward them, turning the view their way; any move of your own stops it
+    let fol = null;
+    if (together.following && !games.active && s.st.phase === 'walk') {
+      const manual = k('KeyW') + k('KeyS') + k('KeyA') + k('KeyD') + k('ArrowUp') + k('ArrowDown') + Math.abs(touchAxes.x) + Math.abs(touchAxes.y) + Math.abs(padAxes.x) + Math.abs(padAxes.y);
+      if (manual > 0.2) together.stopFollow();
+      else { const T = together.followTarget(); if (T) { const dx = T.p[0] - s.st.pos.x, dz = T.p[2] - s.st.pos.z, d = Math.hypot(dx, dz);
+        if (d > 3.5) { const want = Math.atan2(-dx, -dz); s.st.camYaw += Math.atan2(Math.sin(want - s.st.camYaw), Math.cos(want - s.st.camYaw)) * (1 - Math.exp(-dt * 3)); fol = { fwd: 1, run: d > 14 }; } else fol = { fwd: 0, run: false }; } }
+    }
+    s.update(dt, games.active ? games.idle : { fwd: fol ? fol.fwd : cl(k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown') - touchAxes.y - padAxes.y), side: cl(k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft') + touchAxes.x + padAxes.x), turn: cl(k('KeyD') - k('KeyA') + touchAxes.x + padAxes.x), strafe: k('ArrowRight') - k('ArrowLeft'),
+      up: keys.has('Space'), down: shift, run: fol ? fol.run : shift, jump: keys.has('Space'), boost: keys.has('KeyR'), dragging: drag.on });
     games.frame(dt, s); // a game in play has the camera
     achieve.frame(s);
     if (s.st.done && !WORLD.busy) leaveSurface();

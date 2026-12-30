@@ -37,9 +37,10 @@ export function createPhoto({ renderNow, info, toast, onSave = () => {} }) {
     x.fillText(I.place, m + 12 * u, mid - 1 * u);
     const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
     const line = `${I.world.toUpperCase()}   ·   LOCAL ${I.local}   ·   ${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}`;
+    const withLine = I.people && I.people.length ? `   ·   WITH ${I.people.join(', ').toUpperCase()}` : ''; // a group photo: the friends in it
     x.fillStyle = '#B8B6B0'; x.font = `${Math.round(10 * u)}px "JetBrains Mono", monospace`;
     if ('letterSpacing' in x) x.letterSpacing = `${(1.2 * u).toFixed(1)}px`;
-    x.fillText(line, m + 12 * u, mid + 15 * u);
+    x.fillText(line + withLine, m + 12 * u, mid + 15 * u);
     // the mark, right
     if ('letterSpacing' in x) x.letterSpacing = `${(4 * u).toFixed(1)}px`;
     x.font = `500 ${Math.round(13 * u)}px "JetBrains Mono", monospace`; x.fillStyle = '#E8E6E1'; x.textAlign = 'right';

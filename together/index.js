@@ -7,6 +7,9 @@
 // world), and you land where your friends' sky is, so day and night match.
 import { createNet, MAX, cleanCode, CODE_LEN } from './net.js';
 import { createAvatars } from './avatars.js';
+import { createWheel, BY_ID } from './wheel.js';
+import { createVoice } from './voice.js';
+import { createFriendSound } from './sound.js';
 
 export const PALETTE = [['#e0a030', 'Saffron'], ['#2a9d8f', 'Teal'], ['#c8372a', 'Crimson'], ['#7d8a2e', 'Olive'], ['#3f6fd0', 'Cobalt'], ['#ecebe6', 'White'], ['#c9a46a', 'Sand'], ['#55585e', 'Graphite']];
 const LIFE = [[0.5, '30 min'], [1, '1 h'], [2, '2 h'], [3, '3 h'], [4, '4 h']];
@@ -21,9 +24,16 @@ const BAD = /\b(fuck|shit|cunt|bitch|nigg|fag|rape|porn|dick|cock|pussy|slut|who
 export const cleanName = (s) => { const n = String(s || '').replace(/[^\p{L}\p{N} ._-]/gu, '').replace(/\s+/g, ' ').trim().slice(0, 16); return n.length >= 2 && !BAD.test(n) ? n : null; };
 
 // opts: toast, local() → my state, meta() → {title, stripe, badges, tasks}, catchUp(sec), clock() → s, goTo(state),
-//       weather: { kind(), set(k) }
+//       weather: { kind(), set(k) }, gesture(kind), beacons() → {w, list}, photo(), audio() → {ctx, master}, air() → 0..1
 export function createTogether(opts) {
-  const net = createNet(), av = createAvatars();
+  const net = createNet(), av = createAvatars(), voice = createVoice(() => (opts.audio() || {}).ctx), fsound = createFriendSound();
+  let follow = null, beaconKey = '', beaconT = 0, gpT = null;
+  // the wheel: a gesture for you, and a phrase said on every friend's screen
+  const wheel = createWheel((it) => {
+    opts.gesture(it.gesture);
+    if (it.say && net.room) { net.broadcast({ t: 'say', id: it.id }); const me = net.member(net.me); voice.alert({ color: me && me.color, num: me && me.num, name: 'You', text: it.say, ms: 2400 }); }
+    else if (it.say) opts.toast(`${it.say} · in a room, friends hear this (K)`, { ms: 2200 });
+  });
   const pref = Object.assign({ name: '', color: PALETTE[0][0] }, load());
   let sendT = 0, metaT = 0, wxT = 0, warned = {}, lastRoomKey = '';
 
@@ -95,7 +105,11 @@ export function createTogether(opts) {
       ul.append(li);
     }
     el.append(ul);
-    const lv = document.createElement('button'); lv.type = 'button'; lv.className = 'tg-leave mono small'; lv.textContent = 'Leave room'; lv.onclick = () => net.leave(); el.append(lv);
+    const row = document.createElement('div'); row.className = 'tg-row tg-acts';
+    const gp = document.createElement('button'); gp.type = 'button'; gp.className = 'mono small'; gp.textContent = 'Call a group photo'; gp.disabled = R.members.length < 2 || !!gpT; gp.onclick = () => { callPhoto(); toggle(false); };
+    const lv = document.createElement('button'); lv.type = 'button'; lv.className = 'tg-leave mono small'; lv.textContent = 'Leave room'; lv.onclick = () => net.leave();
+    row.append(gp, lv); el.append(row);
+    const tip = document.createElement('p'); tip.className = 'mono dim small'; tip.innerHTML = '<span class="kb-only">Hold Z for gestures and phrases (a tap still waves).</span><span class="tc-only">Emotes in the menu: gestures and phrases.</span> Click a player for their card: Go to, Follow.'; el.append(tip);
     void me; timeLine();
   }
   function timeLine() { const t = el.querySelector('.tg-time'); if (t && net.room) t.textContent = `Ends at ${hhmm(net.room.expires)} · ${left(net.room.expires - Date.now())} left`; }
@@ -124,12 +138,13 @@ export function createTogether(opts) {
     cardPid = pid; const meta = m.meta || {};
     card.innerHTML = `<div class="tg-head"><i class="mono tg-num" style="--c:${m.color}">${m.num}</i><b class="serif"></b><button type="button" class="tg-x" aria-label="Close">×</button></div>
       <dl class="mono small"><dt>Title</dt><dd class="tg-title"></dd><dt>Where</dt><dd class="tg-where"></dd><dt>Badges</dt><dd>${+meta.badges || 0} / ${+meta.badgesOf || 19}</dd><dt>Journal</dt><dd>${+meta.tasks || 0} / ${+meta.tasksOf || 0} tasks</dd><dt>In the room</dt><dd>${left(Date.now() - m.joined)}</dd></dl>
-      <div class="tg-row"><button type="button" class="tg-goto">Go to ${esc(m.name)}</button>${net.host ? '<button type="button" class="tg-rm mono small">Remove</button>' : ''}</div>`;
+      <div class="tg-row"><button type="button" class="tg-goto">Go to ${esc(m.name)}</button><button type="button" class="tg-follow mono small">${follow === pid ? 'Stop following' : 'Follow'}</button>${net.host ? '<button type="button" class="tg-rm mono small">Remove</button>' : ''}</div>`;
     card.querySelector('b').textContent = m.name + (m.pid === net.room.host ? ' · host' : '');
     const t = card.querySelector('.tg-title'); t.textContent = meta.title || 'Explorer'; if (meta.stripe) t.style.setProperty('--s', meta.stripe), t.classList.add('striped');
     card.querySelector('.tg-where').textContent = whereOf(m);
     card.querySelector('.tg-x').onclick = () => { card.hidden = true; cardPid = null; };
     card.querySelector('.tg-goto').onclick = () => { const s = av.latest(pid); if (!s) return; card.hidden = true; opts.goTo(s, m); };
+    card.querySelector('.tg-follow').onclick = () => { setFollow(follow === pid ? null : pid); card.hidden = true; };
     const rm = card.querySelector('.tg-rm'); if (rm) rm.onclick = () => { if (confirm(`Remove ${m.name} from the room?`)) { net.remove(pid); card.hidden = true; } };
     card.hidden = false;
   }
@@ -180,19 +195,44 @@ export function createTogether(opts) {
 
   // ---------- the network's news ----------
   net.on('state', (R) => { av.members(R.members, net.me); lastRoomKey = ''; if (!el.hidden) draw(); if (cardPid) showCard(cardPid); });
-  net.on('joined', (pid) => { const m = net.member(pid); if (m) opts.toast(`${m.name} joined · player ${m.num}`, { ms: 2600 }); sendMeta(true); });
-  net.on('left', (pid, why) => { const m = net.member(pid); av.drop(pid); if (m) opts.toast(`${m.name} ${why === 'lost' ? 'lost the connection' : 'left'}`, { ms: 2600 }); if (cardPid === pid) card.hidden = true; });
+  net.on('joined', (pid) => { const m = net.member(pid); if (m) opts.toast(`${m.name} joined · player ${m.num}`, { ms: 2600 }); sendMeta(true); beaconKey = ''; });
+  net.on('left', (pid, why) => { const m = net.member(pid); av.drop(pid); fsound.drop(pid); if (follow === pid) setFollow(null, true); if (m) opts.toast(`${m.name} ${why === 'lost' ? 'lost the connection' : 'left'}`, { ms: 2600 }); if (cardPid === pid) card.hidden = true; });
   net.on('host', (am, was) => { const R = net.room; const h = R && net.member(R.host); opts.toast(am ? `${was ? was.name + ' left · ' : ''}you are now the host` : `${h ? h.name : 'Someone'} is now the host`, { keep: true, ms: 3600 }); if (!el.hidden) draw(); });
   net.on('end', (why) => {
-    av.clear(); hud.hidden = true; card.hidden = true; warned = {}; lastRoomKey = '';
+    av.clear(); fsound.clear(); hud.hidden = true; card.hidden = true; warned = {}; lastRoomKey = ''; setFollow(null, true);
     opts.toast({ over: 'The room has ended · its time is up', removed: 'The host removed you from the room', left: 'You left the room', failed: null }[why] || (why === 'failed' ? '' : 'The room has ended'), { keep: true, ms: 3600 });
     if (!el.hidden) draw();
   });
   net.on('msg', (pid, d) => {
     if (d.t === 's') { av.push(pid, d.s); if (d.s.c !== undefined && net.room && pid === net.room.host && !net.host) syncClock(d.s.c); return; }
     if (d.t === 'meta' && net.host) { net.hostMeta(pid, d.meta); return; }
+    if (d.t === 'say') { const it = BY_ID[d.id], m = net.member(pid); if (!it || !it.say || !m) return; av.bubble(pid, it.say); voice.chime(1 + (m.num % 3) * 0.06); setTimeout(() => voice.say(it.say, m.num), 180);
+      voice.alert({ color: m.color, num: m.num, name: m.name, text: it.say, sub: whereOf(m) }); return; }
+    if (d.t === 'bc') { av.beacons(pid, d.w, d.list); return; }
+    if (d.t === 'gp') { const m = net.member(pid); if (m) startPhoto(m, false); return; }
     if (d.t === 'wx') { const mine = opts.local(); if (mine && mine.w === d.w && leaderOf(d.w) === pid && opts.weather.kind() !== d.k) opts.weather.set(d.k); return; }
   });
+  // follow a friend on foot: main walks you toward them (stops a few metres off), until you move yourself or Esc
+  function setFollow(pid, quiet) {
+    follow = pid; const m = pid && net.member(pid);
+    if (!quiet) opts.toast(m ? `Following ${m.name} · move or Esc to stop` : 'Stopped following', { ms: 2400 });
+    document.body.classList.toggle('tg-following', !!m);
+  }
+  function followTarget() {
+    if (!follow || !net.room) return null; const m = net.member(follow), q = av.now(follow), mine = opts.local();
+    if (!m || !q || !q.p) return null;
+    if (!mine || q.s.w !== mine.w) { opts.toast(`${m.name} is ${WN[q.s.w] || 'elsewhere'} now · Go to from their card`, { ms: 3000 }); setFollow(null, true); return null; }
+    return { p: q.p, name: m.name, drive: q.s.ph === 'drive' };
+  }
+  // a group photo: everyone is told, a countdown runs, everyone cheers at zero and the caller's camera takes it
+  function callPhoto() { if (!net.room || gpT) return; net.broadcast({ t: 'gp' }); startPhoto(net.member(net.me), true); }
+  function startPhoto(m, mine) {
+    if (gpT) return; let n = 5;
+    voice.alert({ color: m.color, num: m.num, name: mine ? 'You' : m.name, text: 'Group photo! Gather round.', sub: mine ? 'Frame everyone in your view' : `${whereOf(m)} · face their camera`, ms: 5200 });
+    voice.chime(1.12); if (!mine) setTimeout(() => voice.say('Group photo! Gather round.', m.num), 200);
+    gpT = setInterval(() => { n--; if (n > 0) { opts.toast(`Group photo in ${n}…`, { ms: 900 }); return; }
+      clearInterval(gpT); gpT = null; opts.gesture('cheer'); if (mine) setTimeout(() => opts.photo(), 450); }, 1000);
+  }
   function syncClock(c) { const diff = c - opts.clock(); if (Math.abs(diff) > 2) opts.catchUp(diff); /* a little lag is fine: nudging back and forth would jitter the sky */ }
   function sendMeta(force) { const m = opts.meta(); const k = JSON.stringify(m); if (force || k !== sendMeta.k) { sendMeta.k = k; net.meta(m); } }
 
@@ -219,7 +259,10 @@ export function createTogether(opts) {
     // the time left
     const rem = R.expires - Date.now();
     for (const [k, ms, msg] of [['5', 5 * 60e3, '5 minutes left in the room'], ['1', 60e3, '1 minute left in the room']]) if (rem < ms && rem > ms - 30e3 && !warned[k]) { warned[k] = true; opts.toast(msg + (net.host && !R.extended ? ' · the host can extend it once (K)' : ''), { keep: true, ms: 5000 }); }
-    av.frame(dt, t, view);
+    // my beacons, when they change (and now and then for anyone who joined since)
+    if (now - beaconT > 1000) { beaconT = now; const b = opts.beacons(); const k = JSON.stringify(b); if (k !== beaconKey) { beaconKey = k; net.broadcast({ t: 'bc', ...b }); } }
+    const shown = av.frame(dt, t, view);
+    const A = opts.audio(); if (A && A.ctx) { fsound.setup(A.ctx, A.master); if (view.camera && view.surface) fsound.frame(dt, view.camera, shown.filter((x) => x.q.s.w === view.where), opts.air()); else fsound.frame(dt, view.camera || { position: { x: 0, y: 0, z: 0 }, getWorldDirection: (v) => v }, [], 0); }
     drawHud(mine, view.fwd || [0, -1]);
   }
 
@@ -236,6 +279,11 @@ export function createTogether(opts) {
 
   return {
     toggle, frame, siteFor, _debug: { net, av },
+    // the wheel: Z held, Z let go, or a touch button
+    wheelOpen: () => wheel.show(), wheelRelease: () => wheel.release(), wheelToggle: () => (wheel.open ? wheel.hide() : wheel.show()), get wheelShown() { return wheel.open; },
+    followTarget, stopFollow: () => { if (follow) setFollow(null); }, get following() { return !!follow; },
+    // the names of friends in view (for a photo's caption)
+    inView: () => av.shown.filter((x) => x.d < 300).map((x) => (net.member(x.pid) || {}).name).filter(Boolean),
     get inRoom() { return !!net.room; },
     // in a room, only the weather's leader on this world changes it
     weatherLocked(w) { const L = net.room && leaderOf(w); return !!L && L !== net.me; },
