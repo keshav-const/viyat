@@ -25,7 +25,8 @@ import { skyNow, moonTonight, skyTonight, meteorActivity, createMeteors } from '
 import { createStarMap } from './starmap.js';
 import { createPhoto } from './photo.js';
 import { createMissions } from './missions.js';
-import { installAchievements, ach, add } from './achievements.js';
+import { installAchievements, ach, add, achCount, achTotal } from './achievements.js';
+import { createTogether } from './together/index.js';
 
 const Q = new URLSearchParams(location.search);
 const KM = 6; // display km per world unit (distances are compressed)
@@ -136,9 +137,77 @@ const sky = new THREE.Group(); scene.add(sky);
 const tutorial = createTutorial(); // made first, so while it is open it has the keys before anything else
 const games = createGames({ toast });
 // missions (missions.js): a story a world, told by Luna; the reward stripe goes on the suit's accent colour
-const wearStripe = (c) => { const a = WORLD.surface && WORLD.surface.astro; if (a && a.accent) a.accent.color.set(c || 0xc8372a); };
+let together = null; // rooms for playing with friends (together/): set up below
+const wearStripe = (c) => { const a = WORLD.surface && WORLD.surface.astro; if (a && a.accent) a.accent.color.set((together && together.myColor()) || c || 0xc8372a); }; // in a room, your suit colour
 const missions = createMissions({ toast, tasks: games.tasks, padOf: games.padOf, wear: wearStripe });
 const achieve = installAchievements({ toast, tasks: games.tasks }); const toured = new Set(); // toured: worlds landed on since the page loaded
+// ---- Together: what the room needs from the game ----
+const _mpPrev = { p: null, t: 0, v: [0, 0, 0] };
+const r2 = (v) => Math.round(v * 100) / 100;
+function mpLocal() {
+  if (WORLD.busy) return null;
+  let o;
+  if (WORLD.mode === 'surface' && WORLD.surface) {
+    const s = WORLD.surface, st = s.st, walk = st.phase === 'walk', P = walk ? s.astro.root.position : s.here;
+    o = { w: s.key, ph: st.phase, p: [r2(P.x), r2(P.y), r2(P.z)], yaw: r2(walk ? s.astro.root.rotation.y : st.phase === 'drive' ? s.rover.yaw || 0 : 0),
+      hs: r2(st.hs || 0), g: st.onGround ? 1 : 0, vy: r2(st.vel.y), sit: r2(st.sitE || 0), act: st.actK > 0.02 ? st.actKind || null : null, ak: r2(st.actK || 0), j: r2(st.jet || 0),
+      at: st.poi ? st.poi.name : null, site: WORLD.site && WORLD.site.body.key === s.key ? [r2(WORLD.site.local.x * 1e4) / 1e4, r2(WORLD.site.local.y * 1e4) / 1e4, r2(WORLD.site.local.z * 1e4) / 1e4] : null };
+  } else if (WORLD.mode === 'interior' || flight.mode === 'docked' || flight.mode === 'undock') o = { w: 'station', ph: 'station', p: [r2(ship.pos.x), r2(ship.pos.y), r2(ship.pos.z)], yaw: 0 };
+  else o = { w: 'space', ph: 'space', p: [r2(ship.pos.x), r2(ship.pos.y), r2(ship.pos.z)], yaw: 0 };
+  // velocity, from the last report (for the radar's heading arrows and a short glide between reports)
+  const now = performance.now(), pv = _mpPrev;
+  if (pv.p && pv.w === o.w && now - pv.t > 30) { const k = 1000 / (now - pv.t); pv.v = [r2((o.p[0] - pv.p[0]) * k), 0, r2((o.p[2] - pv.p[2]) * k)]; pv.p = o.p; pv.t = now; }
+  else if (!pv.p || pv.w !== o.w) { pv.p = o.p; pv.t = now; pv.w = o.w; pv.v = [0, 0, 0]; }
+  o.v = pv.v; return o;
+}
+function mpMeta() {
+  const S = missions.state, last = S.done.length ? missions.list.find((m) => m.id === S.done[S.done.length - 1]) : null;
+  return { title: last ? last.title : '', stripe: missions.stripe || '', badges: achCount(), badgesOf: achTotal, tasks: games.tasks.count, tasksOf: games.tasks.total };
+}
+// Go to a player: beside them on this world, down to their world under their sky, or beside their ship in space
+async function goToPlayer(s, m) {
+  if (WORLD.busy) return;
+  if (WORLD.mode === 'interior' || flight.mode === 'docked' || flight.mode === 'undock') { toast('Undock first, then Go to', { ms: 2400 }); return; }
+  if (s.w === 'station') { toast(`${m.name} is at the station`, { ms: 2400 }); return; }
+  if (s.w === 'space') {
+    if (WORLD.mode === 'surface') await leaveSurface();
+    WORLD.busy = true; await fade(1, 300);
+    const at = new THREE.Vector3(...s.p); ship.pos.copy(at).add(new THREE.Vector3(0, 40, 160)); ship.speed = 0; flight.mode = 'manual'; thrust.reset = true;
+    ship.quat.setFromRotationMatrix(new THREE.Matrix4().lookAt(ship.pos, at, WORLD_UP));
+    await fade(0, 500); WORLD.busy = false; toast(`Beside ${m.name}'s ship`, { ms: 2400 }); return;
+  }
+  const b = BODIES.find((x) => x.key === s.w); if (!b || !s.p) return;
+  const S = WORLD.surface;
+  if (S && S.key === s.w) {
+    if (S.st.phase !== 'walk') { toast('Step out on foot first, then Go to', { ms: 2400 }); return; }
+    WORLD.busy = true; await fade(1, 300); S.st.pos.set(s.p[0] + 2.5, -1000, s.p[2] + 2.5); S.st.vel.set(0, 0, 0); await fade(0, 400); WORLD.busy = false;
+    toast(`Beside ${m.name}`, { ms: 2200 }); return;
+  }
+  if (S) await leaveSurface();
+  // over the world, and straight down beside them, under their sky
+  const dir = SUN.clone().sub(b.pos).normalize();
+  ship.pos.copy(b.pos).addScaledVector(dir, b.Rmax * 1.75); flight.target = b; flight.mode = 'orbit'; flight.rel = ship.pos.clone().sub(b.pos); flight.orbitR = b.Rmax * 1.75; flight.orbitAxis.set(0, 1, 0);
+  if (s.site) WORLD.site = { body: b, local: new THREE.Vector3(...s.site) }; else setSite(b, ship.pos.clone().sub(b.pos));
+  await enterSurface(b);
+  const T = WORLD.surface; if (!T) return;
+  await Promise.race([T.ready, new Promise((r) => setTimeout(r, 30000))]); // the ground under them must be there before you are set down on it
+  T.skipToLanded(s.p[0] + 16, s.p[2] + 12, 0.3); T.stepOut(); T.st.pos.set(s.p[0] + 2.5, -1000, s.p[2] + 2.5);
+  toast(`Landed beside ${m.name} on ${b.name}`, { ms: 2800 });
+}
+together = createTogether({ toast, local: mpLocal, meta: mpMeta, catchUp: (d) => catchUp(d), clock: () => clock.value, goTo: goToPlayer,
+  weather: { kind: () => (WORLD.mode === 'surface' && WORLD.surface ? WORLD.surface.weatherKind : null), set: (k) => WORLD.surface && WORLD.surface.setWeather(k, 8) } });
+document.getElementById('btn-together').addEventListener('click', () => together.toggle());
+const _fw = new THREE.Vector3(); let _mpColour = null;
+function togetherFrame(dt) {
+  const mc = together.myColor(); if (mc !== _mpColour) { _mpColour = mc; wearStripe(missions.stripe); }
+  if (!together.inRoom) return;
+  const surf = WORLD.mode === 'surface' && WORLD.surface, cam = surf ? WORLD.surface.camera : camera;
+  cam.getWorldDirection(_fw); const fl = Math.hypot(_fw.x, _fw.z) || 1;
+  const mine = mpLocal(), where = WORLD.mode === 'interior' ? 'station' : surf ? WORLD.surface.key : flight.mode === 'docked' || flight.mode === 'undock' ? 'station' : 'space';
+  const me = surf ? (WORLD.surface.st.phase === 'walk' ? WORLD.surface.astro.root.position : WORLD.surface.here) : ship.pos;
+  together.frame(dt, performance.now() / 1000, { where, surface: surf || null, camera: WORLD.mode === 'interior' ? null : cam, me, fwd: [_fw.x / fl, _fw.z / fl] });
+  void mine;
+}
 const maker = installMaker({ sky, toast, onCredits: () => games.tasks.tick('credits') });
 
 // ---------- planet maps: each surface is rendered once into cube maps, then only sampled ----------
@@ -441,6 +510,8 @@ addEventListener('keydown', (e) => {
   if (gk !== e.code) { const ev = e; e = { code: gk, repeat: ev.repeat, shiftKey: ev.shiftKey, preventDefault: () => ev.preventDefault() }; }
   keys.add(e.code);
   if (e.code === 'KeyJ' && !e.repeat) { games.tasks.toggle(); return; } // the journal, anywhere
+  if (e.code === 'KeyK' && !e.repeat) { together.toggle(); return; } // Together: rooms with friends, anywhere
+  if (e.code === 'Escape' && together.open) { together.toggle(false); return; }
   if (e.code === 'Escape' && games.tasks.open) { games.tasks.toggle(false); return; }
   if (e.code === 'KeyP' && !e.repeat) GFX.cycle();
   if ((e.code === 'Slash' || e.code === 'F1') && !e.repeat) { e.preventDefault(); toggleHelp(); return; }
@@ -465,7 +536,7 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Escape' && document.body.classList.contains('photo')) document.body.classList.remove('photo');
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat && document.body.classList.contains('photo')) { photo.save(); return; } // save the picture
     if (e.code === 'KeyC' && !e.repeat) s.setView();
-    if (e.code === 'KeyY' && !e.repeat) s.nextWeather();
+    if (e.code === 'KeyY' && !e.repeat) { if (together.weatherLocked(s.key)) toast('In this room the host sets the weather', { ms: 2200 }); else s.nextWeather(); }
     if (e.code === 'KeyT') recallToLander(true);
     if (e.code === 'KeyB') recallToLander(false);
     if (e.code === 'KeyN') cycleSound(); if (e.code === 'KeyL') cycleLuna(); if (e.code === 'KeyM') { WORLD.labels = !WORLD.labels; }
@@ -795,6 +866,7 @@ function startLanding() {
   L.position.copy(ship.pos).addScaledVector(out, -0.8); L.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), out);
   WORLD.sepVel = out.clone().multiplyScalar(-1.5);
   setSite(b, out); // you land under the vessel, so it is day or night there as it is on the planet below
+  { const fs = together.siteFor(b.key); if (fs) WORLD.site = { body: b, local: new THREE.Vector3(...fs) }; } // in a room: under your friends' sky
   // the ground below is made ready while the lander separates and falls, so the screen is not left dark
   setTimeout(() => prepareSurface(b), 60);
 }
@@ -912,7 +984,7 @@ function updateSeparation(dt) {
 }
 async function enterSurface(b) {
   WORLD.busy = true;
-  if (!WORLD.site || WORLD.site.body !== b) setSite(b, ship.pos.clone().sub(b.pos));
+  if (!WORLD.site || WORLD.site.body !== b) { setSite(b, ship.pos.clone().sub(b.pos)); const fs = together.siteFor(b.key); if (fs) WORLD.site = { body: b, local: new THREE.Vector3(...fs) }; }
   // into the air: the screen fills with the colour of the sky below, not black
   fadeEl.style.background = airColour(b);
   await fade(1, 450);
@@ -944,7 +1016,7 @@ function showLoading(text) { loadingEl.hidden = !text; if (text) loadingEl.textC
 async function leaveSurface() {
   WORLD.busy = true; games.leave();
   await fade(1, 800);
-  WORLD.surface.dispose(); WORLD.surface = null;
+  WORLD.surface.dispose(); WORLD.surface = null; together.surfaceGone();
   WORLD.mode = 'space'; document.body.dataset.world = 'space'; setActive(scene, camera); camInit = false; thrust.reset = true;
   flight.mode = 'orbit'; if (flight.rel) ship.pos.copy(flight.target.pos).add(flight.rel); WORLD.site = null;
   await fade(0, 1000); WORLD.busy = false;
@@ -1613,7 +1685,7 @@ function photoTaken(I) {
   if (s.night > 0.3) ach('night'); if (inView.length >= 2) ach('moons');
 }
 if (Q.has('shot')) window.viyatPhoto = photo; // test aid
-if (Q.has('shot')) window.__dbg = { sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, moons, camera, ship, flight, get world() { return WORLD; }, missions, games, get pipe() { return pipeline(); }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
+if (Q.has('shot')) window.__dbg = { get together() { return together; }, clock, sun: { elevAt, solarDay, setSite, spinAxis, BODIES }, moons, camera, ship, flight, get world() { return WORLD; }, missions, games, get pipe() { return pipeline(); }, get info() { const r = pipeline().r.info.render; return { calls: r.calls, tris: r.triangles, pr: pixelRatio, tier: GFX.key, mode: WORLD.mode, loading: WORLD.surface ? WORLD.surface.loading : 0 }; } };
 setLevel(1); applyLuna(); updateGfxLabel();
 // ---------- touch: the controls on screen follow what you are doing ----------
 const touchAxes = { x: 0, y: 0 };
@@ -1633,13 +1705,13 @@ function touchContext() {
       actions: [(st.sit || st.nearSeat) && { label: st.sit ? 'Stand up' : 'Sit', code: 'KeyX', primary: !st.nearRover && !st.nearLander }, st.nearRover && { label: 'Get in', code: 'KeyE', primary: true }, st.nearLander && !st.nearRover && { label: 'Board the lander', code: 'KeyE', primary: true },
         st.sit ? s.seated && !WORLD.rest && { label: `Rest until ${restAim()}`, code: 'KeyR' } : games.here(s, st.poi) && { label: games.here(s, st.poi)[1].replace(' · R', ''), code: 'KeyR', primary: !st.nearRover && !st.nearLander },
         view, s.roverOut && st.roverFar && { label: 'Call the rover', code: 'KeyF' }, !st.nearLander && { label: 'To the lander', code: 'KeyB' }].filter(Boolean),
-      more: [{ label: 'Tasks', code: 'KeyJ' }, { label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, !st.sit && !st.nearSeat && { label: 'Sit (stool)', code: 'KeyX' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common].filter(Boolean) };
+      more: [{ label: 'Tasks', code: 'KeyJ' }, { label: 'Together', code: 'KeyK' }, { label: 'Scan', code: 'KeyQ' }, { label: 'Beacon', code: 'KeyG' }, { label: 'Wave', code: 'KeyZ' }, !st.sit && !st.nearSeat && { label: 'Sit (stool)', code: 'KeyX' }, { label: 'Lamp', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, { label: 'Weather', code: 'KeyY' }, labels, ...common].filter(Boolean) };
     if (st.phase === 'drive') return { ...none, stick: 'Drive', holds: [{ label: 'Brake', code: 'Space' }, { label: 'Boost', code: 'ShiftLeft', toggle: true }],
       actions: [{ label: 'Get out', code: 'KeyE', primary: true }, view, { label: 'To the lander', code: 'KeyB' }], more: [{ label: 'Scan', code: 'KeyQ' }, { label: 'Beam', code: 'KeyH' }, { label: 'Photo', code: 'KeyO' }, leave, labels, ...common] };
     return none;
   }
   const m = flight.mode;
-  const view = [{ label: flight.view === 'cockpit' ? 'Chase view' : 'Cockpit view', code: 'KeyC' }, { label: 'Inspect', code: 'KeyV' }, { label: 'Star map', code: 'KeyM' }, { label: 'Orbit paths', code: 'KeyO' }, ...common];
+  const view = [{ label: 'Together', code: 'KeyK' }, { label: flight.view === 'cockpit' ? 'Chase view' : 'Cockpit view', code: 'KeyC' }, { label: 'Inspect', code: 'KeyV' }, { label: 'Star map', code: 'KeyM' }, { label: 'Orbit paths', code: 'KeyO' }, ...common];
   if (flight.view === 'inspect') return { ...none, actions: [{ label: 'Next', code: 'Tab' }, { label: 'Zoom +', run: () => { insp.zoom = Math.max(0.35, insp.zoom * 0.8); } }, { label: 'Zoom −', run: () => { insp.zoom = Math.min(4, insp.zoom * 1.25); } }, { label: 'Back to flight', code: 'KeyV', primary: true }] };
   if (m === 'docked') return { ...none, actions: [{ label: 'Undock', code: 'KeyU', primary: true }, { label: 'Go inside', code: 'KeyI' }], more: view };
   if (m === 'undock' || m === 'dockAlign' || m === 'dockApproach') return { ...none, more: view };
@@ -1706,7 +1778,7 @@ function frame(now) {
     adaptToStar(camera.position);
     updateMarkers(); updateMoonMarkers(); spaceMeteors.update(dt, camera.position, skyState.meteors.rate * 0.15, 1, null); updateHUD(); updateDockGuide(); updateStarCard(); missions.frame(null, document.getElementById('mc').hidden); calmHud(`space|${flight.mode}|${flight.target ? flight.target.name : ''}|${flight.view}`); if (maker.gaze(camera)) games.tasks.tick('stars');
   }
-  updateLuna(dt); updateAudio();
+  updateLuna(dt); updateAudio(); togetherFrame(dt);
   { const sat = WORLD.mode === 'surface' && !!WORLD.surface.st.sit; if (sat !== document.body.classList.contains('seated')) document.body.classList.toggle('seated', sat); } // seated: R rests (the play button steps aside)
   { const P = pipeline(); P.r.info.autoReset = false; P.r.info.reset(); P.composer.render(dt); }
   if (Q.has('debug') && WORLD.mode === 'surface' && (frameN = (frameN || 0) + 1) % 10 === 0) { const L = WORLD.surface.st.lander; console.log('LND', WORLD.surface.st.phase, L.agl.toFixed(1), L.vel.toArray().map((v) => v.toFixed(1)).join(','), L.thrust.toFixed(2), L.landed, L.contact, L.msg); }

@@ -1011,7 +1011,7 @@ export function createSurface(renderer, key, opts = {}) {
     get sunElev() { return Math.asin(THREE.MathUtils.clamp(sunDir.y, -1, 1)); },
     get night() { return night; },
     // the weather now, and a nudge on to the next kind
-    get weather() { return weather.name; },
+    get weather() { return weather.name; }, get weatherKind() { return weather.kind; },
     nextWeather() { return weather.next(); },
     setWeather(k, secs) { weather.set(k, secs); },
     landerPos: () => sim.s.pos,
@@ -1266,6 +1266,7 @@ export function createSurface(renderer, key, opts = {}) {
         // each foot on the tread under it (on a stair with known treads); the smooth ground still sets the body's pitch
         const onStair = (footAt(st.pos.x, st.pos.z, st.pos.y + 0.45), footOnStair), feetGround = onStair ? (dx, dz) => footAt(st.pos.x + dx, st.pos.z + dz, st.pos.y + 0.45) - ry0 : null;
         poseAstronaut(astro, { speed: hs, onGround: st.onGround, vy: st.vel.y, g: W.g, dt, t, sit: sitE, act: st.actKind, actK: st.sit ? 0 : st.actK, jet: st.jet, ground: footGround, feet: feetGround, dustCol: dustBase, dustK });
+        st.sitE = sitE; // (for others in a room: how far into the seat)
         for (const j of jets) { j.material.opacity = st.jet * (0.85 + 0.15 * Math.sin(t * 47)); j.scale.set(1, 0.4 + 0.8 * st.jet, 1); }
         st.walk = astro.gait.phase * Math.PI * 2;
         // a seat within reach (benches, chairs, stadium rows registered by the buildings)

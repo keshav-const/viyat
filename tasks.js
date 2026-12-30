@@ -68,6 +68,6 @@ export function createTasks({ toast }) {
     visit(name) { if (/ford/i.test(name)) tick('ford'); tick('visit:' + name); },
     arrive(key) { if (!['technova', 'ekatva', 'arena', 'cosmos'].includes(key) || worlds.has(key)) return; worlds.add(key); save('worlds', [...worlds]); if (worlds.size >= 4) tick('worlds'); if (!el.hidden) draw(); },
     right() { right++; save('right', right); add('quiz'); if (right >= 10) tick('trivia10'); },
-    get open() { return !el.hidden; },
+    get open() { return !el.hidden; }, get count() { return done.size; }, get total() { return ALL.length; },
   };
 }

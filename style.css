@@ -539,3 +539,66 @@ body:has(#scan-card:not([hidden])) #mis-say { right: 376px; } /* beside a scan's
 #journal .ach-list li span { font-size: 13px; }
 #journal .ach-list li.done b { color: var(--amber); }
 #journal .ach-list li::before { border-radius: 50%; }
+
+/* ---------- Together: rooms with friends ---------- */
+body[data-world="surface"] #topbar button#btn-together, body[data-world="interior"] #topbar button#btn-together { display: inline-block !important; }
+#tg, #tg-card { position: fixed; z-index: 16; background: var(--console); border: 1px solid var(--rule); border-left: 2px solid var(--amber); padding: 14px 16px; animation: pc-in 0.3s ease-out; }
+#tg { left: 50%; top: 80px; transform: translateX(-50%); width: 380px; max-height: calc(100vh - 140px); overflow: auto; }
+#tg-card { right: 20px; top: 420px; width: 300px; }
+#tg .tg-head, #tg-card .tg-head { display: flex; align-items: center; gap: 10px; }
+#tg .tg-x, #tg-card .tg-x { margin-left: auto; min-height: 0; width: 26px; height: 26px; padding: 0; border: 0; color: var(--dim); font-size: 18px; }
+#tg h4 { margin: 16px 0 8px; color: var(--ink); font-weight: 500; }
+#tg .tg-form { display: grid; gap: 8px; margin-top: 10px; }
+#tg label { display: grid; gap: 6px; }
+#tg input { font: 15px/1.3 'Newsreader', serif; color: var(--ink); background: #0e0f11; border: 1px solid var(--rule); padding: 8px 10px; }
+#tg input.tg-code { font-family: 'JetBrains Mono', monospace; letter-spacing: 0.12em; text-transform: uppercase; width: 100%; }
+#tg input:focus { outline: none; border-color: var(--amber); }
+#tg .tg-sw { display: flex; gap: 8px; flex-wrap: wrap; }
+#tg .tg-sw button { width: 28px; height: 28px; min-height: 0; padding: 0; border: 2px solid transparent; border-radius: 50%; }
+#tg .tg-sw button[aria-checked="true"] { border-color: #fff; box-shadow: 0 0 0 2px var(--console) inset; }
+#tg .tg-life, #tg .tg-row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+#tg .tg-life button { min-height: 30px; padding: 0 10px; }
+#tg .tg-life button[aria-checked="true"], #tg .tg-lock[aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+#tg .tg-join { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+#tg .tg-go { min-height: 36px; }
+#tg .tg-host { border-color: var(--amber); color: var(--amber); }
+#tg .tg-err { color: #e0745a; min-height: 1em; margin: 0; }
+#tg .tg-room { display: grid; gap: 6px; margin-top: 10px; }
+#tg .tg-bigcode { font-size: 30px; letter-spacing: 0.14em; color: #fff; font-weight: 400; }
+#tg .tg-row button, #tg-card .tg-row button { min-height: 30px; padding: 0 10px; }
+#tg .tg-time { color: var(--amber); }
+#tg .tg-list, #tg-hud ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+#tg .tg-list li, #tg-hud li { display: grid; grid-template-columns: 26px 1fr auto; column-gap: 10px; align-items: center; cursor: pointer; }
+#tg .tg-list li > span { grid-column: 2; }
+#tg .tg-list li > button { grid-column: 3; grid-row: 1 / span 2; min-height: 26px; padding: 0 8px; }
+#tg .tg-list li i, #tg-hud li i, .tg-num { font-style: normal; width: 24px; height: 24px; border-radius: 50%; background: var(--c); color: #111; display: grid; place-items: center; font-size: 12px; font-weight: 600; grid-row: 1 / span 2; }
+#tg .tg-list li b, #tg-hud li b { font: 400 16px/1.2 'Newsreader', serif; color: var(--ink); }
+#tg .tg-leave { margin-top: 16px; min-height: 32px; }
+#tg-card dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 12px 0; }
+#tg-card dt { color: var(--dim); } #tg-card dd { margin: 0; color: var(--ink); }
+#tg-card .tg-head b { font-size: 20px; font-weight: 400; color: #fff; }
+#tg-card .striped { border-left: 3px solid var(--s); padding-left: 6px; }
+#tg-card .tg-goto { border-color: var(--amber); color: var(--amber); min-height: 34px; }
+/* the radar and the list, on the right under the buttons */
+#tg-hud { position: fixed; right: 20px; top: 84px; width: 170px; z-index: 12; display: grid; gap: 8px; }
+#tg-hud canvas { width: 160px; height: 160px; justify-self: end; }
+#tg-hud ul { background: rgba(14, 15, 17, 0.72); padding: 8px 10px; border-left: 2px solid var(--amber); }
+#tg-hud li { grid-template-columns: 22px 1fr; column-gap: 8px; }
+#tg-hud li i { width: 20px; height: 20px; font-size: 11px; }
+#tg-hud li b { font-size: 14px; }
+#tg-hud li span { grid-column: 2; color: var(--dim); font-size: 10px; }
+#tg-hud li.tg-alone { display: block; cursor: default; }
+/* name plates over the other players */
+#tg-plates { position: fixed; inset: 0; pointer-events: none; z-index: 9; }
+.tg-plate { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; padding: 3px 8px 3px 3px; background: rgba(14, 15, 17, 0.7); border-bottom: 2px solid var(--c); }
+.tg-plate i { font: 600 11px/1 'JetBrains Mono', monospace; font-style: normal; width: 18px; height: 18px; border-radius: 50%; background: var(--c); color: #111; display: grid; place-items: center; }
+.tg-plate b { font: 400 14px/1 'Newsreader', serif; color: #fff; }
+.tg-plate span { font: 10px/1 'JetBrains Mono', monospace; color: rgba(255, 255, 255, 0.7); letter-spacing: 0.06em; }
+.tg-plate.far { padding: 2px; border-bottom: 0; background: transparent; }
+.tg-plate.far b:empty { display: none; }
+.tg-plate.far span { background: rgba(14, 15, 17, 0.7); padding: 2px 5px; }
+body.photo #tg-hud, body.photo #tg-plates, body.photo #tg, body.photo #tg-card { display: none; }
+body.playing #tg-hud, body.racing #tg-hud { display: none; }
+@media (max-width: 760px) { #tg { left: 12px; right: 12px; width: auto; transform: none; top: 60px; } #tg-hud { top: 60px; right: 10px; width: 120px; } #tg-hud canvas { width: 110px; height: 110px; } #tg-card { left: 12px; right: 12px; width: auto; top: auto; bottom: 20px; } }
+body[data-world="space"] #tg-hud { top: 136px; }
+#tg-hud canvas[hidden] { display: none; }

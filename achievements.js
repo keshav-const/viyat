@@ -34,6 +34,7 @@ const sets = Object.fromEntries(Object.entries(load('sets', {})).map(([k, v]) =>
 let toast = null, redraw = null, saveT = 0;
 const early = []; // feats before setup, toasted once it is
 
+export const achCount = () => got.size, achTotal = LIST.length;
 export function ach(id) {
   if (!BY[id] || got.has(id)) return;
   got.set(id, Date.now()); save('got', Object.fromEntries(got));
